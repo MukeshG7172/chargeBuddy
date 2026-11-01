@@ -1,6 +1,6 @@
 'use client'
 
-import { CircleHelp, LogOut, Zap, Ticket, Truck } from 'lucide-react'
+import { CircleHelp, LogOut, Zap, Ticket, Truck, Home, ShieldCheck } from 'lucide-react'
 import Brand from './Brand'
 
 export default function Topbar({ view, onNavigate, onLogout }) {
@@ -9,7 +9,23 @@ export default function Topbar({ view, onNavigate, onLogout }) {
       return (
         <div className="active-role-pill fleet">
           <Truck size={13} />
-          <span>Fleet Dispatcher</span>
+          <span>Fleet Manager (UPS)</span>
+        </div>
+      )
+    }
+    if (view === 'host') {
+      return (
+        <div className="active-role-pill host">
+          <Home size={13} />
+          <span>Host Portal</span>
+        </div>
+      )
+    }
+    if (view === 'admin') {
+      return (
+        <div className="active-role-pill admin">
+          <ShieldCheck size={13} />
+          <span>Admin Console</span>
         </div>
       )
     }
@@ -40,19 +56,27 @@ export default function Topbar({ view, onNavigate, onLogout }) {
     }
   }
 
+  const getHomePath = () => {
+    if (view === 'fleet') return '/fleet'
+    if (view === 'host') return '/host'
+    if (view === 'admin') return '/admin'
+    if (view === 'booking') return '/booking'
+    return '/driver'
+  }
+
   return (
     <div className="topbar">
       <div className="topbar-inner">
         <button
           className="brand brand-button"
-          onClick={() => onNavigate(view === 'fleet' ? '/fleet' : view === 'booking' ? '/booking' : '/driver')}
+          onClick={() => onNavigate(getHomePath())}
           aria-label="Go to portal home"
           type="button"
         >
           <Brand />
         </button>
 
-        {/* Current Active Workspace Role Pill (Replaced view-switcher) */}
+        {/* Current Active Workspace Role Pill */}
         <div className="topbar-role-container">
           {getRoleBadge()}
         </div>
@@ -83,7 +107,7 @@ export default function Topbar({ view, onNavigate, onLogout }) {
             type="button"
             title="User profile"
           >
-            {view === 'fleet' ? 'DF' : view === 'booking' ? 'BK' : 'RK'}
+            {view === 'fleet' ? 'UPS' : view === 'host' ? 'HP' : view === 'admin' ? 'AD' : view === 'booking' ? 'BK' : 'RK'}
           </button>
           <button
             className="topbar-logout-btn"

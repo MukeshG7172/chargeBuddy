@@ -1,49 +1,61 @@
 'use client'
 
-import { fleetTabs } from '@/data/navItems'
-
-const driverNavItems = [
-  ['/driver', 'Find Charger'],
-  ['/booking', 'My Booking Ticket'],
-  ['/driver/navigation', 'Turn-by-Turn Route'],
-  ['/help', 'Help Center'],
-]
-
-const bookingNavItems = [
-  ['/booking', 'Charging Pass & QR'],
-  ['/booking/reschedule', 'Reschedule Slot'],
-  ['/driver', 'Back to Live Map'],
-  ['/help', 'Support Guidelines'],
-]
+import {
+  driverNavItems,
+  hostNavItems,
+  fleetNavItems,
+  adminNavItems,
+} from '@/data/navItems'
+import { Star } from 'lucide-react'
 
 export default function PageNav({ pathname, onNavigate }) {
-  if (pathname === '/login') return null
+  if (pathname === '/login' || pathname === '/') return null
 
+  // Remove top nav bar for driver & booking flows (replaced by guided sequential flow from Instant Book)
+  if (pathname.startsWith('/driver') || pathname.startsWith('/booking')) {
+    return null
+  }
+
+  const isAdmin = pathname.startsWith('/admin')
+  const isHost = pathname.startsWith('/host')
   const isFleet = pathname.startsWith('/fleet')
-  const isBooking = pathname.startsWith('/booking')
 
-  let items = driverNavItems
-  if (isFleet) {
-    items = fleetTabs.map((t) => [t.path, t.label])
-  } else if (isBooking) {
-    items = bookingNavItems
+  let items = fleetNavItems
+  let roleClass = 'fleet'
+
+  if (isAdmin) {
+    items = adminNavItems
+    roleClass = 'admin'
+  } else if (isHost) {
+    items = hostNavItems
+    roleClass = 'host'
   }
 
   return (
-    <nav className="page-nav" aria-label="Primary navigation">
-      {items.map(([path, label]) => {
-        const isActive = pathname === path || (path !== '/fleet' && path !== '/driver' && pathname.startsWith(path + '/'))
-        return (
-          <button
-            key={path}
-            className={isActive ? 'active' : ''}
-            onClick={() => onNavigate(path)}
-            type="button"
-          >
-            {label}
-          </button>
-        )
-      })}
+    <nav className={`page-nav ${roleClass}`} aria-label="Portal section navigation">
+      <div className="page-nav-inner">
+        {items.map((item) => {
+          const isActive =
+            pathname === item.path ||
+            (item.path !== '/fleet' &&
+              item.path !== '/driver' &&
+              item.path !== '/host' &&
+              item.path !== '/admin' &&
+              pathname.startsWith(item.path + '/'))
+
+          return (
+            <button
+              key={item.path}
+              className={`nav-tab-btn ${isActive ? 'active' : ''}`}
+              onClick={() => onNavigate(item.path)}
+              type="button"
+            >
+              {item.starred && <Star size={11} className="nav-star-icon" fill="currentColor" />}
+              <span>{item.label}</span>
+            </button>
+          )
+        })}
+      </div>
     </nav>
   )
 }
