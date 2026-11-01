@@ -29,3 +29,4 @@ public class AvailabilitySlot {
     @Column(name = "\"endTime\"", nullable = false)
     private String endTime; // "HH:mm"
 }
+

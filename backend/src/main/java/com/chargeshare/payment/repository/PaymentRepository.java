@@ -13,3 +13,4 @@ public interface PaymentRepository extends JpaRepository<PaymentRecord, String> 
     Optional<PaymentRecord> findByRazorpayOrderId(String razorpayOrderId);
     Optional<PaymentRecord> findByRazorpayPaymentId(String razorpayPaymentId);
 }
+

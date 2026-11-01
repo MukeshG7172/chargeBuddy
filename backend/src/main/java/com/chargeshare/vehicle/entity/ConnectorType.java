@@ -7,3 +7,4 @@ public enum ConnectorType {
     BHARAT_AC001,
     THREE_PIN
 }
+

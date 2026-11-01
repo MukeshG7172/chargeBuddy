@@ -33,3 +33,4 @@ public class GreenImpactMetric {
     @Column(name = "\"updatedAt\"", insertable = false, updatable = false)
     private LocalDateTime updatedAt;
 }
+

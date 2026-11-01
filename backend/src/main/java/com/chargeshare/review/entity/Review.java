@@ -40,3 +40,4 @@ public class Review {
     @Column(name = "\"createdAt\"", insertable = false, updatable = false)
     private LocalDateTime createdAt;
 }
+

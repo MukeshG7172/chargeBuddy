@@ -11,3 +11,4 @@ public interface AvailabilitySlotRepository extends JpaRepository<AvailabilitySl
     List<AvailabilitySlot> findByChargerId(String chargerId);
     List<AvailabilitySlot> findByChargerIdAndDayOfWeek(String chargerId, Integer dayOfWeek);
 }
+

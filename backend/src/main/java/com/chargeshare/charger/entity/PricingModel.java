@@ -4,3 +4,4 @@ public enum PricingModel {
     PER_KWH,
     PER_HOUR
 }
+

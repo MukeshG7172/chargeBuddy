@@ -12,3 +12,4 @@ public interface VehicleRepository extends JpaRepository<Vehicle, String> {
     List<Vehicle> findByUserId(String userId);
     Optional<Vehicle> findByUserIdAndIsDefaultTrue(String userId);
 }
+

@@ -57,3 +57,4 @@ class SupabaseDataIntegrationTest {
         assertEquals(4, vehicles.size(), "Should find 4 seeded fleet vehicles in Supabase");
     }
 }
+

@@ -30,3 +30,4 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
                                          @Param("newStart") LocalDateTime newStart,
                                          @Param("newEnd") LocalDateTime newEnd);
 }
+

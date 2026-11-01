@@ -60,3 +60,4 @@ public class PaymentRecord {
     @Column(name = "\"updatedAt\"", insertable = false, updatable = false)
     private LocalDateTime updatedAt;
 }
+

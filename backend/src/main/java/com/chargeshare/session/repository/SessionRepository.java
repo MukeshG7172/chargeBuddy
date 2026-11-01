@@ -13,3 +13,4 @@ public interface SessionRepository extends JpaRepository<ChargingSession, String
     Optional<ChargingSession> findByBookingId(String bookingId);
     List<ChargingSession> findBySessionStatus(SessionStatus status);
 }
+

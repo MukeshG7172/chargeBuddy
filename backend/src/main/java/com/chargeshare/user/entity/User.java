@@ -47,9 +47,21 @@ public class User {
     @Column(name = "\"loginPin\"")
     private String loginPin;
 
-    @Column(name = "\"createdAt\"", insertable = false, updatable = false)
+    @Column(name = "\"createdAt\"")
     private LocalDateTime createdAt;
 
-    @Column(name = "\"updatedAt\"", insertable = false, updatable = false)
+    @Column(name = "\"updatedAt\"")
     private LocalDateTime updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) createdAt = LocalDateTime.now();
+        if (updatedAt == null) updatedAt = LocalDateTime.now();
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = LocalDateTime.now();
+    }
 }
+

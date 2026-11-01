@@ -6,3 +6,4 @@ public enum ChargerStatus {
     OFFLINE,
     MAINTENANCE
 }
+

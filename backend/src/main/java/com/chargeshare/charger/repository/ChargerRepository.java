@@ -25,3 +25,4 @@ public interface ChargerRepository extends JpaRepository<Charger, String> {
                                      @Param("lng") double lng,
                                      @Param("radiusKm") double radiusKm);
 }
+

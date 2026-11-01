@@ -65,3 +65,4 @@ public class Booking {
     @Column(name = "\"updatedAt\"", insertable = false, updatable = false)
     private LocalDateTime updatedAt;
 }
+

@@ -14,3 +14,4 @@ public interface FleetVehicleRepository extends JpaRepository<FleetVehicle, Stri
     List<FleetVehicle> findByStatus(FleetVehicleStatus status);
     List<FleetVehicle> findByPartnerName(String partnerName);
 }
+

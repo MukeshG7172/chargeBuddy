@@ -6,3 +6,4 @@ public enum Role {
     FLEET_DISPATCHER,
     ADMIN
 }
+

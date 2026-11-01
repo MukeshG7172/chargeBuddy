@@ -11,3 +11,4 @@ public interface QuietHoursRepository extends JpaRepository<QuietHours, String> 
     List<QuietHours> findByChargerId(String chargerId);
     List<QuietHours> findByChargerIdAndDayOfWeek(String chargerId, Integer dayOfWeek);
 }
+

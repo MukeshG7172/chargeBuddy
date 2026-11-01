@@ -5,3 +5,4 @@ public enum SessionStatus {
     PAUSED,
     TERMINATED
 }
+

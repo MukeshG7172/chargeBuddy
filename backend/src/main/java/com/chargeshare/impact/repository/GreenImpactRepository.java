@@ -10,3 +10,4 @@ import java.util.Optional;
 public interface GreenImpactRepository extends JpaRepository<GreenImpactMetric, String> {
     Optional<GreenImpactMetric> findByUserId(String userId);
 }
+

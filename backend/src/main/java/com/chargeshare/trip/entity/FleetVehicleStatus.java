@@ -6,3 +6,4 @@ public enum FleetVehicleStatus {
     AT_RISK,
     IDLE
 }
+
