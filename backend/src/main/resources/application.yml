@@ -8,14 +8,16 @@ spring:
     name: chargeshare-backend
   
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/chargeshare_db}
-    username: ${DB_USERNAME:chargeshare_user}
-    password: ${DB_PASSWORD:chargeshare_password}
+    url: ${DB_URL:jdbc:postgresql://aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require}
+    username: ${DB_USERNAME:postgres.hphhrowrhliywboetksw}
+    password: ${DB_PASSWORD:chargebuddydb@69}
     driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: none
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
     show-sql: false
     open-in-view: false
     properties:
@@ -28,6 +30,12 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:chargeshare}
     password: ${RABBITMQ_PASSWORD:chargeshare_pass}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6380}
+      timeout: 2000ms
 
 # Custom Application Config
 app:

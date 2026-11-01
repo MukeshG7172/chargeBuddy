@@ -1,0 +1,285 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  DRIVER
+  HOST
+  FLEET_DISPATCHER
+  ADMIN
+}
+
+enum ConnectorType {
+  TYPE_2
+  CCS_2
+  CHADEMO
+  BHARAT_AC001
+  THREE_PIN
+}
+
+enum PricingModel {
+  PER_KWH
+  PER_HOUR
+}
+
+enum ChargerStatus {
+  AVAILABLE
+  BUSY
+  OFFLINE
+  MAINTENANCE
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  RESCHEDULED
+}
+
+enum SessionStatus {
+  STARTED
+  PAUSED
+  TERMINATED
+}
+
+enum PaymentMethod {
+  UPI_QR
+  NETBANKING
+  WALLET
+}
+
+enum PaymentStatus {
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+}
+
+enum FleetVehicleStatus {
+  MOVING
+  CHARGING
+  AT_RISK
+  IDLE
+}
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String?
+  fullName      String
+  phoneNumber   String?
+  role          Role      @default(DRIVER)
+  isVerified    Boolean   @default(false)
+  walletBalance Decimal   @default(0.0) @db.Decimal(10, 2)
+  loginPin      String?   @default("482917")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  vehicles        Vehicle[]
+  chargers        Charger[]
+  bookings        Booking[]
+  reviewsGiven    Review[]  @relation("ReviewsGiven")
+  reviewsReceived Review[]  @relation("ReviewsReceived")
+
+  @@map("users")
+}
+
+model Vehicle {
+  id                 String        @id @default(uuid())
+  userId             String
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  makeModel          String
+  regNumber          String?
+  connectorType      ConnectorType @default(TYPE_2)
+  batteryCapacityKwh Float         @default(40.5)
+  maxChargingRateKw  Float         @default(30.0)
+  efficiencyKmPerKwh Float         @default(7.0)
+  isDefault          Boolean       @default(true)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  bookings Booking[]
+
+  @@map("vehicles")
+}
+
+model Charger {
+  id                 String        @id @default(uuid())
+  hostId             String
+  host               User          @relation(fields: [hostId], references: [id], onDelete: Cascade)
+  title              String
+  address            String
+  latitude           Float
+  longitude          Float
+  connectorType      ConnectorType @default(TYPE_2)
+  powerOutputKw      Float         @default(7.4)
+  pricePerHour       Decimal?      @db.Decimal(10, 2)
+  pricePerKwh        Decimal?      @db.Decimal(10, 2)
+  pricingModel       PricingModel  @default(PER_KWH)
+  status             ChargerStatus @default(AVAILABLE)
+  accessInstructions String?
+  checkinPasscode    String?       @default("2026")
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  availabilitySlots AvailabilitySlot[]
+  quietHours        QuietHours[]
+  bookings          Booking[]
+  fleetSchedules    FleetSchedule[]
+
+  @@index([latitude, longitude])
+  @@map("chargers")
+}
+
+model AvailabilitySlot {
+  id        String  @id @default(uuid())
+  chargerId String
+  charger   Charger @relation(fields: [chargerId], references: [id], onDelete: Cascade)
+  dayOfWeek Int     // 1 (Monday) to 7 (Sunday)
+  startTime String  // e.g. "06:00"
+  endTime   String  // e.g. "23:00"
+
+  @@map("availability_slots")
+}
+
+model QuietHours {
+  id         String  @id @default(uuid())
+  chargerId  String
+  charger    Charger @relation(fields: [chargerId], references: [id], onDelete: Cascade)
+  dayOfWeek  Int     // 1 to 7
+  quietStart String  // e.g. "14:00"
+  quietEnd   String  // e.g. "16:00"
+  reason     String? @default("Host Family Rest")
+
+  @@map("quiet_hours")
+}
+
+model Booking {
+  id            String        @id @default(uuid())
+  driverId      String
+  driver        User          @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  chargerId     String
+  charger       Charger       @relation(fields: [chargerId], references: [id], onDelete: Restrict)
+  vehicleId     String?
+  vehicle       Vehicle?      @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  startTime     DateTime
+  endTime       DateTime
+  status        BookingStatus @default(CONFIRMED)
+  estimatedCost Decimal       @db.Decimal(10, 2)
+  finalCost     Decimal?      @db.Decimal(10, 2)
+  checkinOtp    String        @default("482917")
+  isCheckedIn   Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  session ChargingSession?
+  review  Review?
+
+  @@index([chargerId, startTime, endTime])
+  @@map("bookings")
+}
+
+model ChargingSession {
+  id                 String        @id @default(uuid())
+  bookingId          String        @unique
+  booking            Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  actualStartTime    DateTime      @default(now())
+  actualEndTime      DateTime?
+  initialSocPercent  Float?        @default(20.0)
+  finalSocPercent    Float?        @default(80.0)
+  energyDeliveredKwh Float         @default(0.0)
+  totalAmount        Decimal       @default(0.0) @db.Decimal(10, 2)
+  sessionStatus      SessionStatus @default(STARTED)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  payment Payment?
+
+  @@map("charging_sessions")
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  sessionId         String        @unique
+  session           ChargingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  razorpayOrderId   String?       @unique
+  razorpayPaymentId String?
+  razorpaySignature String?
+  amount            Decimal       @db.Decimal(10, 2)
+  currency          String        @default("INR")
+  paymentMethod     PaymentMethod @default(UPI_QR)
+  paymentStatus     PaymentStatus @default(CREATED)
+  completedAt       DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@map("payments")
+}
+
+model Review {
+  id          String   @id @default(uuid())
+  bookingId   String   @unique
+  booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  reviewerId  String
+  reviewer    User     @relation("ReviewsGiven", fields: [reviewerId], references: [id], onDelete: Restrict)
+  revieweeId  String
+  reviewee    User     @relation("ReviewsReceived", fields: [revieweeId], references: [id], onDelete: Restrict)
+  rating      Int      @default(5)
+  comment     String?
+  createdAt   DateTime @default(now())
+
+  @@map("reviews")
+}
+
+model FleetVehicle {
+  id          String             @id @default(uuid())
+  regNumber   String             @unique
+  driverName  String
+  batterySoc  Int                @default(70)
+  rangeKm     Float              @default(90.0)
+  status      FleetVehicleStatus @default(MOVING)
+  currentLat  Float
+  currentLng  Float
+  currentRoute String?
+  partnerName String             @default("UPS_LOGISTICS")
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  schedules FleetSchedule[]
+
+  @@map("fleet_vehicles")
+}
+
+model FleetSchedule {
+  id          String       @id @default(uuid())
+  chargerId   String
+  charger     Charger      @relation(fields: [chargerId], references: [id], onDelete: Cascade)
+  vehicleId   String
+  vehicle     FleetVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  dayOfWeek   Int          // 1 to 7
+  startTime   String       // e.g. "12:00"
+  endTime     String       // e.g. "13:30"
+  recurring   Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+
+  @@map("fleet_schedules")
+}
+
+model GreenImpactMetric {
+  id                  String   @id @default(uuid())
+  userId              String?  @unique
+  totalKwhDelivered   Float    @default(0.0)
+  co2SavedKg          Float    @default(0.0)
+  stationsAvoidedCount Int     @default(0)
+  updatedAt           DateTime @updatedAt
+
+  @@map("green_impact_metrics")
+}
+
