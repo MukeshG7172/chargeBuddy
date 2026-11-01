@@ -1,0 +1,32 @@
+package com.chargeshare.booking.repository;
+
+import com.chargeshare.booking.entity.Booking;
+import com.chargeshare.booking.entity.BookingStatus;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.stereotype.Repository;
+
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Optional;
+
+@Repository
+public interface BookingRepository extends JpaRepository<Booking, String> {
+    List<Booking> findByDriverId(String driverId);
+    List<Booking> findByChargerId(String chargerId);
+    List<Booking> findByDriverIdAndStatus(String driverId, BookingStatus status);
+    Optional<Booking> findByCheckinOtpAndStatus(String checkinOtp, BookingStatus status);
+
+    // Concurrency-guarded interval overlap query:
+    // Two intervals [S1, E1] and [S2, E2] overlap iff (newStart < existingEnd AND newEnd > existingStart)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.charger.id = :chargerId " +
+           "AND b.status IN ('CONFIRMED', 'IN_PROGRESS', 'PENDING') " +
+           "AND (:newStart < b.endTime AND :newEnd > b.startTime)")
+    List<Booking> findConflictingBookings(@Param("chargerId") String chargerId,
+                                         @Param("newStart") LocalDateTime newStart,
+                                         @Param("newEnd") LocalDateTime newEnd);
+}
