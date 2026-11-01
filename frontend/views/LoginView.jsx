@@ -2,54 +2,43 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import {
-  Zap,
-  Home,
-  Truck,
-  ShieldCheck,
-  Lock,
-  Mail,
-  ChevronDown,
-  ArrowRight,
-  KeyRound,
-} from 'lucide-react'
-import Brand from '@/components/common/Brand'
+import { Zap } from 'lucide-react'
 
 export const SECTIONS = {
   driver: {
     id: 'driver',
+    label: 'Driver',
     name: 'Driver app',
-    badge: 'EV Driver',
+    roleTitle: 'driver',
     defaultEmail: 'driver@chargebuddy.in',
     defaultPin: '482917',
-    icon: Zap,
     targetPath: '/driver',
   },
   host: {
     id: 'host',
+    label: 'Host',
     name: 'Host portal',
-    badge: 'Charger Host',
+    roleTitle: 'host',
     defaultEmail: 'host@chargebuddy.in',
     defaultPin: '482917',
-    icon: Home,
     targetPath: '/host',
   },
   fleet: {
     id: 'fleet',
+    label: 'Fleet',
     name: 'Fleet manager (UPS layer)',
-    badge: 'Fleet Dispatcher',
-    defaultEmail: 'fleet@ups-chennai.com',
+    roleTitle: 'fleet manager',
+    defaultEmail: 'fleet@chargebuddy.in',
     defaultPin: '992041',
-    icon: Truck,
     targetPath: '/fleet',
   },
   admin: {
     id: 'admin',
+    label: 'Admin',
     name: 'Admin console',
-    badge: 'Administrator',
+    roleTitle: 'admin',
     defaultEmail: 'admin@chargebuddy.in',
     defaultPin: '482917',
-    icon: ShieldCheck,
     targetPath: '/admin',
   },
 }
@@ -58,25 +47,22 @@ export default function LoginView() {
   const router = useRouter()
   const [section, setSection] = useState('driver')
   const [email, setEmail] = useState(SECTIONS.driver.defaultEmail)
-  const [password, setPassword] = useState(SECTIONS.driver.defaultPin)
-  const [rememberMe, setRememberMe] = useState(true)
+  const [password, setPassword] = useState('••••••••••')
+  const [keepSignedIn, setKeepSignedIn] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
-  // When dropdown selection changes, sync credentials
-  const handleSectionChange = (e) => {
-    const selectedKey = e.target.value
-    setSection(selectedKey)
-    if (SECTIONS[selectedKey]) {
-      setEmail(SECTIONS[selectedKey].defaultEmail)
-      setPassword(SECTIONS[selectedKey].defaultPin)
+  // Handle switching tabs (Driver, Host, Fleet, Admin)
+  const handleTabChange = (roleKey) => {
+    setSection(roleKey)
+    if (SECTIONS[roleKey]) {
+      setEmail(SECTIONS[roleKey].defaultEmail)
+      setPassword('••••••••••')
     }
   }
 
-  const handleLogin = (e) => {
-    e.preventDefault()
+  const performLogin = (targetRoleKey) => {
     setIsSubmitting(true)
-
-    const targetSection = SECTIONS[section] || SECTIONS.driver
+    const targetSection = SECTIONS[targetRoleKey] || SECTIONS.driver
 
     if (typeof window !== 'undefined') {
       localStorage.setItem(
@@ -93,141 +79,250 @@ export default function LoginView() {
     setTimeout(() => {
       setIsSubmitting(false)
       router.push(targetSection.targetPath)
-    }, 150)
+    }, 180)
+  }
+
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    performLogin(section)
+  }
+
+  const handleDemoLogin = () => {
+    performLogin(section)
   }
 
   const activeSection = SECTIONS[section] || SECTIONS.driver
-  const ActiveIcon = activeSection.icon
 
   return (
-    <div className="login-page-wrapper">
-      {/* Background Video with Opacity & Gradient Overlay */}
-      <div className="login-video-bg-container" aria-hidden="true">
-        <video
-          autoPlay
-          loop
-          muted
-          playsInline
-          className="login-video-bg"
-        >
-          <source src="/login-bg.mp4" type="video/mp4" />
-        </video>
-        <div className="login-video-overlay" />
+    <div className="cb-login-split-page">
+      {/* ── LEFT HERO PANE ────────────────────────────────────────── */}
+      <div className="cb-login-hero-pane">
+        {/* Subtle live video overlay background (optional ambient motion) */}
+        <div className="cb-hero-bg-media" aria-hidden="true">
+          <video
+            autoPlay
+            loop
+            muted
+            playsInline
+            className="cb-hero-video"
+          >
+            <source src="/login-bg.mp4" type="video/mp4" />
+          </video>
+          <div className="cb-hero-video-tint" />
+        </div>
+
+        {/* Topographic EV grid SVG overlay with glowing connection nodes */}
+        <div className="cb-hero-topo-overlay" aria-hidden="true">
+          <svg
+            className="cb-hero-topo-svg"
+            viewBox="0 0 700 800"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            {/* Smooth topographic contour paths */}
+            <path
+              d="M-50 480 C120 450, 240 520, 380 490 C500 465, 600 510, 750 470"
+              stroke="#ffb500"
+              strokeWidth="1.2"
+              strokeOpacity="0.25"
+            />
+            <path
+              d="M-80 540 C140 500, 260 600, 420 560 C560 525, 640 590, 780 550"
+              stroke="#ffb500"
+              strokeWidth="1.2"
+              strokeOpacity="0.2"
+            />
+            <path
+              d="M-30 630 C160 580, 280 690, 440 650 C580 615, 680 670, 760 640"
+              stroke="#ffb500"
+              strokeWidth="1.2"
+              strokeOpacity="0.16"
+            />
+            <path
+              d="M-40 710 C180 670, 310 770, 480 730 C610 695, 710 740, 790 720"
+              stroke="#ffb500"
+              strokeWidth="1"
+              strokeOpacity="0.12"
+            />
+            <path
+              d="M-20 400 C150 360, 290 440, 460 410 C590 385, 680 430, 760 395"
+              stroke="#ffb500"
+              strokeWidth="0.8"
+              strokeOpacity="0.15"
+            />
+
+            {/* Grid Node 1 (Center right node with concentric rings) */}
+            <circle cx="370" cy="554" r="22" stroke="#ffb500" strokeWidth="1" strokeOpacity="0.35" />
+            <circle cx="370" cy="554" r="7" fill="#ffb500" />
+
+            {/* Grid Node 2 (Lower left node) */}
+            <circle cx="230" cy="630" r="5" fill="#ffb500" fillOpacity="0.85" />
+          </svg>
+        </div>
+
+        {/* Brand Logo at Top-Left */}
+        <div className="cb-hero-top">
+          <div className="cb-hero-brand">
+            <span className="cb-brand-icon">
+              <Zap size={18} fill="#351c15" color="#351c15" />
+            </span>
+            <span className="cb-brand-name">ChargeBuddy</span>
+          </div>
+        </div>
+
+        {/* Center Headline & Value Proposition */}
+        <div className="cb-hero-center">
+          <h1 className="cb-hero-title">
+            Home chargers, shared across your neighbourhood.
+          </h1>
+          <p className="cb-hero-desc">
+            Find a verified charger nearby, book a slot and pay by UPI. Plan
+            whole trips with the charging stops already booked.
+          </p>
+        </div>
+
+        {/* Bottom Feature Tags */}
+        <div className="cb-hero-bottom">
+          <span className="cb-feature-pill">Verified hosts</span>
+          <span className="cb-feature-pill">Live availability</span>
+          <span className="cb-feature-pill">UPI payments</span>
+        </div>
       </div>
 
-      {/* Top minimal bar */}
-      <header className="login-minimal-header">
-        <Brand />
-        <div className="login-security-pill">
-          <ShieldCheck size={14} />
-          <span>Secured Access Portal</span>
-        </div>
-      </header>
-
-      {/* Centered Normal Login Card */}
-      <main className="login-centered-container">
-        <div className="login-card">
-          <div className="login-card-header">
-            <div className={`login-icon-circle ${activeSection.id}`}>
-              <ActiveIcon size={24} />
-            </div>
-            <h2>Sign In to ChargeBuddy</h2>
-            <p>Select your section and enter credentials to continue</p>
+      {/* ── RIGHT AUTH PANE ───────────────────────────────────────── */}
+      <div className="cb-login-auth-pane">
+        <div className="cb-auth-box">
+          <div className="cb-auth-heading-group">
+            <h2 className="cb-auth-title">Sign in</h2>
+            <p className="cb-auth-subtitle">Choose how you use ChargeBuddy.</p>
           </div>
 
-          <form onSubmit={handleLogin} className="login-form">
-            {/* Dropdown for the 4 workflow roles */}
-            <div className="login-field">
-              <label htmlFor="section-select">Portal Section</label>
-              <div className="login-select-wrapper">
-                <select
-                  id="section-select"
-                  className="login-select"
-                  value={section}
-                  onChange={handleSectionChange}
-                  aria-label="Select section"
+          {/* Segmented Switcher for the 4 Roles */}
+          <div className="cb-role-segmented-tabs" role="tablist" aria-label="Select role">
+            {Object.values(SECTIONS).map((tab) => {
+              const isActive = section === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`cb-role-tab ${isActive ? 'is-active' : ''}`}
+                  onClick={() => handleTabChange(tab.id)}
                 >
-                  <option value="driver">Driver app (/driver)</option>
-                  <option value="host">Host portal (/host)</option>
-                  <option value="fleet">Fleet manager (/fleet - UPS layer)</option>
-                  <option value="admin">Admin console (/admin)</option>
-                </select>
-                <ChevronDown className="select-arrow-icon" size={16} />
-              </div>
+                  {tab.label}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Sign In Form */}
+          <form onSubmit={handleSubmit} className="cb-auth-form">
+            {/* Email Field */}
+            <div className="cb-input-group">
+              <label htmlFor="cb-email-input" className="cb-input-label">
+                Email
+              </label>
+              <input
+                id="cb-email-input"
+                type="text"
+                className="cb-text-input"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@chargebuddy.in"
+                required
+              />
             </div>
 
-            {/* Email / Username */}
-            <div className="login-field">
-              <label htmlFor="login-email">Email or Username</label>
-              <div className="login-input-wrapper">
-                <Mail className="input-icon" size={16} />
-                <input
-                  id="login-email"
-                  type="text"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@chargebuddy.in"
-                  required
-                />
+            {/* Password Field */}
+            <div className="cb-input-group">
+              <div className="cb-label-row">
+                <label htmlFor="cb-password-input" className="cb-input-label">
+                  Password
+                </label>
+                <a
+                  href="#forgot"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    alert(
+                      `Demo credentials for ${activeSection.name}:\nEmail: ${activeSection.defaultEmail}\nPIN / Password: ${activeSection.defaultPin}`
+                    )
+                  }}
+                  className="cb-forgot-link"
+                >
+                  Forgot password?
+                </a>
               </div>
+              <input
+                id="cb-password-input"
+                type="password"
+                className="cb-text-input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter password"
+                required
+              />
             </div>
 
-            {/* Password / PIN */}
-            <div className="login-field">
-              <label htmlFor="login-password">Password / PIN</label>
-              <div className="login-input-wrapper">
-                <Lock className="input-icon" size={16} />
-                <input
-                  id="login-password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your security PIN or password"
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Remember Me & Demo Info */}
-            <div className="login-actions-row">
-              <label className="remember-checkbox">
+            {/* Keep me signed in Checkbox */}
+            <div className="cb-checkbox-row">
+              <label className="cb-checkbox-label">
                 <input
                   type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
+                  checked={keepSignedIn}
+                  onChange={(e) => setKeepSignedIn(e.target.checked)}
+                  className="cb-native-checkbox"
                 />
-                <span>Remember me</span>
+                <span className="cb-custom-checkbox"></span>
+                <span className="cb-checkbox-text">Keep me signed in</span>
               </label>
-              <button
-                type="button"
-                className="login-hint-link"
-                onClick={() =>
-                  alert(
-                    `Demo credentials for ${activeSection.name}:\nEmail: ${activeSection.defaultEmail}\nPIN: ${activeSection.defaultPin}`
-                  )
-                }
-              >
-                <KeyRound size={12} />
-                <span>Demo PIN: {activeSection.defaultPin}</span>
-              </button>
             </div>
 
-            {/* Sign In Button */}
+            {/* Primary Action Button */}
             <button
               type="submit"
-              className="login-btn-primary"
+              className="cb-btn-primary"
               disabled={isSubmitting}
             >
-              <span>{isSubmitting ? 'Signing In…' : `Enter ${activeSection.name}`}</span>
-              <ArrowRight size={16} />
+              {isSubmitting
+                ? 'Signing in…'
+                : `Sign in as ${activeSection.roleTitle}`}
             </button>
+
+            {/* Divider */}
+            <div className="cb-auth-divider">
+              <span className="cb-divider-line" />
+              <span className="cb-divider-text">or</span>
+              <span className="cb-divider-line" />
+            </div>
+
+            {/* Secondary Action Button */}
+            <button
+              type="button"
+              className="cb-btn-secondary"
+              onClick={handleDemoLogin}
+              disabled={isSubmitting}
+            >
+              Try the demo account
+            </button>
+
+            {/* Footer Registration Link */}
+            <div className="cb-auth-footer">
+              <span>New here? </span>
+              <a
+                href="#signup"
+                className="cb-signup-link"
+                onClick={(e) => {
+                  e.preventDefault()
+                  handleDemoLogin()
+                }}
+              >
+                Create an account
+              </a>
+            </div>
           </form>
         </div>
-      </main>
-
-      <footer className="login-footer">
-        <p>ChargeBuddy EV Community Logistics · ISO 27001 Certified</p>
-      </footer>
+      </div>
     </div>
   )
 }

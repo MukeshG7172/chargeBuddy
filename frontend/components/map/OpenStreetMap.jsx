@@ -1,8 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import L from 'leaflet'
-import { Search, Zap, Truck, Navigation, AlertTriangle, Layers, Maximize2, Minimize2 } from 'lucide-react'
+import { Maximize2, Minimize2 } from 'lucide-react'
 import { mockChargers } from '@/data/mockChargers'
 
 // Mock fleet vans and depot for Fleet Logistics view
@@ -45,11 +44,16 @@ const depotLocation = {
   name: 'Central Depot Guindy',
 }
 
-export default function OpenStreetMap({ fleet = false }) {
+export default function OpenStreetMap({
+  fleet = false,
+  selectedId = 'c1',
+  onSelectCharger = null,
+}) {
   const containerRef = useRef(null)
   const mapInstanceRef = useRef(null)
   const wrapperRef = useRef(null)
   const [isFullScreen, setIsFullScreen] = useState(false)
+  const [searchingArea, setSearchingArea] = useState(false)
 
   // Toggle Full Screen mode
   const toggleFullScreen = async () => {
@@ -112,250 +116,283 @@ export default function OpenStreetMap({ fleet = false }) {
 
   useEffect(() => {
     if (!containerRef.current) return
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove()
-      mapInstanceRef.current = null
+    let isMounted = true
+
+    const getLeaflet = () => {
+      if (typeof window === 'undefined') return Promise.resolve(null)
+      if (window.L) return Promise.resolve(window.L)
+      return new Promise((resolve) => {
+        let script = document.querySelector('script[src*="leaflet.js"]')
+        if (script) {
+          script.addEventListener('load', () => resolve(window.L))
+          if (window.L) resolve(window.L)
+          return
+        }
+        script = document.createElement('script')
+        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+        script.crossOrigin = ''
+        script.onload = () => resolve(window.L)
+        document.head.appendChild(script)
+      })
     }
 
-    const center = fleet ? [13.035, 80.22] : [13.085, 80.2101]
-    const zoom = fleet ? 12 : 14
+    getLeaflet().then((L) => {
+      if (!L || !isMounted || !containerRef.current) return
 
-    // Initialize Leaflet Map
-    const map = L.map(containerRef.current, {
-      center,
-      zoom,
-      zoomControl: false,
-      attributionControl: false,
-    })
-
-    mapInstanceRef.current = map
-
-    // OpenStreetMap Standard Tiles
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(map)
-
-    // Add Zoom Control at bottom right
-    L.control.zoom({ position: 'bottomright' }).addTo(map)
-
-    if (!fleet) {
-      // ─── DRIVER VIEW ──────────────────────────────────────────
-
-      // 1. User Location Dot
-      const userIcon = L.divIcon({
-        className: 'user-location-marker',
-        html: `
-          <div style="
-            position: relative;
-            width: 18px;
-            height: 18px;
-            background-color: #2563EB;
-            border: 3px solid #FFFFFF;
-            border-radius: 50%;
-            box-shadow: 0 0 10px rgba(37,99,235,0.5);
-          ">
-            <div style="
-              position: absolute;
-              top: -6px;
-              left: -6px;
-              width: 24px;
-              height: 24px;
-              background-color: rgba(37,99,235,0.25);
-              border-radius: 50%;
-              animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
-            "></div>
-          </div>
-        `,
-        iconSize: [18, 18],
-        iconAnchor: [9, 9],
-      })
-      L.marker([13.083, 80.21], { icon: userIcon }).addTo(map)
-
-      // 2. Faint 3x3 Grid Overlay (Grid-based discovery from UI prompt)
-      const cellSize = 0.009
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = -1; dy <= 1; dy++) {
-          const lat = 13.085 + dx * cellSize
-          const lng = 80.2101 + dy * cellSize
-          const bounds = [
-            [lat - cellSize / 2, lng - cellSize / 2],
-            [lat + cellSize / 2, lng + cellSize / 2],
-          ]
-          const isCenter = dx === 0 && dy === 0
-          L.rectangle(bounds, {
-            color: isCenter ? '#FFB500' : '#5A3A2E',
-            weight: isCenter ? 2 : 1,
-            fillColor: isCenter ? '#FFB500' : '#351C15',
-            fillOpacity: isCenter ? 0.08 : 0.02,
-            dashArray: isCenter ? undefined : '3, 4',
-          }).addTo(map)
-        }
+      if (mapInstanceRef.current) {
+        mapInstanceRef.current.remove()
+        mapInstanceRef.current = null
       }
 
-      // 3. Charger Price Pins with popups
-      mockChargers.forEach((charger) => {
-        const isBusy = charger.status === 'Busy'
-        const pinBg = isBusy ? '#C98200' : '#14703c'
+      const center = fleet ? [13.035, 80.22] : [13.0825, 80.215]
+      const zoom = fleet ? 12 : 14
 
-        const pinIcon = L.divIcon({
-          className: 'custom-price-pin',
-          html: `
-            <div style="
-              background-color: ${pinBg};
-              color: #ffffff;
-              padding: 4px 8px;
-              border-radius: 999px;
-              font-weight: 800;
-              font-size: 11px;
-              display: flex;
-              align-items: center;
-              gap: 3px;
-              box-shadow: 0 2px 6px rgba(53,28,21,0.3);
-              border: 1.5px solid #ffffff;
-              cursor: pointer;
-              white-space: nowrap;
-            ">
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-              </svg>
-              <span>${charger.price}</span>
-            </div>
-          `,
-          iconSize: [52, 24],
-          iconAnchor: [26, 12],
-        })
-
-        const popupContent = `
-          <div style="font-family: inherit; font-size: 12px; min-width: 180px; line-height: 1.4; padding: 4px 2px;">
-            <div style="font-weight: 800; color: #351C15; font-size: 13px;">${charger.name}</div>
-            <div style="color: #6B625C; font-size: 11px; margin-top: 2px;">${charger.place || ''}</div>
-            <div style="color: #6B625C; font-size: 11px; margin-top: 2px;">${charger.type} • ${charger.power}</div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding-top: 6px; border-top: 1px solid #E8E1D9;">
-              <span style="font-weight: 800; color: #14703c; font-size: 13px;">${charger.price}<small style="font-weight: 400; color: #6B625C;">/kWh</small></span>
-              <span style="font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: ${isBusy ? '#FFF3CC' : '#DFF5E8'}; color: ${isBusy ? '#C98200' : '#14703c'};">${charger.status}</span>
-            </div>
-            <div style="color: #6B625C; font-size: 10px; margin-top: 4px;">★ ${charger.rating} • ${charger.time}</div>
-            <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #E8E1D9;">
-              <a href="/driver/book" style="display: block; text-align: center; background: #FFB500; color: #351C15; font-weight: 800; font-size: 11px; padding: 6px 10px; border-radius: 6px; text-decoration: none;">Reserve This Slot →</a>
-            </div>
-          </div>
-        `
-
-        L.marker([charger.lat, charger.lng], { icon: pinIcon })
-          .bindPopup(popupContent, { offset: [0, -10] })
-          .addTo(map)
-      })
-    } else {
-      // ─── FLEET VIEW ───────────────────────────────────────────
-
-      // 1. Central Depot Pin
-      const depotIcon = L.divIcon({
-        className: 'fleet-depot-pin',
-        html: `
-          <div style="
-            background-color: #351C15;
-            color: #FFB500;
-            padding: 6px 10px;
-            border-radius: 8px;
-            font-weight: 800;
-            font-size: 10px;
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            border: 2px solid #FFB500;
-            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
-          ">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-            </svg>
-            <span>HUB DEPOT</span>
-          </div>
-        `,
-        iconSize: [84, 28],
-        iconAnchor: [42, 14],
+      // Initialize Leaflet Map
+      const map = L.map(containerRef.current, {
+        center,
+        zoom,
+        zoomControl: false,
+        attributionControl: false,
       })
 
-      L.marker([depotLocation.lat, depotLocation.lng], { icon: depotIcon })
-        .bindPopup(`<b>${depotLocation.name}</b><br/>Central dispatch & overnight fast charging.`)
+      mapInstanceRef.current = map
+
+      // OpenStreetMap Standard Tiles
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors',
+      }).addTo(map)
+
+      // Add Zoom Control at top-right for Driver view (as in the screenshot), bottomright for Fleet
+      L.control
+        .zoom({ position: fleet ? 'bottomright' : 'topright' })
         .addTo(map)
 
-      // 2. Van Markers with Battery %
-      fleetVehicles.forEach((van) => {
-        const isRisk = van.status === 'At risk'
-        const isCharging = van.status === 'Charging'
-        const pinBg = isRisk ? '#D64545' : isCharging ? '#14703c' : '#FFB500'
-        const textColor = isRisk || isCharging ? '#FFFFFF' : '#351C15'
+      if (!fleet) {
+        // ─── DRIVER VIEW (MATCHING REFERENCE DESIGN) ──────────────
 
-        const vanIcon = L.divIcon({
-          className: 'fleet-van-pin',
+        // 1. 5km Search Range Dashed Circle
+        L.circle([13.0825, 80.211], {
+          radius: 2200,
+          color: '#b0a69a',
+          weight: 1.5,
+          dashArray: '5, 6',
+          fillColor: '#faf7f2',
+          fillOpacity: 0.05,
+        }).addTo(map)
+
+        // 2. User Location Dot with halo
+        const userIcon = L.divIcon({
+          className: 'user-location-marker',
           html: `
             <div style="
-              background-color: ${pinBg};
-              color: ${textColor};
-              padding: 5px 8px;
-              border-radius: 20px;
+              position: relative;
+              width: 14px;
+              height: 14px;
+              background-color: #2563EB;
+              border: 2.5px solid #FFFFFF;
+              border-radius: 50%;
+              box-shadow: 0 0 0 4px rgba(37,99,235,0.25);
+            "></div>
+          `,
+          iconSize: [14, 14],
+          iconAnchor: [7, 7],
+        })
+        L.marker([13.0825, 80.211], { icon: userIcon }).addTo(map)
+
+        // 3. Charger Price Pins (matching screenshot bubble style)
+        mockChargers.forEach((charger) => {
+          const isSelected = charger.id === (selectedId || 'c1')
+          const isBusy = charger.status === 'Busy'
+
+          let pinHtml = ''
+          let iconSize = [64, 28]
+          let iconAnchor = [32, 14]
+
+          if (isSelected) {
+            pinHtml = `
+              <div style="
+                position: relative;
+                background-color: #1a1715;
+                color: #FFFFFF;
+                padding: 5px 9px;
+                border-radius: 6px;
+                font-weight: 800;
+                font-size: 13px;
+                box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+                white-space: nowrap;
+                cursor: pointer;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+              ">
+                <span>${charger.price}</span>
+                <div style="
+                  position: absolute;
+                  bottom: -5px;
+                  left: 50%;
+                  transform: translateX(-50%);
+                  width: 0;
+                  height: 0;
+                  border-left: 5px solid transparent;
+                  border-right: 5px solid transparent;
+                  border-top: 5px solid #1a1715;
+                "></div>
+              </div>
+            `
+            iconAnchor = [32, 33]
+          } else if (isBusy) {
+            pinHtml = `
+              <div style="
+                background-color: #fff9f0;
+                color: #b45309;
+                border: 1.5px solid #f59e0b;
+                padding: 4px 8px;
+                border-radius: 6px;
+                font-weight: 700;
+                font-size: 12px;
+                box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+                white-space: nowrap;
+                cursor: pointer;
+              ">
+                <span>${charger.price}</span>
+              </div>
+            `
+          } else {
+            pinHtml = `
+              <div style="
+                background-color: #FFFFFF;
+                color: #1c1512;
+                border: 1.2px solid #ded8d2;
+                padding: 4px 8px;
+                border-radius: 6px;
+                font-weight: 700;
+                font-size: 12px;
+                box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+                white-space: nowrap;
+                cursor: pointer;
+              ">
+                <span>${charger.price}</span>
+              </div>
+            `
+          }
+
+          const pinIcon = L.divIcon({
+            className: `custom-price-pin ${isSelected ? 'selected' : ''}`,
+            html: pinHtml,
+            iconSize,
+            iconAnchor,
+          })
+
+          const marker = L.marker([charger.lat, charger.lng], { icon: pinIcon })
+          marker.on('click', () => {
+            if (onSelectCharger) {
+              onSelectCharger(charger.id)
+            }
+          })
+          marker.addTo(map)
+        })
+      } else {
+        // ─── FLEET VIEW ───────────────────────────────────────────
+
+        // Central Depot Pin
+        const depotIcon = L.divIcon({
+          className: 'fleet-depot-pin',
+          html: `
+            <div style="
+              background-color: #351C15;
+              color: #FFB500;
+              padding: 6px 10px;
+              border-radius: 8px;
               font-weight: 800;
               font-size: 10px;
               display: flex;
               align-items: center;
               gap: 4px;
-              border: 2px solid #FFFFFF;
-              box-shadow: 0 3px 8px rgba(0,0,0,0.25);
-              cursor: pointer;
+              border: 2px solid #FFB500;
+              box-shadow: 0 4px 10px rgba(0,0,0,0.3);
             ">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                <rect x="1" y="3" width="15" height="13"></rect>
-                <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
-                <circle cx="5.5" cy="18.5" r="2.5"></circle>
-                <circle cx="18.5" cy="18.5" r="2.5"></circle>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
               </svg>
-              <span>${van.battery}%</span>
+              <span>HUB DEPOT</span>
             </div>
           `,
-          iconSize: [58, 26],
-          iconAnchor: [29, 13],
+          iconSize: [84, 28],
+          iconAnchor: [42, 14],
         })
 
-        const popupContent = `
-          <div style="font-family: inherit; font-size: 12px; min-width: 160px; line-height: 1.4;">
-            <div style="font-weight: 800; color: #351C15;">${van.reg}</div>
-            <div style="color: #6B625C; font-size: 11px;">Driver: ${van.driver}</div>
-            <div style="margin-top: 6px; font-size: 11px; font-weight: 700; color: ${isRisk ? '#D64545' : '#14703c'};">
-              ${van.status} • Battery: ${van.battery}%
-            </div>
-            <div style="color: #6B625C; font-size: 10px; margin-top: 2px;">${van.stops}</div>
-          </div>
-        `
-
-        L.marker([van.lat, van.lng], { icon: vanIcon })
-          .bindPopup(popupContent, { offset: [0, -10] })
+        L.marker([depotLocation.lat, depotLocation.lng], { icon: depotIcon })
+          .bindPopup(`<b>${depotLocation.name}</b><br/>Central dispatch & overnight fast charging.`)
           .addTo(map)
 
-        // Route Polyline from Depot to Van
-        L.polyline(
-          [
-            [depotLocation.lat, depotLocation.lng],
-            [(depotLocation.lat + van.lat) / 2 + 0.005, (depotLocation.lng + van.lng) / 2],
-            [van.lat, van.lng],
-          ],
-          {
-            color: isRisk ? '#D64545' : '#FFB500',
-            weight: 3,
-            dashArray: isRisk ? '6, 6' : undefined,
-            opacity: 0.8,
-          }
-        ).addTo(map)
-      })
-    }
+        // Van Markers
+        fleetVehicles.forEach((van) => {
+          const isRisk = van.status === 'At risk'
+          const isCharging = van.status === 'Charging'
+          const pinBg = isRisk ? '#D64545' : isCharging ? '#14703c' : '#FFB500'
+          const textColor = isRisk || isCharging ? '#FFFFFF' : '#351C15'
+
+          const vanIcon = L.divIcon({
+            className: 'fleet-van-pin',
+            html: `
+              <div style="
+                background-color: ${pinBg};
+                color: ${textColor};
+                padding: 4px 8px;
+                border-radius: 6px;
+                font-weight: 800;
+                font-size: 10px;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                border: 1.5px solid #FFFFFF;
+                box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+                white-space: nowrap;
+              ">
+                <span>${van.reg.split(' ')[1]}</span>
+                <span style="opacity: 0.85;">${van.battery}%</span>
+              </div>
+            `,
+            iconSize: [80, 24],
+            iconAnchor: [40, 12],
+          })
+
+          L.marker([van.lat, van.lng], { icon: vanIcon }).addTo(map)
+
+          // Route Polyline from Depot to Van
+          L.polyline(
+            [
+              [depotLocation.lat, depotLocation.lng],
+              [(depotLocation.lat + van.lat) / 2 + 0.005, (depotLocation.lng + van.lng) / 2],
+              [van.lat, van.lng],
+            ],
+            {
+              color: isRisk ? '#D64545' : '#FFB500',
+              weight: 3,
+              dashArray: isRisk ? '6, 6' : undefined,
+              opacity: 0.8,
+            }
+          ).addTo(map)
+        })
+      }
+    })
 
     return () => {
+      isMounted = false
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove()
         mapInstanceRef.current = null
       }
     }
-  }, [fleet])
+  }, [fleet, selectedId])
+
+  const handleSearchThisArea = () => {
+    setSearchingArea(true)
+    setTimeout(() => {
+      setSearchingArea(false)
+    }, 600)
+  }
 
   return (
     <div
@@ -369,6 +406,37 @@ export default function OpenStreetMap({ fleet = false }) {
         ref={containerRef}
         className="map-leaflet-container"
       />
+
+      {/* Driver View Top Floating "Search this area" Button */}
+      {!fleet && (
+        <div className="map-search-area-container">
+          <button
+            type="button"
+            className="map-search-area-btn"
+            onClick={handleSearchThisArea}
+          >
+            {searchingArea ? 'Refreshing Area…' : 'Search this area'}
+          </button>
+        </div>
+      )}
+
+      {/* Driver View Bottom Left Legend Badge */}
+      {!fleet && (
+        <div className="map-bottom-legend-card">
+          <span className="cb-legend-item">
+            <span className="cb-legend-dot dot-available" />
+            <span>Available</span>
+          </span>
+          <span className="cb-legend-item">
+            <span className="cb-legend-dot dot-inuse" />
+            <span>In use</span>
+          </span>
+          <span className="cb-legend-item">
+            <span className="cb-legend-dot dot-you" />
+            <span>You</span>
+          </span>
+        </div>
+      )}
 
       {/* Full Screen Toggle Button */}
       <button
@@ -393,8 +461,6 @@ export default function OpenStreetMap({ fleet = false }) {
         )}
       </button>
 
-
-
       {/* Fleet View Top Floating KPIs */}
       {fleet && (
         <div className="kpis" style={{ zIndex: 1000, pointerEvents: 'auto' }}>
@@ -403,16 +469,12 @@ export default function OpenStreetMap({ fleet = false }) {
             <b>612</b>
           </div>
           <div>
-            <small>On-time</small>
-            <b>94%</b>
+            <small>Remaining battery</small>
+            <b>48% avg</b>
           </div>
           <div>
-            <small>Cost per parcel</small>
-            <b>₹3.2</b>
-          </div>
-          <div className="green-kpi">
-            <small>CO₂ saved vs diesel</small>
-            <b>186 kg</b>
+            <small>Active vans</small>
+            <b>14</b>
           </div>
         </div>
       )}

@@ -6,21 +6,10 @@ import { useRouter } from 'next/navigation'
 import {
   Search,
   Zap,
-  MapPin,
-  Clock,
-  Star,
-  ShieldCheck,
-  CheckCircle2,
   SlidersHorizontal,
-  Navigation,
-  ArrowRight,
-  BatteryCharging,
-  Layers,
-  Sparkles,
-  ChevronRight,
-  Radio,
-  Filter,
-  Check,
+  ChevronDown,
+  LogOut,
+  HelpCircle,
   X,
 } from 'lucide-react'
 import { mockChargers } from '@/data/mockChargers'
@@ -48,311 +37,344 @@ const DynamicOpenStreetMap = dynamic(() => import('@/components/map/OpenStreetMa
 
 export default function DriverView() {
   const router = useRouter()
-  const [searchQuery, setSearchQuery] = useState('')
-  const [selectedFilter, setSelectedFilter] = useState('all')
-  const [selectedChargerId, setSelectedChargerId] = useState(mockChargers[0].id)
+  const [searchQuery, setSearchQuery] = useState('Anna Nagar, Chennai')
+  const [activeQuickFilter, setActiveQuickFilter] = useState('available')
+  const [selectedChargerId, setSelectedChargerId] = useState('c1')
   const [sortBy, setSortBy] = useState('distance')
+  const [showLanguageToggle, setShowLanguageToggle] = useState(false)
+  const [showProfileMenu, setShowProfileMenu] = useState(false)
 
-  // Filter and search logic
+  // Filter logic
   const filteredChargers = useMemo(() => {
-    let result = mockChargers.filter((ch) => {
-      // Search matching
-      const matchesSearch =
-        ch.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        ch.place.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        ch.type.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        ch.power.toLowerCase().includes(searchQuery.toLowerCase())
+    let list = mockChargers.filter((ch) => {
+      // Search text
+      if (searchQuery && searchQuery.trim() !== 'Anna Nagar, Chennai') {
+        const query = searchQuery.toLowerCase()
+        const matches =
+          ch.name.toLowerCase().includes(query) ||
+          ch.place.toLowerCase().includes(query) ||
+          ch.type.toLowerCase().includes(query)
+        if (!matches) return false
+      }
 
-      if (!matchesSearch) return false
-
-      // Category filter matching
-      if (selectedFilter === 'available') return ch.status === 'Available'
-      if (selectedFilter === 'fast') return parseFloat(ch.power) >= 7.4
-      if (selectedFilter === 'dc') return ch.type.toLowerCase().includes('dc')
-      if (selectedFilter === 'type2') return ch.type.toLowerCase().includes('type 2')
-      if (selectedFilter === 'verified') return ch.verifiedHost === true
-
+      // Quick filter
+      if (activeQuickFilter === 'available') return ch.status === 'Available'
+      if (activeQuickFilter === 'type2') return ch.type.toLowerCase().includes('type 2')
+      if (activeQuickFilter === 'under15') {
+        const priceNum = parseFloat(ch.price.replace('₹', ''))
+        return priceNum <= 15
+      }
       return true
     })
 
     // Sorting
-    result.sort((a, b) => {
+    list.sort((a, b) => {
       if (sortBy === 'price') {
-        const pA = parseFloat(a.price.replace('₹', ''))
-        const pB = parseFloat(b.price.replace('₹', ''))
-        return pA - pB
+        return parseFloat(a.price.replace('₹', '')) - parseFloat(b.price.replace('₹', ''))
       }
-      if (sortBy === 'power') {
-        const powA = parseFloat(a.power)
-        const powB = parseFloat(b.power)
-        return powB - powA
-      }
-      // default distance
-      const distA = parseFloat(a.distance) || 0
-      const distB = parseFloat(b.distance) || 0
-      return distA - distB
+      return parseFloat(a.distance) - parseFloat(b.distance)
     })
 
-    return result
-  }, [searchQuery, selectedFilter, sortBy])
+    return list
+  }, [searchQuery, activeQuickFilter, sortBy])
 
-  const selectedCharger =
-    mockChargers.find((c) => c.id === selectedChargerId) || mockChargers[0]
+  const handleQuickFilterToggle = (filterKey) => {
+    setActiveQuickFilter((prev) => (prev === filterKey ? 'all' : filterKey))
+  }
+
+  const navigateTo = (path) => {
+    router.push(path)
+  }
 
   return (
-    <div className="driver-web-container">
-      {/* 1. Header Toolbar Strip */}
-      <div className="driver-web-header">
-        <div className="header-titles">
-          <div className="flex-align gap-2">
-            <span className="hero-eyebrow driver">GRID MAP SEARCH</span>
-            <span className="live-status-chip">
-              <span className="live-status-dot" />
-              12 Online in Chennai
+    <div className="cb-driver-app-container">
+      {/* ── 1. TOP NAVBAR (MATCHING REFERENCE DESIGN) ────────────── */}
+      <header className="cb-driver-topbar">
+        <div className="cb-topbar-left">
+          {/* Logo */}
+          <div
+            className="cb-brand-link"
+            onClick={() => navigateTo('/driver')}
+            role="button"
+            tabIndex={0}
+          >
+            <span className="cb-brand-badge">
+              <Zap size={16} fill="#351c15" color="#351c15" />
             </span>
+            <span className="cb-brand-title">ChargeBuddy</span>
           </div>
-          <h1>Explore Community EV Chargers</h1>
-          <p>
-            Find, filter, and instantly reserve verified residential wallboxes and commercial hubs
-            across Chennai with real-time grid pricing.
-          </p>
-        </div>
 
-        {/* Live Grid Status Card */}
-        <div className="tneb-grid-card">
-          <div className="tneb-grid-header">
-            <Radio size={14} className="text-green animate-pulse" />
-            <strong>Chennai TNEB Grid: Normal</strong>
-          </div>
-          <p className="tneb-grid-desc">Solar Surplus Active · Off-Peak Discount -15% Applied</p>
-        </div>
-      </div>
-
-      {/* 2. Search & Filter Bar */}
-      <div className="driver-filter-toolbar">
-        {/* Search input */}
-        <div className="driver-search-box">
-          <Search size={18} className="search-icon" />
-          <input
-            type="text"
-            placeholder="Search by area, road, or socket type (e.g. Anna Nagar, Type 2, Fast DC)…"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          {searchQuery && (
+          {/* Navigation Links */}
+          <nav className="cb-topbar-nav" aria-label="Driver Navigation">
             <button
-              className="clear-search-btn"
-              onClick={() => setSearchQuery('')}
               type="button"
+              className="cb-nav-item is-active"
+              onClick={() => navigateTo('/driver')}
             >
-              <X size={14} />
+              Find chargers
             </button>
-          )}
+            <button
+              type="button"
+              className="cb-nav-item"
+              onClick={() => navigateTo('/driver/trip-planner')}
+            >
+              Trips
+            </button>
+            <button
+              type="button"
+              className="cb-nav-item"
+              onClick={() => navigateTo('/booking')}
+            >
+              Bookings
+            </button>
+            <button
+              type="button"
+              className="cb-nav-item"
+              onClick={() => navigateTo('/driver/impact')}
+            >
+              Impact
+            </button>
+          </nav>
         </div>
 
-        {/* Filter Pills */}
-        <div className="driver-filter-pills">
+        {/* Right Actions */}
+        <div className="cb-topbar-right">
+          {/* Language Switcher */}
           <button
-            className={`filter-pill ${selectedFilter === 'all' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('all')}
             type="button"
+            className="cb-lang-btn"
+            onClick={() => setShowLanguageToggle(!showLanguageToggle)}
+            title="Switch language"
           >
-            All Chargers
+            EN | தமிழ்
           </button>
-          <button
-            className={`filter-pill ${selectedFilter === 'available' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('available')}
-            type="button"
-          >
-            <span className="dot green" />
-            Available Now
-          </button>
-          <button
-            className={`filter-pill ${selectedFilter === 'fast' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('fast')}
-            type="button"
-          >
-            <Zap size={12} />
-            Fast AC (≥ 7.4 kW)
-          </button>
-          <button
-            className={`filter-pill ${selectedFilter === 'dc' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('dc')}
-            type="button"
-          >
-            Fast DC (≥ 50 kW)
-          </button>
-          <button
-            className={`filter-pill ${selectedFilter === 'verified' ? 'active' : ''}`}
-            onClick={() => setSelectedFilter('verified')}
-            type="button"
-          >
-            <ShieldCheck size={12} />
-            Verified Hosts
-          </button>
-        </div>
 
-        {/* Sort selector */}
-        <div className="driver-sort-box">
-          <SlidersHorizontal size={14} />
-          <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-            <option value="distance">Sort: Nearest First</option>
-            <option value="price">Sort: Lowest Tariff</option>
-            <option value="power">Sort: Highest Power</option>
-          </select>
-        </div>
-      </div>
+          {/* Help */}
+          <button
+            type="button"
+            className="cb-help-btn"
+            onClick={() => navigateTo('/help')}
+          >
+            Help
+          </button>
 
-      {/* 3. Main Split-Screen Dashboard */}
-      <div className="driver-split-layout">
-        {/* Left Column: Charger Directory List */}
-        <aside className="driver-explorer-col">
-          <div className="explorer-list-header">
-            <h3>Nearest Chargers</h3>
-            <span className="count-badge">{filteredChargers.length} results</span>
-          </div>
+          {/* Profile Circle Avatar */}
+          <div className="cb-avatar-wrapper">
+            <button
+              type="button"
+              className="cb-user-avatar"
+              onClick={() => setShowProfileMenu(!showProfileMenu)}
+              title="User menu (Ravi Kumar)"
+            >
+              RK
+            </button>
 
-          <div className="chargers-scroll-feed">
-            {filteredChargers.length === 0 ? (
-              <div className="no-results-box">
-                <p>No chargers matching &quot;{searchQuery}&quot;</p>
+            {/* Profile / Role Switch Dropdown */}
+            {showProfileMenu && (
+              <div className="cb-avatar-dropdown">
+                <div className="cb-dropdown-header">
+                  <strong>Ravi Kumar</strong>
+                  <small>driver@chargebuddy.in</small>
+                </div>
+                <div className="cb-dropdown-divider" />
                 <button
-                  className="btn-small-gold"
+                  type="button"
+                  className="cb-dropdown-item"
+                  onClick={() => navigateTo('/host')}
+                >
+                  Switch to Host Portal
+                </button>
+                <button
+                  type="button"
+                  className="cb-dropdown-item"
+                  onClick={() => navigateTo('/fleet')}
+                >
+                  Switch to Fleet Manager
+                </button>
+                <button
+                  type="button"
+                  className="cb-dropdown-item"
+                  onClick={() => navigateTo('/admin')}
+                >
+                  Switch to Admin Console
+                </button>
+                <div className="cb-dropdown-divider" />
+                <button
+                  type="button"
+                  className="cb-dropdown-item text-danger"
                   onClick={() => {
-                    setSearchQuery('')
-                    setSelectedFilter('all')
+                    localStorage.removeItem('chargebuddy_session')
+                    navigateTo('/login')
                   }}
                 >
-                  Reset Filters
+                  <LogOut size={13} />
+                  <span>Log out</span>
                 </button>
               </div>
-            ) : (
-              filteredChargers.map((ch) => {
-                const isSelected = ch.id === selectedChargerId
-                const isAvailable = ch.status === 'Available'
+            )}
+          </div>
+        </div>
+      </header>
 
-                return (
-                  <div
-                    key={ch.id}
-                    className={`driver-card-web ${isSelected ? 'selected' : ''}`}
-                    onClick={() => setSelectedChargerId(ch.id)}
-                  >
-                    <div className="card-top-row">
-                      <div className="title-area">
-                        <h4>{ch.name}</h4>
-                        <p className="card-place">
-                          <MapPin size={12} />
-                          <span>{ch.place}</span>
-                        </p>
-                      </div>
-                      <div className="card-meta-right">
-                        <span className="distance-chip">{ch.distance}</span>
-                        <span className="rating-chip">★ {ch.rating}</span>
-                      </div>
-                    </div>
+      {/* ── 2. MAIN SPLIT LAYOUT ─────────────────────────────────── */}
+      <div className="cb-driver-main-split">
+        {/* Left Explorer Sidebar */}
+        <aside className="cb-driver-sidebar">
+          {/* Search Box */}
+          <div className="cb-search-input-box">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search area, road, or charger…"
+              className="cb-search-field"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="cb-clear-input-btn"
+                onClick={() => setSearchQuery('')}
+                title="Clear search"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
 
-                    <div className="card-spec-tags">
-                      <span className="spec-badge power">
-                        <Zap size={11} />
-                        {ch.power}
+          {/* 4 Quick Filter Buttons (2x2 Grid) */}
+          <div className="cb-quick-filters-grid">
+            <button
+              type="button"
+              className={`cb-filter-box-btn ${activeQuickFilter === 'available' ? 'is-active' : ''}`}
+              onClick={() => handleQuickFilterToggle('available')}
+            >
+              <span className="cb-btn-title">Available now</span>
+            </button>
+            <button
+              type="button"
+              className={`cb-filter-box-btn ${activeQuickFilter === 'type2' ? 'is-active' : ''}`}
+              onClick={() => handleQuickFilterToggle('type2')}
+            >
+              <span className="cb-btn-title">Type 2</span>
+            </button>
+            <button
+              type="button"
+              className={`cb-filter-box-btn ${activeQuickFilter === 'under15' ? 'is-active' : ''}`}
+              onClick={() => handleQuickFilterToggle('under15')}
+            >
+              <span className="cb-btn-title">Under ₹15</span>
+            </button>
+            <button
+              type="button"
+              className={`cb-filter-box-btn ${activeQuickFilter === 'all' ? 'is-active' : ''}`}
+              onClick={() => handleQuickFilterToggle('all')}
+            >
+              <span className="cb-btn-title">More filters</span>
+            </button>
+          </div>
+
+          {/* Count and Sort Bar */}
+          <div className="cb-feed-header-bar">
+            <span className="cb-results-count">12 chargers within 5 km</span>
+            <button
+              type="button"
+              className="cb-sort-btn"
+              onClick={() => setSortBy((prev) => (prev === 'distance' ? 'price' : 'distance'))}
+            >
+              <span>{sortBy === 'price' ? 'Lowest tariff' : 'Nearest first'}</span>
+              <ChevronDown size={13} />
+            </button>
+          </div>
+
+          {/* Chargers List Feed */}
+          <div className="cb-charger-cards-feed">
+            {filteredChargers.map((charger) => {
+              const isSelected = charger.id === selectedChargerId
+              const isBusy = charger.status === 'Busy'
+
+              return (
+                <div
+                  key={charger.id}
+                  className={`cb-charger-card ${isSelected ? 'is-selected' : ''}`}
+                  onClick={() => setSelectedChargerId(charger.id)}
+                >
+                  {/* Title & Distance */}
+                  <div className="cb-card-header-row">
+                    <h3 className="cb-card-title">{charger.name}</h3>
+                    <span className="cb-card-distance">{charger.distance}</span>
+                  </div>
+
+                  {/* Subtitle (Location, Power, Socket Type) */}
+                  <div className="cb-card-subtitle">
+                    {charger.place.split(',')[0]} · {charger.power} · {charger.type.replace(' AC', '').replace(' Fast DC', '')}
+                    {charger.verifiedHost && ' · Verified'}
+                  </div>
+
+                  {/* Status & Price Row */}
+                  <div className="cb-card-status-price-row">
+                    <div className="cb-card-status">
+                      <span className={`cb-status-dot ${isBusy ? 'orange' : 'green'}`} />
+                      <span className={isBusy ? 'text-busy' : 'text-available'}>
+                        {isBusy
+                          ? 'In use, free in 18 min'
+                          : charger.id === 'c2'
+                          ? 'Free until 9:00 PM'
+                          : 'Available now'}
                       </span>
-                      <span className="spec-badge type">{ch.type}</span>
-                      {ch.verifiedHost && (
-                        <span className="spec-badge verified">
-                          <ShieldCheck size={11} />
-                          Verified Host
-                        </span>
-                      )}
                     </div>
-
-                    <div className="card-status-pricing-row">
-                      <div className="price-block">
-                        <strong className="tariff-rate">{ch.price}</strong>
-                        <span className="tariff-unit">/ kWh</span>
-                      </div>
-                      <span
-                        className={`status-chip ${isAvailable ? 'available' : 'busy'}`}
-                      >
-                        <span className={`status-dot ${isAvailable ? 'green' : 'amber'}`} />
-                        {ch.time}
-                      </span>
-                    </div>
-
-                    <div className="card-quick-actions">
-                      <button
-                        className="btn-card-book"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          router.push('/driver/charger-details')
-                        }}
-                      >
-                        <span>Instant Book</span>
-                        <ArrowRight size={13} />
-                      </button>
-                      <button
-                        className="btn-card-details"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          router.push('/driver/charger-details')
-                        }}
-                      >
-                        Details
-                      </button>
-                      <button
-                        className="btn-card-nav"
-                        title="Start navigation"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          router.push('/driver/trip-planner')
-                        }}
-                      >
-                        <Navigation size={13} />
-                      </button>
+                    <div className="cb-card-tariff">
+                      <strong>{charger.price}</strong>
+                      <span className="cb-tariff-unit">/kWh</span>
                     </div>
                   </div>
-                )
-              })
-            )}
+
+                  {/* If Selected: EV Telemetry Estimate & Action Buttons */}
+                  {isSelected && (
+                    <div className="cb-selected-card-details">
+                      {/* Telemetry Estimation Line */}
+                      <div className="cb-telemetry-estimate-bar">
+                        Your Nexon EV, 20% to 80%: about 2 h 45 min, ₹226
+                      </div>
+
+                      {/* Action Buttons */}
+                      <div className="cb-card-actions-row">
+                        <button
+                          type="button"
+                          className="cb-btn-book-slot"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            navigateTo('/driver/book')
+                          }}
+                        >
+                          Book a slot
+                        </button>
+                        <button
+                          type="button"
+                          className="cb-btn-details"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            navigateTo('/driver/charger-details')
+                          }}
+                        >
+                          Details
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
         </aside>
 
-        {/* Right Column: Interactive Map Canvas */}
-        <main className="driver-map-col">
-          <div className="map-canvas-container">
-            <DynamicOpenStreetMap fleet={false} />
-
-            {/* Floating Selected Charger Quick Preview Bar */}
-            {selectedCharger && (
-              <div className="map-floating-preview-card">
-                <div className="preview-left">
-                  <div className="preview-icon">
-                    <Zap size={18} />
-                  </div>
-                  <div>
-                    <strong>{selectedCharger.name}</strong>
-                    <p className="preview-sub">
-                      {selectedCharger.type} · {selectedCharger.power} · {selectedCharger.distance}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="preview-right">
-                  <div className="preview-price-box">
-                    <strong>{selectedCharger.price}</strong>
-                    <small>/kWh</small>
-                  </div>
-                  <button
-                    className="btn-preview-reserve"
-                    onClick={() => router.push('/driver/charger-details')}
-                  >
-                    <span>Instant Book</span>
-                    <ArrowRight size={13} />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </main>
+        {/* Right Map Pane (Hosting OpenStreetMap) */}
+        <section className="cb-driver-map-pane" aria-label="OpenStreetMap Interactive View">
+          <DynamicOpenStreetMap
+            fleet={false}
+            selectedId={selectedChargerId}
+            onSelectCharger={(id) => setSelectedChargerId(id)}
+          />
+        </section>
       </div>
     </div>
   )
