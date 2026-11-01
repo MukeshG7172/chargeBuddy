@@ -282,3 +282,4 @@ model GreenImpactMetric {
 
   @@map("green_impact_metrics")
 }
+

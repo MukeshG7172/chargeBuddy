@@ -23,3 +23,4 @@ public class LoginRequest {
     // Alternative 6-digit login PIN (supported by ChargeShare demo UI)
     private String loginPin;
 }
+

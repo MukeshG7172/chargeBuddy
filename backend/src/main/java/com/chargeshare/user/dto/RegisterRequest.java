@@ -41,3 +41,4 @@ public class RegisterRequest {
     private Double batteryCapacityKwh;
     private Double maxChargingRateKw;
 }
+

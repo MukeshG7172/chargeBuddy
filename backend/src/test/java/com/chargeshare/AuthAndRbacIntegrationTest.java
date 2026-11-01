@@ -160,3 +160,4 @@ class AuthAndRbacIntegrationTest {
                 .andExpect(status().isUnauthorized());
     }
 }
+

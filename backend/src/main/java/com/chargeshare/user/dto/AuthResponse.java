@@ -16,3 +16,4 @@ public class AuthResponse {
     private Long expiresInMs;
     private UserProfileDto user;
 }
+

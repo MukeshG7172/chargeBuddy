@@ -26,3 +26,4 @@ public class UserProfileDto implements Serializable {
     private BigDecimal walletBalance;
     private LocalDateTime createdAt;
 }
+

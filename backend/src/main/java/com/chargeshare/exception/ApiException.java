@@ -17,3 +17,4 @@ public class ApiException extends RuntimeException {
         this.status = HttpStatus.BAD_REQUEST;
     }
 }
+
