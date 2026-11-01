@@ -28,6 +28,18 @@ export default function Page() {
     return <LoginView />
   }
 
+  // Standalone Driver Map View (matches the reference screenshot layout 1:1)
+  const isDriverMap =
+    view === 'driver' && (!subSection || subSection === 'grid-map' || subSection === 'map')
+
+  if (isDriverMap) {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <DriverView />
+      </main>
+    )
+  }
+
   const renderContent = () => {
     // 1. FLEET MANAGER PORTAL (/fleet)
     if (view === 'fleet') {
@@ -55,11 +67,8 @@ export default function Page() {
       return <TicketView />
     }
 
-    // 5. DRIVER PORTAL (/driver)
+    // 5. DRIVER PORTAL SUB-SECTIONS (/driver/...)
     if (view === 'driver') {
-      if (!subSection || subSection === 'grid-map' || subSection === 'map') {
-        return <DriverView />
-      }
       if (subSection === 'ticket' || subSection === 'ticket-qr') {
         return <TicketView />
       }
