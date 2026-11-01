@@ -10,10 +10,15 @@ import {
   CheckCircle2,
   Clock3,
   HelpCircle,
+  ArrowRight,
+  ArrowLeft,
+  Check,
+  Zap,
 } from 'lucide-react'
 import WebTicketCard from '@/components/ticket/WebTicketCard'
 import WebStatusTracker from '@/components/ticket/WebStatusTracker'
 import WebBookingSummary from '@/components/ticket/WebBookingSummary'
+import { DRIVER_FLOW_STEPS } from '@/views/DriverSectionView'
 
 export default function TicketView() {
   const router = useRouter()
@@ -43,25 +48,48 @@ export default function TicketView() {
 
   return (
     <div className="booking-web-container">
-      {/* Breadcrumb Navigation */}
-      <nav className="web-breadcrumbs" aria-label="Breadcrumb">
-        <button onClick={() => router.push('/driver')} type="button">
-          Home
+      {/* ─── Top Sequential Flow Stepper (Step 3: Ticket Pass) ─── */}
+      <div className="sequential-flow-bar" style={{ marginBottom: '22px' }}>
+        <button
+          className="btn-back-to-map"
+          onClick={() => router.push('/driver')}
+          type="button"
+        >
+          <ArrowLeft size={14} />
+          <span>Back to Live Map</span>
         </button>
-        <ChevronRight size={13} />
-        <button onClick={() => router.push('/booking')} type="button">
-          Reservations
-        </button>
-        <ChevronRight size={13} />
-        <span aria-current="page">Pass #CB-482917</span>
-      </nav>
+
+        <div className="stepper-progress-track">
+          {DRIVER_FLOW_STEPS.map((s, idx) => {
+            const isCurrent = s.id === 'ticket'
+            const isCompleted = idx < 2 // steps 1 & 2 completed
+            return (
+              <div
+                key={s.id}
+                className={`stepper-node ${isCurrent ? 'active' : isCompleted ? 'completed' : ''}`}
+                onClick={() => router.push(s.path)}
+                role="button"
+                tabIndex={0}
+              >
+                <div className="node-circle">
+                  {isCompleted ? <Check size={12} strokeWidth={3} /> : s.step}
+                </div>
+                <span className="node-label">{s.label}</span>
+                {idx < DRIVER_FLOW_STEPS.length - 1 && (
+                  <ChevronRight size={13} className="node-arrow" />
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
 
       {/* Main Web Page Header */}
       <div className="booking-web-header">
         <div className="header-titles">
           <div className="eyebrow-row">
-            <span className="eyebrow-tag">CONFIRMED RESERVATION</span>
-            <span className="slot-id">ID: CB-2026-482917</span>
+            <span className="eyebrow-tag">CONFIRMED RESERVATION · STEP 3 OF 7</span>
+            <span className="slot-id">PASS #CB-482917</span>
           </div>
           <h1>Booking Details & Charging Pass</h1>
           <p>
@@ -92,12 +120,12 @@ export default function TicketView() {
           </button>
           <button
             className="web-action-btn primary"
-            onClick={() => router.push('/booking/reschedule')}
+            onClick={() => router.push('/driver/live-session')}
             type="button"
-            title="Reschedule arrival time"
+            title="Proceed to Step 4"
           >
-            <Calendar size={15} />
-            <span>Reschedule</span>
+            <Zap size={15} />
+            <span>Start Live Session →</span>
           </button>
         </div>
       </div>
@@ -117,6 +145,29 @@ export default function TicketView() {
             estimate="₹210.00 (Est. ~15 kWh @ ₹14/kWh)"
             host="Ravi Kumar (Superhost ★ 4.8)"
           />
+
+          {/* Next Step Action Box */}
+          <div className="ticket-next-step-box">
+            <div className="next-step-info">
+              <h4>Arrived at Anna Nagar Charger?</h4>
+              <p>Host verified your 6-digit code. Connect cable and start real-time telemetry.</p>
+            </div>
+            <div className="next-step-actions">
+              <button
+                className="btn-primary-action"
+                onClick={() => router.push('/driver/live-session')}
+              >
+                <span>Proceed to Step 4: Live Session</span>
+                <ArrowRight size={15} />
+              </button>
+              <button
+                className="btn-secondary-action"
+                onClick={() => router.push('/driver/book')}
+              >
+                ← Step 2: Reschedule
+              </button>
+            </div>
+          </div>
 
           {/* Stepper Status Tracker */}
           <WebStatusTracker activeStep={2} />

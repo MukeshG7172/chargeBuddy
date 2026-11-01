@@ -3,58 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { Search, Zap, Truck, Navigation, AlertTriangle, Layers, Maximize2, Minimize2 } from 'lucide-react'
-
-// Mock charger pins for Driver view (Chennai locations)
-const driverChargers = [
-  {
-    id: 'c1',
-    name: 'Anna Nagar Home Charger',
-    lat: 13.0850,
-    lng: 80.2101,
-    price: '₹14',
-    power: '7.4 kW',
-    type: 'Type 2 AC',
-    status: 'Available',
-    time: '55 min to 80%',
-    rating: '4.8',
-  },
-  {
-    id: 'c2',
-    name: 'Kilpauk Apartment Pool',
-    lat: 13.0780,
-    lng: 80.2350,
-    price: '₹12',
-    power: '11 kW',
-    type: 'Type 2 AC',
-    status: 'Available',
-    time: 'Free 6 PM to 9 PM',
-    rating: '4.6',
-  },
-  {
-    id: 'c3',
-    name: 'VR Mall Fast Charger',
-    lat: 13.0890,
-    lng: 80.1980,
-    price: '₹18',
-    power: '60 kW',
-    type: 'CCS2 DC',
-    status: 'Busy',
-    time: 'Available in 22 min',
-    rating: '4.5',
-  },
-  {
-    id: 'c4',
-    name: 'T. Nagar Community Hub',
-    lat: 13.0418,
-    lng: 80.2341,
-    price: '₹16',
-    power: '22 kW',
-    type: 'Type 2 / CCS2',
-    status: 'Available',
-    time: 'Available now',
-    rating: '4.7',
-  },
-]
+import { mockChargers } from '@/data/mockChargers'
 
 // Mock fleet vans and depot for Fleet Logistics view
 const fleetVehicles = [
@@ -245,7 +194,7 @@ export default function OpenStreetMap({ fleet = false }) {
       }
 
       // 3. Charger Price Pins with popups
-      driverChargers.forEach((charger) => {
+      mockChargers.forEach((charger) => {
         const isBusy = charger.status === 'Busy'
         const pinBg = isBusy ? '#C98200' : '#14703c'
 
@@ -278,14 +227,18 @@ export default function OpenStreetMap({ fleet = false }) {
         })
 
         const popupContent = `
-          <div style="font-family: inherit; font-size: 12px; min-width: 160px; line-height: 1.4;">
+          <div style="font-family: inherit; font-size: 12px; min-width: 180px; line-height: 1.4; padding: 4px 2px;">
             <div style="font-weight: 800; color: #351C15; font-size: 13px;">${charger.name}</div>
+            <div style="color: #6B625C; font-size: 11px; margin-top: 2px;">${charger.place || ''}</div>
             <div style="color: #6B625C; font-size: 11px; margin-top: 2px;">${charger.type} • ${charger.power}</div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; padding-top: 6px; border-top: 1px solid #E8E1D9;">
               <span style="font-weight: 800; color: #14703c; font-size: 13px;">${charger.price}<small style="font-weight: 400; color: #6B625C;">/kWh</small></span>
               <span style="font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px; background: ${isBusy ? '#FFF3CC' : '#DFF5E8'}; color: ${isBusy ? '#C98200' : '#14703c'};">${charger.status}</span>
             </div>
             <div style="color: #6B625C; font-size: 10px; margin-top: 4px;">★ ${charger.rating} • ${charger.time}</div>
+            <div style="margin-top: 8px; padding-top: 6px; border-top: 1px solid #E8E1D9;">
+              <a href="/driver/book" style="display: block; text-align: center; background: #FFB500; color: #351C15; font-weight: 800; font-size: 11px; padding: 6px 10px; border-radius: 6px; text-decoration: none;">Reserve This Slot →</a>
+            </div>
           </div>
         `
 
@@ -440,16 +393,7 @@ export default function OpenStreetMap({ fleet = false }) {
         )}
       </button>
 
-      {/* Driver View Top Floating Search Bar */}
-      {!fleet && (
-        <div className="map-search" style={{ zIndex: 1000, pointerEvents: 'auto' }}>
-          <Search size={15} />
-          <span>Where do you want to charge?</span>
-          <span className="lang-chip">
-            EN <small>த</small>
-          </span>
-        </div>
-      )}
+
 
       {/* Fleet View Top Floating KPIs */}
       {fleet && (

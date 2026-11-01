@@ -4,13 +4,13 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Zap,
-  Ticket,
+  Home,
   Truck,
+  ShieldCheck,
   Lock,
   Mail,
   ChevronDown,
   ArrowRight,
-  ShieldCheck,
   KeyRound,
 } from 'lucide-react'
 import Brand from '@/components/common/Brand'
@@ -25,23 +25,32 @@ export const SECTIONS = {
     icon: Zap,
     targetPath: '/driver',
   },
-  booking: {
-    id: 'booking',
-    name: 'Booking ticket',
-    badge: 'Booking Pass',
-    defaultEmail: 'booking@chargebuddy.in',
+  host: {
+    id: 'host',
+    name: 'Host portal',
+    badge: 'Charger Host',
+    defaultEmail: 'host@chargebuddy.in',
     defaultPin: '482917',
-    icon: Ticket,
-    targetPath: '/booking',
+    icon: Home,
+    targetPath: '/host',
   },
   fleet: {
     id: 'fleet',
-    name: 'Fleet dashboard',
+    name: 'Fleet manager (UPS layer)',
     badge: 'Fleet Dispatcher',
     defaultEmail: 'fleet@ups-chennai.com',
     defaultPin: '992041',
     icon: Truck,
     targetPath: '/fleet',
+  },
+  admin: {
+    id: 'admin',
+    name: 'Admin console',
+    badge: 'Administrator',
+    defaultEmail: 'admin@chargebuddy.in',
+    defaultPin: '482917',
+    icon: ShieldCheck,
+    targetPath: '/admin',
   },
 }
 
@@ -127,7 +136,7 @@ export default function LoginView() {
           </div>
 
           <form onSubmit={handleLogin} className="login-form">
-            {/* Dropdown for the 3 sections */}
+            {/* Dropdown for the 4 workflow roles */}
             <div className="login-field">
               <label htmlFor="section-select">Portal Section</label>
               <div className="login-select-wrapper">
@@ -138,9 +147,10 @@ export default function LoginView() {
                   onChange={handleSectionChange}
                   aria-label="Select section"
                 >
-                  <option value="driver">Driver app</option>
-                  <option value="booking">Booking ticket</option>
-                  <option value="fleet">Fleet dashboard</option>
+                  <option value="driver">Driver app (/driver)</option>
+                  <option value="host">Host portal (/host)</option>
+                  <option value="fleet">Fleet manager (/fleet - UPS layer)</option>
+                  <option value="admin">Admin console (/admin)</option>
                 </select>
                 <ChevronDown className="select-arrow-icon" size={16} />
               </div>
