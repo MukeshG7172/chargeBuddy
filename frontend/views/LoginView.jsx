@@ -214,6 +214,7 @@ export default function LoginView() {
             <h2 className="cb-auth-title">Sign in</h2>
             <p className="cb-auth-subtitle">Choose how you use ChargeBuddy.</p>
           </div>
+        </div>
 
           {/* Segmented Switcher for the 4 Roles */}
           <div className="cb-role-segmented-tabs" role="tablist" aria-label="Select role">
