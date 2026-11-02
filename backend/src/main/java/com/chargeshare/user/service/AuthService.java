@@ -72,6 +72,20 @@ public class AuthService {
             throw new BadCredentialsException("Invalid password or login PIN");
         }
 
+        // Strict role verification if portal specifies an expected role
+        if (StringUtils.hasText(request.getExpectedRole())) {
+            String expected = request.getExpectedRole().trim().toUpperCase().replace("ROLE_", "");
+            String userRole = user.getRole().name().toUpperCase().replace("ROLE_", "");
+            boolean isMatch = userRole.equals(expected) || 
+                    (expected.contains("FLEET") && userRole.contains("FLEET"));
+            if (!isMatch) {
+                log.warn("Role mismatch: user {} with role {} attempted login to {} portal", email, userRole, expected);
+                throw new ApiException(HttpStatus.FORBIDDEN, 
+                        "Access restricted: This account is registered as " + userRole + 
+                        ", but you are signing in to the " + expected + " portal.");
+            }
+        }
+
         // 4. Clear rate-limit counter on success
         blacklistService.clearRateLimit(email);
 

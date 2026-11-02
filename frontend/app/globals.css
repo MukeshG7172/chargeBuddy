@@ -3204,18 +3204,23 @@
 .cb-role-tab {
   border: none;
   background: transparent;
-  padding: 9px 0;
+  padding: 9px 4px;
   border-radius: 7px;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: #716963;
   cursor: pointer;
   transition: all 0.18s ease;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
 }
 
 .cb-role-tab:hover {
   color: #2b211d;
+  background: rgba(255, 255, 255, 0.4);
 }
 
 .cb-role-tab.is-active {
@@ -3223,6 +3228,16 @@
   color: #1c1512;
   font-weight: 700;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.cb-role-tab-icon {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+.cb-role-tab.is-active .cb-role-tab-icon {
+  opacity: 1;
+  color: #ffb500;
 }
 
 /* Auth Form */
@@ -3262,6 +3277,21 @@
   color: #e89500;
 }
 
+.cb-input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.cb-input-icon {
+  position: absolute;
+  left: 14px;
+  color: #8c827a;
+  pointer-events: none;
+  z-index: 2;
+}
+
 .cb-text-input {
   width: 100%;
   height: 46px;
@@ -3273,6 +3303,36 @@
   background: #ffffff;
   outline: none;
   transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.cb-text-input.has-icon {
+  padding-left: 42px;
+}
+
+.cb-text-input.has-toggle {
+  padding-right: 44px;
+}
+
+.cb-password-toggle-btn {
+  position: absolute;
+  right: 8px;
+  height: 32px;
+  width: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  color: #8c827a;
+  transition: color 0.15s, background 0.15s;
+  z-index: 2;
+}
+
+.cb-password-toggle-btn:hover {
+  color: #2b211d;
+  background: #f4f1ee;
 }
 
 .cb-text-input:focus {
@@ -4016,13 +4076,28 @@
   color: #b91c1c;
   padding: 10px 14px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   margin-bottom: 14px;
-  line-height: 1.4;
+  line-height: 1.45;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cb-auth-info-banner {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1e40af;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  margin-bottom: 14px;
+  line-height: 1.45;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
 }
 
 .cb-modal-backdrop {

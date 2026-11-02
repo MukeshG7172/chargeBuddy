@@ -43,11 +43,12 @@ export function AuthProvider({ children }) {
   }, [])
 
   // Login handler
-  const login = async (email, passwordOrPin, explicitRoute = null) => {
+  const login = async (email, passwordOrPin, explicitRoute = null, expectedRole = null) => {
     const payload = {
       email: email.trim(),
       password: passwordOrPin,
       loginPin: passwordOrPin,
+      ...(expectedRole ? { expectedRole } : {}),
     }
 
     const response = await apiRequest('/auth/login', {
@@ -62,6 +63,18 @@ export function AuthProvider({ children }) {
       email: authData.email,
       fullName: authData.fullName,
       role: authData.role,
+    }
+
+    // Role enforcement check
+    if (expectedRole) {
+      const userRole = (userProfile.role || '').toUpperCase().replace('ROLE_', '')
+      const expected = expectedRole.toUpperCase().replace('ROLE_', '')
+      const isMatch = userRole === expected || (expected.includes('FLEET') && userRole.includes('FLEET'))
+      if (!isMatch) {
+        throw new Error(
+          `Access restricted: This account is registered as ${userRole === 'DRIVER' ? 'an EV Driver' : userRole === 'HOST' ? 'a Host' : userRole}, but you are logging in to the ${expected === 'DRIVER' ? 'Driver' : expected} portal.`
+        )
+      }
     }
 
     if (typeof window !== 'undefined') {

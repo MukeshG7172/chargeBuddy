@@ -2,46 +2,76 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
-import { Zap, AlertCircle, X } from 'lucide-react'
+import {
+  Zap,
+  AlertCircle,
+  X,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  Car,
+  Home,
+  Truck,
+  ShieldCheck,
+  Sparkles,
+  Loader2,
+  Info,
+} from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 
 export const SECTIONS = {
   driver: {
     id: 'driver',
     label: 'Driver',
-    name: 'Driver app',
-    roleTitle: 'driver',
+    name: 'Driver App',
+    roleTitle: 'EV Driver',
+    expectedRole: 'DRIVER',
     defaultEmail: 'driver@chargebuddy.in',
     defaultPin: '482917',
     targetPath: '/driver',
+    description: 'Find, reserve and charge at verified neighborhood stations.',
   },
   host: {
     id: 'host',
     label: 'Host',
-    name: 'Host portal',
-    roleTitle: 'host',
+    name: 'Host Portal',
+    roleTitle: 'Host',
+    expectedRole: 'HOST',
     defaultEmail: 'host@chargebuddy.in',
     defaultPin: '482917',
     targetPath: '/host',
+    description: 'Manage your charging stations, earnings and arriving bookings.',
   },
   fleet: {
     id: 'fleet',
     label: 'Fleet',
-    name: 'Fleet manager (UPS layer)',
-    roleTitle: 'fleet manager',
+    name: 'Fleet Manager',
+    roleTitle: 'Fleet Manager',
+    expectedRole: 'FLEET',
     defaultEmail: 'fleet@ups-chennai.com',
     defaultPin: '992041',
     targetPath: '/fleet',
+    description: 'Monitor fleet telematics, depot charging and delivery routes.',
   },
   admin: {
     id: 'admin',
     label: 'Admin',
-    name: 'Admin console',
-    roleTitle: 'admin',
+    name: 'Admin Console',
+    roleTitle: 'Administrator',
+    expectedRole: 'ADMIN',
     defaultEmail: 'admin@chargebuddy.in',
     defaultPin: '482917',
     targetPath: '/admin',
+    description: 'Platform oversight, host approvals and KYC compliance.',
   },
+}
+
+const ROLE_ICONS = {
+  driver: Car,
+  host: Home,
+  fleet: Truck,
+  admin: ShieldCheck,
 }
 
 export default function LoginView() {
@@ -49,11 +79,13 @@ export default function LoginView() {
   const { login, register } = useAuth()
 
   const [section, setSection] = useState('driver')
-  const [email, setEmail] = useState(SECTIONS.driver.defaultEmail)
-  const [password, setPassword] = useState(SECTIONS.driver.defaultPin)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [keepSignedIn, setKeepSignedIn] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [infoNotice, setInfoNotice] = useState('')
 
   // Registration modal state
   const [showRegisterModal, setShowRegisterModal] = useState(false)
@@ -70,7 +102,7 @@ export default function LoginView() {
   const [isRegistering, setIsRegistering] = useState(false)
   const videoRef = useRef(null)
 
-  // Ensure video reliably autoplays in background on all browsers
+  // Autoplay background video reliably across all browsers
   useEffect(() => {
     const playVideo = () => {
       if (videoRef.current) {
@@ -88,23 +120,23 @@ export default function LoginView() {
   const handleTabChange = (roleKey) => {
     setSection(roleKey)
     setError('')
-    if (SECTIONS[roleKey]) {
-      setEmail(SECTIONS[roleKey].defaultEmail)
-      setPassword(SECTIONS[roleKey].defaultPin)
-    }
+    setInfoNotice('')
+    setEmail('')
+    setPassword('')
   }
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+    setInfoNotice('')
     setIsSubmitting(true)
 
     const activeSec = SECTIONS[section] || SECTIONS.driver
 
     try {
-      await login(email, password, activeSec.targetPath)
+      await login(email, password, activeSec.targetPath, activeSec.expectedRole)
     } catch (err) {
-      setError(err.message || 'Authentication failed. Please verify your email and PIN/Password.')
+      setError(err.message || 'Authentication failed. Please verify your credentials.')
     } finally {
       setIsSubmitting(false)
     }
@@ -112,11 +144,12 @@ export default function LoginView() {
 
   const handleDemoLogin = async () => {
     setError('')
+    setInfoNotice('')
     setIsSubmitting(true)
     const activeSec = SECTIONS[section] || SECTIONS.driver
 
     try {
-      await login(activeSec.defaultEmail, activeSec.defaultPin, activeSec.targetPath)
+      await login(activeSec.defaultEmail, activeSec.defaultPin, activeSec.targetPath, activeSec.expectedRole)
     } catch (err) {
       setError(err.message || 'Demo authentication failed.')
     } finally {
@@ -153,7 +186,7 @@ export default function LoginView() {
     <div className="cb-login-split-page">
       {/* ── LEFT HERO PANE ────────────────────────────────────────── */}
       <div className="cb-login-hero-pane">
-        {/* Gemini Generated Video Running in Background with Glassmorphic Overlay */}
+        {/* Generated Video Running in Background with Glassmorphic Overlay */}
         <div className="cb-hero-bg-media" aria-hidden="true">
           <video
             ref={videoRef}
@@ -210,11 +243,11 @@ export default function LoginView() {
               strokeOpacity="0.2"
             />
 
-            {/* Grid Node 1 (Center right node with concentric rings) */}
+            {/* Grid Node 1 */}
             <circle cx="370" cy="554" r="24" stroke="#ffb500" strokeWidth="1.2" strokeOpacity="0.45" />
             <circle cx="370" cy="554" r="8" fill="#ffb500" />
 
-            {/* Grid Node 2 (Lower left node) */}
+            {/* Grid Node 2 */}
             <circle cx="230" cy="630" r="6" fill="#ffb500" fillOpacity="0.95" />
           </svg>
         </div>
@@ -253,21 +286,32 @@ export default function LoginView() {
         <div className="cb-auth-box">
           <div className="cb-auth-heading-group">
             <h2 className="cb-auth-title">Sign in</h2>
-            <p className="cb-auth-subtitle">Choose how you use ChargeBuddy.</p>
+            <p className="cb-auth-subtitle">
+              {activeSection.description}
+            </p>
           </div>
 
           {/* Error Banner */}
           {error && (
             <div className="cb-auth-error-banner" role="alert">
-              <AlertCircle size={16} className="shrink-0" />
+              <AlertCircle size={16} className="shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
 
-          {/* Segmented Switcher for the 4 Roles */}
+          {/* Informative Notice */}
+          {infoNotice && (
+            <div className="cb-auth-info-banner" role="status">
+              <Info size={16} className="shrink-0 mt-0.5" />
+              <span>{infoNotice}</span>
+            </div>
+          )}
+
+          {/* Segmented Switcher for the 4 Roles with Icons */}
           <div className="cb-role-segmented-tabs" role="tablist" aria-label="Select role">
             {Object.values(SECTIONS).map((tab) => {
               const isActive = section === tab.id
+              const IconComp = ROLE_ICONS[tab.id] || Car
               return (
                 <button
                   key={tab.id}
@@ -277,7 +321,8 @@ export default function LoginView() {
                   className={`cb-role-tab ${isActive ? 'is-active' : ''}`}
                   onClick={() => handleTabChange(tab.id)}
                 >
-                  {tab.label}
+                  <IconComp size={14} className="cb-role-tab-icon" />
+                  <span>{tab.label}</span>
                 </button>
               )
             })}
@@ -285,34 +330,38 @@ export default function LoginView() {
 
           {/* Sign In Form */}
           <form onSubmit={handleSubmit} className="cb-auth-form">
-            {/* Email Field */}
+            {/* Email Field with Leading Icon & Clean Professional Placeholder */}
             <div className="cb-input-group">
               <label htmlFor="cb-email-input" className="cb-input-label">
-                Email
+                Email address
               </label>
-              <input
-                id="cb-email-input"
-                type="email"
-                className="cb-text-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@chargebuddy.in"
-                required
-              />
+              <div className="cb-input-wrapper">
+                <Mail size={16} className="cb-input-icon" />
+                <input
+                  id="cb-email-input"
+                  type="email"
+                  className="cb-text-input has-icon"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  autoComplete="email"
+                  required
+                />
+              </div>
             </div>
 
-            {/* Password Field */}
+            {/* Password Field with Leading Icon & Visibility Toggle */}
             <div className="cb-input-group">
               <div className="cb-label-row">
                 <label htmlFor="cb-password-input" className="cb-input-label">
-                  PIN / Password
+                  Password or PIN
                 </label>
                 <a
                   href="#forgot"
                   onClick={(e) => {
                     e.preventDefault()
-                    alert(
-                      `Demo credentials for ${activeSection.name}:\nEmail: ${activeSection.defaultEmail}\nPIN / Password: ${activeSection.defaultPin}`
+                    setInfoNotice(
+                      `Need credentials? Click "Sign in with Demo Account" below to test the ${activeSection.name}, or contact support@chargebuddy.in.`
                     )
                   }}
                   className="cb-forgot-link"
@@ -320,15 +369,27 @@ export default function LoginView() {
                   Forgot password?
                 </a>
               </div>
-              <input
-                id="cb-password-input"
-                type="password"
-                className="cb-text-input"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter 6-digit PIN or password"
-                required
-              />
+              <div className="cb-input-wrapper">
+                <Lock size={16} className="cb-input-icon" />
+                <input
+                  id="cb-password-input"
+                  type={showPassword ? 'text' : 'password'}
+                  className="cb-text-input has-icon has-toggle"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password or PIN"
+                  autoComplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="cb-password-toggle-btn"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </div>
 
             {/* Keep me signed in Checkbox */}
@@ -351,31 +412,37 @@ export default function LoginView() {
               className="cb-btn-primary"
               disabled={isSubmitting}
             >
-              {isSubmitting
-                ? 'Authenticating with server…'
-                : `Sign in as ${activeSection.roleTitle}`}
+              {isSubmitting ? (
+                <span className="flex items-center justify-center gap-2">
+                  <Loader2 size={16} className="cb-spin" />
+                  <span>Authenticating…</span>
+                </span>
+              ) : (
+                <span>Sign in as {activeSection.roleTitle}</span>
+              )}
             </button>
 
             {/* Divider */}
             <div className="cb-auth-divider">
               <span className="cb-divider-line" />
-              <span className="cb-divider-text">or</span>
+              <span className="cb-divider-text">or continue with</span>
               <span className="cb-divider-line" />
             </div>
 
-            {/* Secondary Action Button */}
+            {/* Secondary Action: Demo Sign-in Button Alone (No credentials in placeholder) */}
             <button
               type="button"
               className="cb-btn-secondary"
               onClick={handleDemoLogin}
               disabled={isSubmitting}
             >
-              Try the demo account ({activeSection.defaultPin})
+              <Sparkles size={15} color="#e89800" />
+              <span>Sign in with Demo Account</span>
             </button>
 
             {/* Footer Registration Link */}
             <div className="cb-auth-footer">
-              <span>New here? </span>
+              <span>New to ChargeBuddy? </span>
               <a
                 href="#signup"
                 className="cb-signup-link"

@@ -34,6 +34,24 @@ export default function Page() {
     }
   }, [loading, isAuthenticated, isLoginPage, user, router, getRoleRoute])
 
+  // Strict Role-Based Route Guard (Prevents cross-portal URL tampering)
+  useEffect(() => {
+    if (!loading && isAuthenticated && user && !isLoginPage) {
+      const userRole = (user.role || '').toUpperCase().replace('ROLE_', '')
+      const restrictedForDriver = ['host', 'fleet', 'admin']
+      const restrictedForHost = ['driver', 'fleet', 'admin']
+      const restrictedForFleet = ['driver', 'host', 'admin']
+
+      if (userRole === 'DRIVER' && restrictedForDriver.includes(view)) {
+        router.replace('/driver')
+      } else if (userRole === 'HOST' && restrictedForHost.includes(view)) {
+        router.replace('/host')
+      } else if (userRole.includes('FLEET') && restrictedForFleet.includes(view)) {
+        router.replace('/fleet')
+      }
+    }
+  }, [loading, isAuthenticated, user, view, isLoginPage, router])
+
   // Initial authentication check splash screen (prevents flash of login screen)
   if (loading) {
     return (
