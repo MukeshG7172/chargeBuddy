@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import {
@@ -11,8 +11,42 @@ import {
   LogOut,
   HelpCircle,
   X,
+  RefreshCw,
 } from 'lucide-react'
 import { mockChargers } from '@/data/mockChargers'
+import { useAuth } from '@/context/AuthContext'
+import { apiGet } from '@/lib/api'
+
+function mapBackendCharger(dto) {
+  const isCCS2 = dto.connectorType === 'CCS_2'
+  const isType2 = dto.connectorType === 'TYPE_2'
+  const typeLabel = isCCS2 ? 'CCS2 Fast DC' : isType2 ? 'Type 2 AC' : (dto.connectorType || 'Type 2 AC')
+  const priceVal = dto.pricePerKwh != null
+    ? `₹${Number(dto.pricePerKwh).toFixed(2)}`
+    : dto.pricePerHour != null
+    ? `₹${Number(dto.pricePerHour).toFixed(2)}`
+    : '₹12.50'
+  const distVal = dto.distanceKm != null ? `${Number(dto.distanceKm).toFixed(1)} km` : '1.2 km'
+  const isAvail = dto.status === 'AVAILABLE'
+
+  return {
+    id: dto.id,
+    name: dto.title || 'Private EV Charger',
+    place: dto.address || 'Chennai, Tamil Nadu',
+    type: typeLabel,
+    power: `${dto.powerOutputKw || 7.4} kW`,
+    price: priceVal,
+    status: isAvail ? 'Available' : 'Busy',
+    color: isAvail ? 'green' : 'brown',
+    time: isAvail ? 'Available now · 45m to 80%' : 'In use · Available in 18 min',
+    rating: '4.8',
+    distance: distVal,
+    lat: dto.latitude || 13.0850,
+    lng: dto.longitude || 80.2101,
+    verifiedHost: true,
+    raw: dto,
+  }
+}
 
 const DynamicOpenStreetMap = dynamic(() => import('@/components/map/OpenStreetMap'), {
   ssr: false,
@@ -37,16 +71,43 @@ const DynamicOpenStreetMap = dynamic(() => import('@/components/map/OpenStreetMa
 
 export default function DriverView() {
   const router = useRouter()
+  const { user, logout, getInitials } = useAuth()
   const [searchQuery, setSearchQuery] = useState('Anna Nagar, Chennai')
   const [activeQuickFilter, setActiveQuickFilter] = useState('available')
+  const [chargersList, setChargersList] = useState(mockChargers)
   const [selectedChargerId, setSelectedChargerId] = useState('c1')
   const [sortBy, setSortBy] = useState('distance')
   const [showLanguageToggle, setShowLanguageToggle] = useState(false)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
+  const [loadingChargers, setLoadingChargers] = useState(false)
+
+  // Fetch live chargers from backend API
+  useEffect(() => {
+    let isMounted = true
+    async function loadLiveChargers() {
+      try {
+        setLoadingChargers(true)
+        const res = await apiGet('/chargers/nearby?lat=13.0850&lng=80.2101&radiusKm=25')
+        if (isMounted && res && res.data && Array.isArray(res.data) && res.data.length > 0) {
+          const mapped = res.data.map(mapBackendCharger)
+          setChargersList(mapped)
+          if (mapped[0]) {
+            setSelectedChargerId(mapped[0].id)
+          }
+        }
+      } catch (err) {
+        console.warn('Backend chargers endpoint unreachable, using local fallback:', err.message)
+      } finally {
+        if (isMounted) setLoadingChargers(false)
+      }
+    }
+    loadLiveChargers()
+    return () => { isMounted = false }
+  }, [])
 
   // Filter logic
   const filteredChargers = useMemo(() => {
-    let list = mockChargers.filter((ch) => {
+    let list = chargersList.filter((ch) => {
       // Search text
       if (searchQuery && searchQuery.trim() !== 'Anna Nagar, Chennai') {
         const query = searchQuery.toLowerCase()
@@ -61,8 +122,8 @@ export default function DriverView() {
       if (activeQuickFilter === 'available') return ch.status === 'Available'
       if (activeQuickFilter === 'type2') return ch.type.toLowerCase().includes('type 2')
       if (activeQuickFilter === 'under15') {
-        const priceNum = parseFloat(ch.price.replace('₹', ''))
-        return priceNum <= 15
+        const priceNum = parseFloat(String(ch.price).replace(/[^0-9.]/g, ''))
+        return !isNaN(priceNum) && priceNum <= 15
       }
       return true
     })
@@ -70,13 +131,17 @@ export default function DriverView() {
     // Sorting
     list.sort((a, b) => {
       if (sortBy === 'price') {
-        return parseFloat(a.price.replace('₹', '')) - parseFloat(b.price.replace('₹', ''))
+        const pa = parseFloat(String(a.price).replace(/[^0-9.]/g, '')) || 0
+        const pb = parseFloat(String(b.price).replace(/[^0-9.]/g, '')) || 0
+        return pa - pb
       }
-      return parseFloat(a.distance) - parseFloat(b.distance)
+      const da = parseFloat(String(a.distance).replace(/[^0-9.]/g, '')) || 0
+      const db = parseFloat(String(b.distance).replace(/[^0-9.]/g, '')) || 0
+      return da - db
     })
 
     return list
-  }, [searchQuery, activeQuickFilter, sortBy])
+  }, [chargersList, searchQuery, activeQuickFilter, sortBy])
 
   const handleQuickFilterToggle = (filterKey) => {
     setActiveQuickFilter((prev) => (prev === filterKey ? 'all' : filterKey))
@@ -164,17 +229,18 @@ export default function DriverView() {
               type="button"
               className="cb-user-avatar"
               onClick={() => setShowProfileMenu(!showProfileMenu)}
-              title="User menu (Ravi Kumar)"
+              title={`User menu (${user?.fullName || 'Ravi Kumar'})`}
             >
-              RK
+              {user?.fullName ? getInitials(user.fullName) : 'RK'}
             </button>
 
             {/* Profile / Role Switch Dropdown */}
             {showProfileMenu && (
               <div className="cb-avatar-dropdown">
                 <div className="cb-dropdown-header">
-                  <strong>Ravi Kumar</strong>
-                  <small>driver@chargebuddy.in</small>
+                  <strong>{user?.fullName || 'Ravi Kumar'}</strong>
+                  <small>{user?.email || 'driver@chargebuddy.in'}</small>
+                  {user?.role && <span className="cb-user-role-badge">{user.role}</span>}
                 </div>
                 <div className="cb-dropdown-divider" />
                 <button
@@ -203,7 +269,7 @@ export default function DriverView() {
                   type="button"
                   className="cb-dropdown-item text-danger"
                   onClick={() => {
-                    localStorage.removeItem('chargebuddy_session')
+                    logout()
                     navigateTo('/login')
                   }}
                 >
@@ -275,7 +341,10 @@ export default function DriverView() {
 
           {/* Count and Sort Bar */}
           <div className="cb-feed-header-bar">
-            <span className="cb-results-count">12 chargers within 5 km</span>
+            <span className="cb-results-count">
+              {filteredChargers.length} charger{filteredChargers.length === 1 ? '' : 's'} nearby
+              {loadingChargers ? ' · Syncing…' : ''}
+            </span>
             <button
               type="button"
               className="cb-sort-btn"
@@ -343,7 +412,7 @@ export default function DriverView() {
                           className="cb-btn-book-slot"
                           onClick={(e) => {
                             e.stopPropagation()
-                            navigateTo('/driver/book')
+                            navigateTo(`/driver/book?chargerId=${charger.id}`)
                           }}
                         >
                           Book a slot
@@ -353,7 +422,7 @@ export default function DriverView() {
                           className="cb-btn-details"
                           onClick={(e) => {
                             e.stopPropagation()
-                            navigateTo('/driver/charger-details')
+                            navigateTo(`/driver/charger-details?chargerId=${charger.id}`)
                           }}
                         >
                           Details
@@ -371,6 +440,7 @@ export default function DriverView() {
         <section className="cb-driver-map-pane" aria-label="OpenStreetMap Interactive View">
           <DynamicOpenStreetMap
             fleet={false}
+            chargers={filteredChargers}
             selectedId={selectedChargerId}
             onSelectCharger={(id) => setSelectedChargerId(id)}
           />

@@ -16,9 +16,13 @@ import java.util.Optional;
 @Repository
 public interface BookingRepository extends JpaRepository<Booking, String> {
     List<Booking> findByDriverId(String driverId);
+    List<Booking> findByDriverIdOrderByStartTimeDesc(String driverId);
     List<Booking> findByChargerId(String chargerId);
+    List<Booking> findByChargerHostId(String hostId);
+    long countByChargerHostId(String hostId);
     List<Booking> findByDriverIdAndStatus(String driverId, BookingStatus status);
     Optional<Booking> findByCheckinOtpAndStatus(String checkinOtp, BookingStatus status);
+    Optional<Booking> findFirstByCheckinOtpAndStatusOrderByStartTimeAsc(String checkinOtp, BookingStatus status);
 
     // Concurrency-guarded interval overlap query:
     // Two intervals [S1, E1] and [S2, E2] overlap iff (newStart < existingEnd AND newEnd > existingStart)
@@ -29,5 +33,16 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     List<Booking> findConflictingBookings(@Param("chargerId") String chargerId,
                                          @Param("newStart") LocalDateTime newStart,
                                          @Param("newEnd") LocalDateTime newEnd);
+
+    // Conflict check excluding current booking (for rescheduling)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.charger.id = :chargerId " +
+           "AND b.id <> :excludeBookingId " +
+           "AND b.status IN ('CONFIRMED', 'IN_PROGRESS', 'PENDING') " +
+           "AND (:newStart < b.endTime AND :newEnd > b.startTime)")
+    List<Booking> findConflictingBookingsExcluding(@Param("chargerId") String chargerId,
+                                                  @Param("excludeBookingId") String excludeBookingId,
+                                                  @Param("newStart") LocalDateTime newStart,
+                                                  @Param("newEnd") LocalDateTime newEnd);
 }
 

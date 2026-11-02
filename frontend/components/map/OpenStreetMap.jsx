@@ -48,6 +48,7 @@ export default function OpenStreetMap({
   fleet = false,
   selectedId = 'c1',
   onSelectCharger = null,
+  chargers = null,
 }) {
   const containerRef = useRef(null)
   const mapInstanceRef = useRef(null)
@@ -201,9 +202,17 @@ export default function OpenStreetMap({
         L.marker([13.0825, 80.211], { icon: userIcon }).addTo(map)
 
         // 3. Charger Price Pins (matching screenshot bubble style)
-        mockChargers.forEach((charger) => {
-          const isSelected = charger.id === (selectedId || 'c1')
-          const isBusy = charger.status === 'Busy'
+        const activeChargers = (chargers && chargers.length > 0) ? chargers : mockChargers
+        activeChargers.forEach((charger) => {
+          const cId = String(charger.id)
+          const isSelected = cId === String(selectedId || 'c1')
+          const rawStatus = (charger.status || '').toLowerCase()
+          const isBusy = rawStatus === 'busy' || rawStatus === 'in use' || rawStatus === 'offline' || rawStatus === 'maintenance'
+          const cLat = Number(charger.lat ?? charger.latitude ?? 13.0825)
+          const cLng = Number(charger.lng ?? charger.longitude ?? 80.211)
+          const priceDisplay = typeof charger.price === 'string'
+            ? charger.price
+            : `₹${charger.pricePerKwh ?? charger.pricePerHour ?? '15'}`
 
           let pinHtml = ''
           let iconSize = [64, 28]
@@ -226,7 +235,7 @@ export default function OpenStreetMap({
                 align-items: center;
                 justify-content: center;
               ">
-                <span>${charger.price}</span>
+                <span>${priceDisplay}</span>
                 <div style="
                   position: absolute;
                   bottom: -5px;
@@ -255,7 +264,7 @@ export default function OpenStreetMap({
                 white-space: nowrap;
                 cursor: pointer;
               ">
-                <span>${charger.price}</span>
+                <span>${priceDisplay}</span>
               </div>
             `
           } else {
@@ -272,7 +281,7 @@ export default function OpenStreetMap({
                 white-space: nowrap;
                 cursor: pointer;
               ">
-                <span>${charger.price}</span>
+                <span>${priceDisplay}</span>
               </div>
             `
           }
@@ -284,10 +293,10 @@ export default function OpenStreetMap({
             iconAnchor,
           })
 
-          const marker = L.marker([charger.lat, charger.lng], { icon: pinIcon })
+          const marker = L.marker([cLat, cLng], { icon: pinIcon })
           marker.on('click', () => {
             if (onSelectCharger) {
-              onSelectCharger(charger.id)
+              onSelectCharger(cId)
             }
           })
           marker.addTo(map)
@@ -385,7 +394,7 @@ export default function OpenStreetMap({
         mapInstanceRef.current = null
       }
     }
-  }, [fleet, selectedId])
+  }, [fleet, selectedId, chargers])
 
   const handleSearchThisArea = () => {
     setSearchingArea(true)

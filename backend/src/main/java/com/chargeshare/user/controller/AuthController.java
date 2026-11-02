@@ -1,5 +1,6 @@
 package com.chargeshare.user.controller;
 
+import com.chargeshare.security.UserPrincipal;
 import com.chargeshare.user.dto.ApiResponse;
 import com.chargeshare.user.dto.AuthResponse;
 import com.chargeshare.user.dto.LoginRequest;
@@ -45,36 +46,39 @@ public class AuthController {
 
     @GetMapping("/auth/me")
     public ResponseEntity<ApiResponse<UserProfileDto>> getCurrentUser(
-            @AuthenticationPrincipal String userId) {
-        UserProfileDto profile = authService.getCurrentUserProfile(userId);
+            @AuthenticationPrincipal UserPrincipal principal) {
+        UserProfileDto profile = authService.getCurrentUserProfile(principal.getId());
         return ResponseEntity.ok(ApiResponse.ok(profile));
     }
 
     // Role-Based Access Control (RBAC) verification endpoints
     @GetMapping("/driver/test")
     @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN')")
-    public ResponseEntity<ApiResponse<Map<String, String>>> testDriverAccess(@AuthenticationPrincipal String userId) {
+    public ResponseEntity<ApiResponse<Map<String, String>>> testDriverAccess(
+            @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(ApiResponse.ok(Map.of(
                 "message", "Driver authorized access verified",
-                "userId", userId
+                "userId", principal.getId()
         )));
     }
 
     @GetMapping("/host/test")
     @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
-    public ResponseEntity<ApiResponse<Map<String, String>>> testHostAccess(@AuthenticationPrincipal String userId) {
+    public ResponseEntity<ApiResponse<Map<String, String>>> testHostAccess(
+            @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(ApiResponse.ok(Map.of(
                 "message", "Host authorized access verified",
-                "userId", userId
+                "userId", principal.getId()
         )));
     }
 
     @GetMapping("/fleet/test")
     @PreAuthorize("hasAnyRole('FLEET_DISPATCHER', 'ADMIN')")
-    public ResponseEntity<ApiResponse<Map<String, String>>> testFleetAccess(@AuthenticationPrincipal String userId) {
+    public ResponseEntity<ApiResponse<Map<String, String>>> testFleetAccess(
+            @AuthenticationPrincipal UserPrincipal principal) {
         return ResponseEntity.ok(ApiResponse.ok(Map.of(
                 "message", "Fleet dispatcher authorized access verified",
-                "userId", userId
+                "userId", principal.getId()
         )));
     }
 }

@@ -1,5 +1,6 @@
 package com.chargeshare.security;
 
+import com.chargeshare.user.entity.Role;
 import com.chargeshare.user.entity.User;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -20,6 +21,7 @@ public class UserPrincipal implements UserDetails {
     private final String email;
     private final String password;
     private final String fullName;
+    private final Role role;
     private final Collection<? extends GrantedAuthority> authorities;
 
     public static UserPrincipal create(User user) {
@@ -35,6 +37,7 @@ public class UserPrincipal implements UserDetails {
                 .email(user.getEmail())
                 .password(user.getPasswordHash() != null ? user.getPasswordHash() : "")
                 .fullName(user.getFullName())
+                .role(user.getRole())
                 .authorities(authorities)
                 .build();
     }

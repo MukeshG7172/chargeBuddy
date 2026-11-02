@@ -1,6 +1,5 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+@import "tailwindcss";
 
 :root{--brown-900:#351c15;--brown-700:#5a3a2e;--gold:#ffb500;--cream:#faf7f2;--line:#e8e1d9;--ink:#1a1411;--muted:#6b625c;--green:#14703c;--red:#b42323}
 *{box-sizing:border-box} body{margin:0;background:#171717;color:var(--ink);font-family:Arial,Helvetica,sans-serif;font-size:13px}.app-shell{min-height:100vh;background:#171717}.topbar{height:70px;background:#1f1f1f;border-bottom:1px solid #303030;color:#fff}.topbar-inner{height:100%;max-width:1440px;margin:auto;padding:0 28px;display:flex;align-items:center;justify-content:space-between}.brand{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800;letter-spacing:-.4px}.brand-mark{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--gold);color:var(--brown-900)}.view-switcher{display:flex;gap:4px;background:#151515;border-radius:10px;padding:4px}.view-switcher button,.fleet-tabs button{border:0;background:none;color:#aaa;padding:9px 16px;border-radius:7px;font-weight:700;cursor:pointer}.view-switcher button.active,.fleet-tabs button.active{background:var(--brown-700);color:#fff}.top-actions{display:flex;align-items:center;gap:16px;color:#aaa}.avatar{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--gold);color:var(--brown-900);font-weight:800;font-size:11px}.mobile-layout{width:100%;max-width:420px;min-height:calc(100vh - 80px);max-height:860px;margin:20px auto;background:#f7f7f7;position:relative;overflow:hidden;border-radius:24px;box-shadow:0 16px 44px #351c152a;display:flex;flex-direction:column}
@@ -3996,4 +3995,42 @@
 
 .cb-legend-dot.dot-you {
   background: #2563eb;
+}
+
+/* Auth error banner & Register modal */
+.cb-auth-error-banner {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #b91c1c;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 14px;
+  line-height: 1.4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 10, 6, 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+}
+
+.cb-modal-card {
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 28px;
+  max-width: 440px;
+  width: 100%;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.2);
+  border: 1px solid #ded9d3;
 }

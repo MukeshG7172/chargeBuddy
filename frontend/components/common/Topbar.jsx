@@ -2,8 +2,10 @@
 
 import { CircleHelp, LogOut, Zap, Ticket, Truck, Home, ShieldCheck } from 'lucide-react'
 import Brand from './Brand'
+import { useAuth } from '@/context/AuthContext'
 
 export default function Topbar({ view, onNavigate, onLogout }) {
+  const { user, logout, getInitials } = useAuth()
   const getRoleBadge = () => {
     if (view === 'fleet') {
       return (
@@ -46,12 +48,10 @@ export default function Topbar({ view, onNavigate, onLogout }) {
   }
 
   const handleLogout = () => {
+    logout()
     if (onLogout) {
       onLogout()
     } else {
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('chargebuddy_session')
-      }
       onNavigate('/login')
     }
   }
@@ -105,9 +105,19 @@ export default function Topbar({ view, onNavigate, onLogout }) {
             onClick={() => onNavigate('/profile')}
             aria-label="Open profile"
             type="button"
-            title="User profile"
+            title={user ? `${user.fullName || 'User'} (${user.email || user.role})` : 'User profile'}
           >
-            {view === 'fleet' ? 'UPS' : view === 'host' ? 'HP' : view === 'admin' ? 'AD' : view === 'booking' ? 'BK' : 'RK'}
+            {user?.fullName
+              ? getInitials(user.fullName)
+              : view === 'fleet'
+              ? 'UPS'
+              : view === 'host'
+              ? 'HP'
+              : view === 'admin'
+              ? 'AD'
+              : view === 'booking'
+              ? 'BK'
+              : 'RK'}
           </button>
           <button
             className="topbar-logout-btn"

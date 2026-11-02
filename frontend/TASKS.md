@@ -297,16 +297,136 @@ Public endpoint. Creates user profile, hashed password, and optionally their ini
     "role": "DRIVER",
     "vehicleModel": "Tata Nexon EV",
     "batteryCapacityKwh": 40.5,
-    "connectorType": "CCS2"
+    "connectorType": "CCS_2"
   }
   ```
 
 ---
 
+## ⚡ Sprint 2: Real Charger Discovery, Geo-Map & Host Management
+
+> **Status:** ✅ **COMPLETED ON BACKEND & FULLY TESTED** — Ready for Frontend Wiring!
+
+### Objective
+Replace static mock chargers in [`views/DriverView.jsx`](views/DriverView.jsx) and [`components/map/OpenStreetMap.jsx`](components/map/OpenStreetMap.jsx) with live geo-spatial queries calculated via the Haversine formula and cached in Redis.
+
+---
+
+### Step 1: Connect `DriverView.jsx` to `/api/v1/chargers/nearby`
+
+In [`frontend/views/DriverView.jsx`](views/DriverView.jsx):
+1. Remove `import { mockChargers } from '@/data/mockChargers'`.
+2. Fetch live chargers using `apiRequest`:
+   ```javascript
+   import { useState, useEffect } from 'react'
+   import { apiRequest } from '@/lib/api'
+
+   export default function DriverView() {
+     const [chargers, setChargers] = useState([])
+     const [loading, setLoading] = useState(true)
+     const [selectedFilter, setSelectedFilter] = useState('ALL') // 'AVAILABLE', 'CCS_2', 'TYPE_2'
+
+     useEffect(() => {
+       fetchNearbyChargers()
+     }, [selectedFilter])
+
+     const fetchNearbyChargers = async () => {
+       try {
+         setLoading(true)
+         // Default center: Chennai (13.0827, 80.2707), radius: 25 km
+         let query = '/chargers/nearby?lat=13.0827&lng=80.2707&radiusKm=25'
+         if (selectedFilter === 'CCS_2' || selectedFilter === 'TYPE_2') {
+           query += `&connectorType=${selectedFilter}`
+         }
+
+         const res = await apiRequest(query)
+         let data = res.data || []
+         if (selectedFilter === 'AVAILABLE') {
+           data = data.filter((c) => c.status === 'AVAILABLE')
+         }
+         setChargers(data)
+       } catch (err) {
+         console.error('Failed to fetch nearby chargers:', err)
+       } finally {
+         setLoading(false)
+       }
+     }
+     ...
+   ```
+3. Map over `chargers` dynamically:
+   ```jsx
+   {chargers.map((charger) => (
+     <ChargerCard key={charger.id} charger={charger} />
+   ))}
+   ```
+
+---
+
+### Step 2: Pass Live Pins to `OpenStreetMap.jsx`
+
+In [`frontend/components/map/OpenStreetMap.jsx`](components/map/OpenStreetMap.jsx):
+1. Accept `chargers` as a prop: `<DynamicOpenStreetMap chargers={chargers} />`.
+2. Render Leaflet markers with coordinates `[charger.latitude, charger.longitude]`.
+3. In the popup, show:
+   * **Title**: `charger.title`
+   * **Power**: `charger.powerOutputKw + " kW"`
+   * **Pricing**: `charger.pricePerKwh ? "₹" + charger.pricePerKwh + "/kWh" : "₹" + charger.pricePerHour + "/hr"`
+   * **Distance**: `charger.distanceKm + " km away"`
+   * **"Book Slot" Button**: navigates to booking or opens booking modal.
+
+---
+
+### Step 3: Host Charger Management (Host Portal)
+
+For users logged in as `ROLE_HOST`:
+1. **Host Dashboard Overview**:
+   * Call `GET /api/v1/chargers/host-dashboard` to get `totalChargers`, `activeChargers`, `totalBookings`, and `totalEarnings`.
+2. **My Listings**:
+   * Call `GET /api/v1/chargers/my-listings` to list all host's chargers with real-time status.
+3. **Register New Charger**:
+   * `POST /api/v1/chargers`
+   * Body payload:
+     ```json
+     {
+       "title": "Adyar Solar Home Hub",
+       "address": "24 2nd Main Road, Adyar, Chennai",
+       "latitude": 13.0067,
+       "longitude": 80.2570,
+       "connectorType": "CCS_2",
+       "powerOutputKw": 22.0,
+       "pricePerKwh": 15.50,
+       "pricingModel": "PER_KWH",
+       "accessInstructions": "Gate code 4455, parking slot #2",
+       "slots": [
+         { "dayOfWeek": 1, "startTime": "08:00", "endTime": "22:00" }
+       ],
+       "quietHours": [
+         { "dayOfWeek": 1, "quietStart": "14:00", "quietEnd": "16:00", "reason": "Host family rest" }
+       ]
+     }
+     ```
+4. **Update Availability Slots & Quiet Hours**:
+   * `PUT /api/v1/chargers/{id}/availability`
+   * Body payload: `{ "slots": [...], "quietHours": [...] }`
+
+---
+
+## 📡 Live Backend Chargers API Reference
+
+| Method | Endpoint | Auth Required | Description |
+| :--- | :--- | :---: | :--- |
+| `GET` | `/api/v1/chargers/nearby` | ❌ No (Public) | Geo-search using SQL Haversine. Params: `lat`, `lng`, `radiusKm`, `connectorType`, `minPowerKw`, `maxPrice`. Cached in Redis (5 min TTL). |
+| `GET` | `/api/v1/chargers/{id}` | ❌ No (Public) | Single charger details, operating slots, quiet hours, and optional `distanceKm` if `userLat` & `userLng` passed. |
+| `POST` | `/api/v1/chargers` | ✅ Host / Admin | Register new charger listing. Automatically evicts stale Redis geo-cache. |
+| `PUT` | `/api/v1/chargers/{id}/availability` | ✅ Host / Admin | Update operating windows and quiet hours. |
+| `GET` | `/api/v1/chargers/my-listings` | ✅ Host / Admin | Get all chargers owned by authenticated host. |
+| `GET` | `/api/v1/chargers/host-dashboard` | ✅ Host / Admin | Summary metrics (total chargers, active, total bookings, earnings). |
+
+---
+
 ## ⏳ Upcoming Sprints (Updated as Backend Modules are Built)
 
-* 🟡 **Sprint 2: Charger Discovery & Live Map** *(Backend in progress)* — Nearby chargers via Haversine distance, connector type filters, and interactive Leaflet map pins.
-* ⚪ **Sprint 3: Concurrency-Safe Booking Engine** — Pessimistic lock reservation, 6-digit handshake OTP pass, and ticket cancellation.
+* ⚪ **Sprint 3: Concurrency-Safe Booking Engine** — Pessimistic lock reservation (`@Lock(PESSIMISTIC_WRITE)`), 6-digit handshake OTP pass, reschedule conflict check, and ticket cancellation.
 * ⚪ **Sprint 4: Commercial Fleet Logistics** — Real-time delivery EV monitoring, battery SoC alerts, and depot rerouting.
-* ⚪ **Sprint 5: Host Portal** — Charger listing management, earnings dashboard, and driver OTP check-in.
-* ⚪ **Sprint 6: Highway Trip Route Planner** — Multi-stop corridor routing and "I need X% by Time T" deadline calculator.
+* ⚪ **Sprint 5: Highway Trip Route Planner** — Multi-stop corridor routing and "I need X% by Time T" deadline calculator.
+* ⚪ **Sprint 6: Live Metering & Telemetry** — Handshake OTP verification $\to$ active charging simulation $\to$ payment summary.

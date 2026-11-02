@@ -62,6 +62,11 @@ public class AuthService {
             authenticated = request.getLoginPin().trim().equals(user.getLoginPin());
         }
 
+        // Also check if the password field itself contains the Quick PIN
+        if (!authenticated && StringUtils.hasText(request.getPassword()) && StringUtils.hasText(user.getLoginPin())) {
+            authenticated = request.getPassword().trim().equals(user.getLoginPin());
+        }
+
         if (!authenticated) {
             log.warn("Failed authentication attempt for email: {}", email);
             throw new BadCredentialsException("Invalid password or login PIN");
