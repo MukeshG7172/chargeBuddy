@@ -125,6 +125,7 @@
   color: var(--brown-900, #351c15);
   margin: 0 0 8px;
   letter-spacing: -0.8px;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65);
 }
 .header-titles p {
   color: var(--muted, #6b625c);
@@ -3037,20 +3038,30 @@
   pointer-events: none;
   z-index: 1;
   overflow: hidden;
+  background: #1c0e09;
 }
 
 .cb-hero-video {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.16;
-  filter: brightness(0.65) contrast(1.2);
+  opacity: 0.72;
+  filter: brightness(0.92) contrast(1.1) saturate(1.15);
+  transform: scale(1.02);
+  transition: opacity 0.5s ease;
 }
 
 .cb-hero-video-tint {
   position: absolute;
   inset: 0;
-  background: linear-gradient(145deg, rgba(42, 22, 15, 0.96) 0%, rgba(30, 15, 10, 0.92) 50%, rgba(20, 10, 7, 0.98) 100%);
+  background: radial-gradient(
+    circle at 50% 35%,
+    rgba(30, 15, 10, 0.4) 0%,
+    rgba(22, 11, 7, 0.68) 75%,
+    rgba(14, 7, 4, 0.86) 100%
+  );
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
 }
 
 .cb-hero-topo-overlay {
@@ -3121,9 +3132,10 @@
 .cb-hero-desc {
   font-size: 16px;
   line-height: 1.62;
-  color: #c4b6af;
+  color: #ede2db;
   margin: 0;
   font-weight: 400;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.5);
 }
 
 .cb-hero-bottom {
