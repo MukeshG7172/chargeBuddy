@@ -12,10 +12,12 @@ import {
   HelpCircle,
   X,
   RefreshCw,
+  AlertTriangle,
 } from 'lucide-react'
 import { mockChargers } from '@/data/mockChargers'
 import { useAuth } from '@/context/AuthContext'
 import { apiGet } from '@/lib/api'
+import VerificationModal from '@/components/auth/VerificationModal'
 
 function mapBackendCharger(dto) {
   const isCCS2 = dto.connectorType === 'CCS_2'
@@ -80,6 +82,7 @@ export default function DriverView() {
   const [showLanguageToggle, setShowLanguageToggle] = useState(false)
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [loadingChargers, setLoadingChargers] = useState(false)
+  const [showVerifyModal, setShowVerifyModal] = useState(false)
 
   // Fetch live chargers from backend API
   useEffect(() => {
@@ -282,6 +285,45 @@ export default function DriverView() {
         </div>
       </header>
 
+      {/* Verification Alert Banner */}
+      {user && user.isVerified === false && (
+        <div
+          style={{
+            background: '#fffbeb',
+            borderBottom: '1px solid #fde68a',
+            padding: '10px 24px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <AlertTriangle size={18} color="#d97706" style={{ flexShrink: 0 }} />
+            <span style={{ fontSize: '13px', color: '#92400e' }}>
+              <strong>Account Verification Required:</strong> Please verify your Email and Mobile Phone Number to unlock booking charging stations.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowVerifyModal(true)}
+            style={{
+              background: '#ffb500',
+              color: '#241a00',
+              border: 'none',
+              padding: '6px 14px',
+              borderRadius: '8px',
+              fontSize: '12px',
+              fontWeight: '700',
+              cursor: 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Verify Account Now
+          </button>
+        </div>
+      )}
+
       {/* ── 2. MAIN SPLIT LAYOUT ─────────────────────────────────── */}
       <div className="cb-driver-main-split">
         {/* Left Explorer Sidebar */}
@@ -412,6 +454,10 @@ export default function DriverView() {
                           className="cb-btn-book-slot"
                           onClick={(e) => {
                             e.stopPropagation()
+                            if (user && user.isVerified === false) {
+                              setShowVerifyModal(true)
+                              return
+                            }
                             navigateTo(`/driver/book?chargerId=${charger.id}`)
                           }}
                         >
@@ -446,6 +492,11 @@ export default function DriverView() {
           />
         </section>
       </div>
+
+      <VerificationModal
+        isOpen={showVerifyModal}
+        onClose={() => setShowVerifyModal(false)}
+      />
     </div>
   )
 }

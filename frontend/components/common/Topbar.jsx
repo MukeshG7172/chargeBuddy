@@ -1,11 +1,14 @@
 'use client'
 
-import { CircleHelp, LogOut, Zap, Ticket, Truck, Home, ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
+import { CircleHelp, LogOut, Zap, Ticket, Truck, Home, ShieldCheck, CheckCircle2, AlertTriangle } from 'lucide-react'
 import Brand from './Brand'
 import { useAuth } from '@/context/AuthContext'
+import VerificationModal from '@/components/auth/VerificationModal'
 
 export default function Topbar({ view, onNavigate, onLogout }) {
   const { user, logout, getInitials } = useAuth()
+  const [showVerifyModal, setShowVerifyModal] = useState(false)
   const getRoleBadge = () => {
     if (view === 'fleet') {
       return (
@@ -76,9 +79,55 @@ export default function Topbar({ view, onNavigate, onLogout }) {
           <Brand />
         </button>
 
-        {/* Current Active Workspace Role Pill */}
-        <div className="topbar-role-container">
+        {/* Current Active Workspace Role Pill & Verification Badge */}
+        <div className="topbar-role-container" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           {getRoleBadge()}
+          {user && (
+            user.isVerified ? (
+              <span
+                className="topbar-verify-badge verified"
+                title="Account Verified: Email & Phone Confirmed"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  background: '#ecfdf5',
+                  color: '#15803d',
+                  border: '1px solid #bbf7d0',
+                  padding: '3px 8px',
+                  borderRadius: '100px',
+                  fontSize: '11px',
+                  fontWeight: '600',
+                }}
+              >
+                <CheckCircle2 size={12} />
+                <span>Verified</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowVerifyModal(true)}
+                className="topbar-verify-badge unverified"
+                title="Click to complete Email & Phone Verification"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '4px',
+                  background: '#fffbeb',
+                  color: '#b45309',
+                  border: '1px solid #fde68a',
+                  padding: '3px 8px',
+                  borderRadius: '100px',
+                  fontSize: '11px',
+                  fontWeight: '600',
+                  cursor: 'pointer',
+                }}
+              >
+                <AlertTriangle size={12} />
+                <span>Verify Account</span>
+              </button>
+            )
+          )}
         </div>
 
         {/* Right Top Actions */}
@@ -131,6 +180,10 @@ export default function Topbar({ view, onNavigate, onLogout }) {
           </button>
         </div>
       </div>
+      <VerificationModal
+        isOpen={showVerifyModal}
+        onClose={() => setShowVerifyModal(false)}
+      />
     </div>
   )
 }

@@ -48,10 +48,19 @@ public class BookingService {
         log.info("Driver {} initiating booking for charger {} from {} to {}",
                 principal.getId(), request.getChargerId(), request.getStartTime(), request.getEndTime());
 
-        // 1. Time boundary validation
+        // 1. Verification Gate: Ensure Driver account is fully verified
+        User driver = userRepository.findById(principal.getId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Driver user account not found"));
+
+        if (Boolean.FALSE.equals(driver.getIsVerified())) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "Account verification required: Driver account must have verified Email and Phone Number before booking a charging session.");
+        }
+
+        // 2. Time boundary validation
         validateBookingInterval(request.getStartTime(), request.getEndTime());
 
-        // 2. Fetch Charger
+        // 3. Fetch Charger
         Charger charger = chargerRepository.findById(request.getChargerId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + request.getChargerId()));
 
@@ -59,13 +68,13 @@ public class BookingService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Charger is currently " + charger.getStatus() + " and unavailable for booking.");
         }
 
-        // 3. Quiet Hours Validation
+        // 4. Quiet Hours Validation
         validateQuietHours(charger, request.getStartTime(), request.getEndTime());
 
-        // 4. Operating Availability Slots Validation
+        // 5. Operating Availability Slots Validation
         validateAvailabilitySlots(charger, request.getStartTime(), request.getEndTime());
 
-        // 5. Concurrency-Safe Pessimistic Write Lock: Detect Overlapping Bookings
+        // 6. Concurrency-Safe Pessimistic Write Lock: Detect Overlapping Bookings
         List<Booking> conflicts = bookingRepository.findConflictingBookings(
                 charger.getId(), request.getStartTime(), request.getEndTime());
 
@@ -79,10 +88,7 @@ public class BookingService {
                     conflicting.getStartTime().toLocalTime() + " - " + conflicting.getEndTime().toLocalTime() + "). Please choose another time.");
         }
 
-        // 6. Fetch Driver & Vehicle
-        User driver = userRepository.findById(principal.getId())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Driver user account not found"));
-
+        // 7. Resolve Vehicle
         Vehicle vehicle = resolveVehicle(driver, request.getVehicleId());
 
         // 7. Calculate Estimated Cost

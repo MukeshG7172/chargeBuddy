@@ -113,6 +113,11 @@ public class ChargerService {
         User host = userRepository.findByEmail(hostEmail)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Host user not found: " + hostEmail));
 
+        if (Boolean.FALSE.equals(host.getIsVerified())) {
+            throw new ApiException(HttpStatus.FORBIDDEN,
+                    "Account verification required: Host account must have verified Email and Phone Number before registering a charging station.");
+        }
+
         Charger charger = Charger.builder()
                 .host(host)
                 .title(req.getTitle())
@@ -176,14 +181,13 @@ public class ChargerService {
     public ChargerResponseDTO updateAvailability(
             String chargerId,
             AvailabilityUpdateRequestDTO req,
-            String hostEmail,
-            boolean isAdmin
+            String hostEmail
     ) {
         Charger charger = chargerRepository.findById(chargerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + chargerId));
 
-        if (!isAdmin && !charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "You do not have permission to modify this charger");
+        if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the host who created this charger can update its availability");
         }
 
         charger.getAvailabilitySlots().clear();
@@ -220,6 +224,95 @@ public class ChargerService {
         log.info("Updated availability for charger: id={}, host={}", chargerId, hostEmail);
 
         return mapToDTO(updated);
+    }
+
+    /**
+     * Fully update an existing charger (hardware, pricing, instructions, operating windows, and quiet hours).
+     */
+    @Transactional
+    public ChargerResponseDTO updateCharger(
+            String chargerId,
+            ChargerCreateRequestDTO req,
+            String hostEmail
+    ) {
+        Charger charger = chargerRepository.findById(chargerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + chargerId));
+
+        if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the host who created this charger can update it");
+        }
+
+        if (req.getTitle() != null && !req.getTitle().isBlank()) charger.setTitle(req.getTitle().trim());
+        if (req.getAddress() != null && !req.getAddress().isBlank()) charger.setAddress(req.getAddress().trim());
+        if (req.getLatitude() != null) charger.setLatitude(req.getLatitude());
+        if (req.getLongitude() != null) charger.setLongitude(req.getLongitude());
+        if (req.getConnectorType() != null) charger.setConnectorType(req.getConnectorType());
+        if (req.getPowerOutputKw() != null) charger.setPowerOutputKw(req.getPowerOutputKw());
+        if (req.getPricePerHour() != null) charger.setPricePerHour(req.getPricePerHour());
+        if (req.getPricePerKwh() != null) charger.setPricePerKwh(req.getPricePerKwh());
+        if (req.getPricingModel() != null) charger.setPricingModel(req.getPricingModel());
+        if (req.getAccessInstructions() != null) charger.setAccessInstructions(req.getAccessInstructions());
+        if (req.getCheckinPasscode() != null) charger.setCheckinPasscode(req.getCheckinPasscode());
+
+        // Update Availability Operating Slots
+        if (req.getSlots() != null) {
+            charger.getAvailabilitySlots().clear();
+            for (AvailabilitySlotDTO s : req.getSlots()) {
+                if (s != null && s.getStartTime() != null && s.getEndTime() != null
+                        && !s.getStartTime().isBlank() && !s.getEndTime().isBlank()) {
+                    charger.getAvailabilitySlots().add(
+                            AvailabilitySlot.builder()
+                                    .charger(charger)
+                                    .dayOfWeek(s.getDayOfWeek() != null ? s.getDayOfWeek() : 1)
+                                    .startTime(s.getStartTime())
+                                    .endTime(s.getEndTime())
+                                    .build()
+                    );
+                }
+            }
+        }
+
+        // Update Quiet Hours
+        if (req.getQuietHours() != null) {
+            charger.getQuietHours().clear();
+            for (QuietHoursDTO q : req.getQuietHours()) {
+                if (q != null && q.getQuietStart() != null && q.getQuietEnd() != null
+                        && !q.getQuietStart().isBlank() && !q.getQuietEnd().isBlank()) {
+                    charger.getQuietHours().add(
+                            QuietHours.builder()
+                                    .charger(charger)
+                                    .dayOfWeek(q.getDayOfWeek() != null ? q.getDayOfWeek() : 1)
+                                    .quietStart(q.getQuietStart())
+                                    .quietEnd(q.getQuietEnd())
+                                    .reason(q.getReason() != null ? q.getReason() : "Residential quiet hours")
+                                    .build()
+                    );
+                }
+            }
+        }
+
+        Charger saved = chargerRepository.save(charger);
+        evictNearbyCache();
+        log.info("Charger updated successfully: id={}, title={}, host={}", saved.getId(), saved.getTitle(), hostEmail);
+
+        return mapToDTO(saved);
+    }
+
+    /**
+     * Delete / remove a charger listing.
+     */
+    @Transactional
+    public void deleteCharger(String chargerId, String hostEmail) {
+        Charger charger = chargerRepository.findById(chargerId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + chargerId));
+
+        if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the host who created this charger can delete it");
+        }
+
+        chargerRepository.delete(charger);
+        evictNearbyCache();
+        log.info("Charger deleted successfully: id={}, host={}", chargerId, hostEmail);
     }
 
     /**

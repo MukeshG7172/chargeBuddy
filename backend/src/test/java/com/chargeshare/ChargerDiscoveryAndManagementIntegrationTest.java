@@ -238,5 +238,81 @@ class ChargerDiscoveryAndManagementIntegrationTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.totalChargers").isNumber())
                 .andExpect(jsonPath("$.data.activeChargers").isNumber());
+
+        // 10. Non-creator (Driver or Admin) attempting to update this charger is rejected with 403 Forbidden
+        AuthResponse adminAuth = authService.login(
+                LoginRequest.builder()
+                        .email("admin@chargebuddy.in")
+                        .loginPin("482917")
+                        .build()
+        );
+
+        QuietHoursDTO customQuiet = QuietHoursDTO.builder()
+                .dayOfWeek(3)
+                .quietStart("23:00")
+                .quietEnd("07:00")
+                .reason("Night rest window")
+                .build();
+
+        ChargerCreateRequestDTO fullUpdateRequest = ChargerCreateRequestDTO.builder()
+                .title("Adyar Solar Home Hub (Updated)")
+                .address("24 2nd Main Road, Adyar, Chennai - Gate B")
+                .latitude(13.0070)
+                .longitude(80.2575)
+                .connectorType(ConnectorType.CCS_2)
+                .powerOutputKw(50.0)
+                .pricePerKwh(new BigDecimal("18.00"))
+                .pricingModel(PricingModel.PER_KWH)
+                .accessInstructions("Updated passcode 8899")
+                .checkinPasscode("8899")
+                .slots(List.of(
+                        AvailabilitySlotDTO.builder().dayOfWeek(1).startTime("00:00").endTime("23:59").build()
+                ))
+                .quietHours(List.of(customQuiet))
+                .build();
+
+        // Admin attempting to update Host's charger is rejected
+        mockMvc.perform(put("/api/v1/chargers/" + chargerId)
+                        .header("Authorization", "Bearer " + adminAuth.getToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fullUpdateRequest)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Only the host who created this charger can update it"));
+
+        // Driver attempting to update Host's charger is rejected
+        mockMvc.perform(put("/api/v1/chargers/" + chargerId)
+                        .header("Authorization", "Bearer " + driverToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fullUpdateRequest)))
+                .andExpect(status().isForbidden());
+
+        // Admin attempting to delete Host's charger is rejected
+        mockMvc.perform(delete("/api/v1/chargers/" + chargerId)
+                        .header("Authorization", "Bearer " + adminAuth.getToken()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Only the host who created this charger can delete it"));
+
+        // 11. Creator Host updates charger successfully
+        mockMvc.perform(put("/api/v1/chargers/" + chargerId)
+                        .header("Authorization", "Bearer " + hostToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(fullUpdateRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.title").value("Adyar Solar Home Hub (Updated)"))
+                .andExpect(jsonPath("$.data.powerOutputKw").value(50.0))
+                .andExpect(jsonPath("$.data.quietHours[0].quietStart").value("23:00"))
+                .andExpect(jsonPath("$.data.quietHours[0].quietEnd").value("07:00"))
+                .andExpect(jsonPath("$.data.quietHours[0].reason").value("Night rest window"));
+
+        // 12. Creator Host deletes the test charger successfully
+        mockMvc.perform(delete("/api/v1/chargers/" + chargerId)
+                        .header("Authorization", "Bearer " + hostToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        // 13. Verify charger no longer exists
+        mockMvc.perform(get("/api/v1/chargers/" + chargerId))
+                .andExpect(status().isNotFound());
     }
 }

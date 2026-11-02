@@ -13,7 +13,7 @@ import DriverSectionView from '@/views/DriverSectionView'
 import HostView from '@/views/HostView'
 import AdminView from '@/views/AdminView'
 import InfoView from '@/views/InfoView'
-import LoginView from '@/views/LoginView'
+import LoginView, { SECTIONS } from '@/views/LoginView'
 
 export default function Page() {
   const pathname = usePathname()
@@ -29,8 +29,8 @@ export default function Page() {
 
   // Automatically forward authenticated users from login/root to their portal
   useEffect(() => {
-    if (!loading && isAuthenticated && isLoginPage) {
-      router.replace(getRoleRoute(user?.role))
+    if (!loading && isAuthenticated && isLoginPage && user?.role) {
+      router.replace(getRoleRoute(user.role))
     }
   }, [loading, isAuthenticated, isLoginPage, user, router, getRoleRoute])
 
@@ -76,7 +76,8 @@ export default function Page() {
 
   // If not authenticated or on login route, display the full LoginView
   if (!isAuthenticated || isLoginPage) {
-    return <LoginView />
+    const initialSection = view && SECTIONS && SECTIONS[view] ? view : 'driver'
+    return <LoginView initialSection={initialSection} />
   }
 
   // Standalone Driver Map View (matches the reference screenshot layout 1:1)

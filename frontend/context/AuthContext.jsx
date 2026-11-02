@@ -98,7 +98,11 @@ export function AuthProvider({ children }) {
     setUser(userProfile)
 
     const destination = explicitRoute || getRoleRoute(userProfile.role)
-    router.push(destination)
+    if (typeof window !== 'undefined') {
+      window.location.href = destination
+    } else {
+      router.push(destination)
+    }
 
     return userProfile
   }
@@ -119,7 +123,7 @@ export function AuthProvider({ children }) {
       localStorage.setItem('chargebuddy_user', JSON.stringify(userProfile))
       setToken(jwtToken)
       setUser(userProfile)
-      router.push(getRoleRoute(userProfile.role))
+      window.location.href = getRoleRoute(userProfile.role)
     }
 
     return userProfile
@@ -136,10 +140,14 @@ export function AuthProvider({ children }) {
         localStorage.removeItem('chargebuddy_token')
         localStorage.removeItem('chargebuddy_user')
         localStorage.removeItem('chargebuddy_session')
+        setToken(null)
+        setUser(null)
+        window.location.href = '/login'
+      } else {
+        setToken(null)
+        setUser(null)
+        router.push('/login')
       }
-      setToken(null)
-      setUser(null)
-      router.push('/login')
     }
   }
 
@@ -160,6 +168,80 @@ export function AuthProvider({ children }) {
     }
   }, [token])
 
+  // Direct local update of user state
+  const updateUser = useCallback((patch) => {
+    setUser((prev) => {
+      const next = { ...prev, ...patch }
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('chargebuddy_user', JSON.stringify(next))
+      }
+      return next
+    })
+  }, [])
+
+  // Verification helpers
+  const sendEmailOtp = useCallback(async (email = null) => {
+    const res = await apiRequest('/verification/send-email-otp', {
+      method: 'POST',
+      body: JSON.stringify(email ? { email } : {}),
+    })
+    return res.data || res
+  }, [])
+
+  const sendPhoneOtp = useCallback(async (phoneNumber = null) => {
+    const res = await apiRequest('/verification/send-phone-otp', {
+      method: 'POST',
+      body: JSON.stringify(phoneNumber ? { phoneNumber } : {}),
+    })
+    return res.data || res
+  }, [])
+
+  const verifyEmailOtp = useCallback(async (otp, email = null) => {
+    const res = await apiRequest('/verification/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ emailOtp: otp, ...(email ? { email } : {}) }),
+    })
+    const data = res.data || res
+    if (data.isVerified) {
+      await refreshUser()
+    }
+    return data
+  }, [refreshUser])
+
+  const verifyPhoneOtp = useCallback(async (otp, phoneNumber = null) => {
+    const res = await apiRequest('/verification/verify-phone', {
+      method: 'POST',
+      body: JSON.stringify({ phoneOtp: otp, ...(phoneNumber ? { phoneNumber } : {}) }),
+    })
+    const data = res.data || res
+    if (data.isVerified) {
+      await refreshUser()
+    }
+    return data
+  }, [refreshUser])
+
+  const verifyBothOtps = useCallback(async (emailOtp, phoneOtp, email = null, phoneNumber = null) => {
+    const res = await apiRequest('/verification/verify-both', {
+      method: 'POST',
+      body: JSON.stringify({
+        emailOtp,
+        phoneOtp,
+        ...(email ? { email } : {}),
+        ...(phoneNumber ? { phoneNumber } : {}),
+      }),
+    })
+    const data = res.data || res
+    if (data.isVerified) {
+      await refreshUser()
+    }
+    return data
+  }, [refreshUser])
+
+  const getVerificationStatus = useCallback(async () => {
+    const res = await apiRequest('/verification/status')
+    return res.data || res
+  }, [])
+
   // Get user initials (e.g. "Ravi Kumar" -> "RK")
   const getInitials = (name) => {
     if (!name) return 'CB'
@@ -176,10 +258,18 @@ export function AuthProvider({ children }) {
         role: user?.role || null,
         loading,
         isAuthenticated: !!token && !!user,
+        isVerified: user?.isVerified === true,
         login,
         register,
         logout,
         refreshUser,
+        updateUser,
+        sendEmailOtp,
+        sendPhoneOtp,
+        verifyEmailOtp,
+        verifyPhoneOtp,
+        verifyBothOtps,
+        getVerificationStatus,
         getInitials,
         getRoleRoute,
       }}

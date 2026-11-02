@@ -74,11 +74,18 @@ const ROLE_ICONS = {
   admin: ShieldCheck,
 }
 
-export default function LoginView() {
+export default function LoginView({ initialSection = 'driver' }) {
   const router = useRouter()
   const { login, register } = useAuth()
 
-  const [section, setSection] = useState('driver')
+  const [section, setSection] = useState(initialSection || 'driver')
+
+  useEffect(() => {
+    if (initialSection && SECTIONS[initialSection]) {
+      setSection(initialSection)
+    }
+  }, [initialSection])
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -92,6 +99,7 @@ export default function LoginView() {
   const [regData, setRegData] = useState({
     fullName: '',
     email: '',
+    phoneNumber: '',
     password: '',
     role: 'DRIVER',
     vehicleModel: 'Tata Nexon EV',
@@ -166,6 +174,7 @@ export default function LoginView() {
       await register({
         fullName: regData.fullName.trim(),
         email: regData.email.trim(),
+        phoneNumber: regData.phoneNumber ? regData.phoneNumber.trim() : null,
         password: regData.password,
         role: regData.role,
         vehicleModel: regData.role === 'DRIVER' ? regData.vehicleModel : null,
@@ -429,7 +438,7 @@ export default function LoginView() {
               <span className="cb-divider-line" />
             </div>
 
-            {/* Secondary Action: Demo Sign-in Button Alone (No credentials in placeholder) */}
+            {/* Secondary Action: Demo Sign-in Button Alone */}
             <button
               type="button"
               className="cb-btn-secondary"
@@ -437,7 +446,7 @@ export default function LoginView() {
               disabled={isSubmitting}
             >
               <Sparkles size={15} color="#e89800" />
-              <span>Sign in with Demo Account</span>
+              <span>Sign in with Demo {activeSection.roleTitle} ({activeSection.defaultEmail})</span>
             </button>
 
             {/* Footer Registration Link */}
@@ -502,6 +511,18 @@ export default function LoginView() {
                   value={regData.email}
                   onChange={(e) => setRegData({ ...regData, email: e.target.value })}
                   placeholder="arun@example.com"
+                  className="w-full text-xs p-2.5 border border-[#ded9d3] rounded-lg outline-none focus:border-[#ffb500]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#524944] mb-1">Mobile Phone (for SMS Verification)</label>
+                <input
+                  type="tel"
+                  required
+                  value={regData.phoneNumber}
+                  onChange={(e) => setRegData({ ...regData, phoneNumber: e.target.value })}
+                  placeholder="+91 98765 43210"
                   className="w-full text-xs p-2.5 border border-[#ded9d3] rounded-lg outline-none focus:border-[#ffb500]"
                 />
               </div>

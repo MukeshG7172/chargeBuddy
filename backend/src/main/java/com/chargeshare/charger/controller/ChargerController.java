@@ -79,6 +79,7 @@ public class ChargerController {
 
     /**
      * Update availability operating windows and quiet hours for a charger.
+     * Only the host who created the charger can update it.
      */
     @PutMapping("/{id}/availability")
     @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
@@ -87,11 +88,37 @@ public class ChargerController {
             @Valid @RequestBody AvailabilityUpdateRequestDTO request,
             @AuthenticationPrincipal UserPrincipal principal
     ) {
-        boolean isAdmin = principal.getAuthorities().stream()
-                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-
-        ChargerResponseDTO updated = chargerService.updateAvailability(id, request, principal.getUsername(), isAdmin);
+        ChargerResponseDTO updated = chargerService.updateAvailability(id, request, principal.getUsername());
         return ResponseEntity.ok(ApiResponse.ok(updated, "Availability updated successfully"));
+    }
+
+    /**
+     * Fully update all details and quiet hours for an existing charger listing.
+     * Only the host who created the charger can update it.
+     */
+    @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
+    public ResponseEntity<ApiResponse<ChargerResponseDTO>> updateCharger(
+            @PathVariable String id,
+            @Valid @RequestBody ChargerCreateRequestDTO request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        ChargerResponseDTO updated = chargerService.updateCharger(id, request, principal.getUsername());
+        return ResponseEntity.ok(ApiResponse.ok(updated, "Charger updated successfully"));
+    }
+
+    /**
+     * Delete a charger listing.
+     * Only the host who created the charger can delete it.
+     */
+    @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Void>> deleteCharger(
+            @PathVariable String id,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        chargerService.deleteCharger(id, principal.getUsername());
+        return ResponseEntity.ok(ApiResponse.ok(null, "Charger deleted successfully"));
     }
 
     /**
