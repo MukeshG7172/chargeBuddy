@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Zap } from 'lucide-react'
 
@@ -50,6 +50,21 @@ export default function LoginView() {
   const [password, setPassword] = useState('••••••••••')
   const [keepSignedIn, setKeepSignedIn] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const videoRef = useRef(null)
+
+  // Ensure video reliably autoplays in background on all browsers
+  useEffect(() => {
+    const playVideo = () => {
+      if (videoRef.current) {
+        videoRef.current.defaultMuted = true
+        videoRef.current.muted = true
+        videoRef.current.play().catch(() => {})
+      }
+    }
+    playVideo()
+    const timer = setTimeout(playVideo, 150)
+    return () => clearTimeout(timer)
+  }, [])
 
   // Handle switching tabs (Driver, Host, Fleet, Admin)
   const handleTabChange = (roleKey) => {
@@ -97,15 +112,18 @@ export default function LoginView() {
     <div className="cb-login-split-page">
       {/* ── LEFT HERO PANE ────────────────────────────────────────── */}
       <div className="cb-login-hero-pane">
-        {/* Subtle live video overlay background (optional ambient motion) */}
+        {/* Gemini Generated Video Running in Background with Glassmorphic Overlay */}
         <div className="cb-hero-bg-media" aria-hidden="true">
           <video
+            ref={videoRef}
             autoPlay
             loop
             muted
             playsInline
+            preload="auto"
             className="cb-hero-video"
           >
+            <source src="/gemini_generated_video_d74b510f.mp4" type="video/mp4" />
             <source src="/login-bg.mp4" type="video/mp4" />
           </video>
           <div className="cb-hero-video-tint" />
@@ -124,39 +142,39 @@ export default function LoginView() {
               d="M-50 480 C120 450, 240 520, 380 490 C500 465, 600 510, 750 470"
               stroke="#ffb500"
               strokeWidth="1.2"
-              strokeOpacity="0.25"
+              strokeOpacity="0.3"
             />
             <path
               d="M-80 540 C140 500, 260 600, 420 560 C560 525, 640 590, 780 550"
               stroke="#ffb500"
               strokeWidth="1.2"
-              strokeOpacity="0.2"
+              strokeOpacity="0.25"
             />
             <path
               d="M-30 630 C160 580, 280 690, 440 650 C580 615, 680 670, 760 640"
               stroke="#ffb500"
               strokeWidth="1.2"
-              strokeOpacity="0.16"
+              strokeOpacity="0.2"
             />
             <path
               d="M-40 710 C180 670, 310 770, 480 730 C610 695, 710 740, 790 720"
               stroke="#ffb500"
               strokeWidth="1"
-              strokeOpacity="0.12"
+              strokeOpacity="0.16"
             />
             <path
               d="M-20 400 C150 360, 290 440, 460 410 C590 385, 680 430, 760 395"
               stroke="#ffb500"
               strokeWidth="0.8"
-              strokeOpacity="0.15"
+              strokeOpacity="0.2"
             />
 
             {/* Grid Node 1 (Center right node with concentric rings) */}
-            <circle cx="370" cy="554" r="22" stroke="#ffb500" strokeWidth="1" strokeOpacity="0.35" />
-            <circle cx="370" cy="554" r="7" fill="#ffb500" />
+            <circle cx="370" cy="554" r="24" stroke="#ffb500" strokeWidth="1.2" strokeOpacity="0.45" />
+            <circle cx="370" cy="554" r="8" fill="#ffb500" />
 
             {/* Grid Node 2 (Lower left node) */}
-            <circle cx="230" cy="630" r="5" fill="#ffb500" fillOpacity="0.85" />
+            <circle cx="230" cy="630" r="6" fill="#ffb500" fillOpacity="0.95" />
           </svg>
         </div>
 
