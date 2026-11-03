@@ -14,7 +14,7 @@ import {
   RefreshCw,
   AlertTriangle,
 } from 'lucide-react'
-import { mockChargers } from '@/data/mockChargers'
+import { mockChargers, getMergedChargers } from '@/data/mockChargers'
 import { useAuth } from '@/context/AuthContext'
 import { apiGet } from '@/lib/api'
 import VerificationModal from '@/components/auth/VerificationModal'
@@ -84,9 +84,15 @@ export default function DriverView() {
   const [loadingChargers, setLoadingChargers] = useState(false)
   const [showVerifyModal, setShowVerifyModal] = useState(false)
 
-  // Fetch live chargers from backend API
+  // Fetch live chargers from backend API with fallback to local chargers
   useEffect(() => {
     let isMounted = true
+    if (typeof window !== 'undefined') {
+      try {
+        const local = getMergedChargers()
+        if (local && local.length > 0) setChargersList(local)
+      } catch {}
+    }
     async function loadLiveChargers() {
       try {
         setLoadingChargers(true)
