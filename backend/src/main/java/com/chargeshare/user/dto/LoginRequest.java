@@ -22,5 +22,8 @@ public class LoginRequest {
 
     // Alternative 6-digit login PIN (supported by ChargeShare demo UI)
     private String loginPin;
+
+    // Optional expected portal role for strict role-guarded sign-in
+    private String expectedRole;
 }
 

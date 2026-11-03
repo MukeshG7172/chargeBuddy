@@ -1,4 +1,6 @@
 import './globals.css'
+import Script from 'next/script'
+import { AuthProvider } from '@/context/AuthContext'
 
 export const metadata = {
   title: 'ChargeBuddy — EV charging operations',
@@ -9,7 +11,7 @@ export const viewport = { themeColor: '#351c15', colorScheme: 'light' }
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <link
           rel="stylesheet"
@@ -17,14 +19,13 @@ export default function RootLayout({ children }) {
           integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
           crossOrigin=""
         />
-        <script
-          src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-          crossOrigin=""
-        ></script>
       </head>
-      <body>
-        {children}
+      <body suppressHydrationWarning>
+        <AuthProvider>{children}</AuthProvider>
+        <Script
+          src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   )

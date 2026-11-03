@@ -15,5 +15,9 @@ public class AuthResponse {
     private String tokenType = "Bearer";
     private Long expiresInMs;
     private UserProfileDto user;
+
+    public String getAccessToken() {
+        return token;
+    }
 }
 

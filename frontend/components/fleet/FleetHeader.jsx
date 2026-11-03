@@ -4,9 +4,11 @@ import { useRouter } from 'next/navigation'
 import { Bell, Search } from 'lucide-react'
 import Brand from '@/components/common/Brand'
 import { fleetTabs } from '@/data/navItems'
+import { useAuth } from '@/context/AuthContext'
 
 export default function FleetHeader({ activeTab = '/fleet' }) {
   const router = useRouter()
+  const { user, getInitials } = useAuth()
 
   return (
     <header className="fleet-header">
@@ -40,8 +42,9 @@ export default function FleetHeader({ activeTab = '/fleet' }) {
           className="avatar avatar-button"
           onClick={() => router.push('/profile')}
           aria-label="Open profile"
+          title={user ? `${user.fullName} (${user.email})` : 'Profile'}
         >
-          RK
+          {user?.fullName ? getInitials(user.fullName) : 'UPS'}
         </button>
       </div>
     </header>

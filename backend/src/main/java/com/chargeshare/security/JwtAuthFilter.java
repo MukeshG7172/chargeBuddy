@@ -69,10 +69,27 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         role = "ROLE_" + role;
                     }
 
+                    String email = tokenProvider.getEmailFromToken(jwt);
+                    String fullName = tokenProvider.getClaims(jwt).get("fullName", String.class);
                     List<SimpleGrantedAuthority> authorities = List.of(new SimpleGrantedAuthority(role));
 
+                    String rawRole = role.replace("ROLE_", "");
+                    com.chargeshare.user.entity.Role roleEnum = null;
+                    try {
+                        roleEnum = com.chargeshare.user.entity.Role.valueOf(rawRole);
+                    } catch (Exception ignored) {}
+
+                    UserPrincipal principal = UserPrincipal.builder()
+                            .id(userId)
+                            .email(email)
+                            .fullName(fullName)
+                            .password("")
+                            .role(roleEnum)
+                            .authorities(authorities)
+                            .build();
+
                     UsernamePasswordAuthenticationToken authentication =
-                            new UsernamePasswordAuthenticationToken(userId, null, authorities);
+                            new UsernamePasswordAuthenticationToken(principal, null, authorities);
                     authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
                     SecurityContextHolder.getContext().setAuthentication(authentication);

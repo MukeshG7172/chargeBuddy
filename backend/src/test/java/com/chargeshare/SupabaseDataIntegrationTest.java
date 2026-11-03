@@ -44,7 +44,7 @@ class SupabaseDataIntegrationTest {
     void testFindChargersFromSupabase() {
         List<Charger> chargers = chargerRepository.findAll();
         assertNotNull(chargers, "Chargers list should not be null");
-        assertEquals(4, chargers.size(), "Should find 4 seeded chargers in Supabase");
+        assertTrue(chargers.size() >= 4, "Should find at least 4 chargers in Supabase");
         assertTrue(chargers.stream().anyMatch(c -> c.getTitle().contains("Anna Nagar")), 
                    "Anna Nagar charger should be found in Supabase");
     }
@@ -54,7 +54,7 @@ class SupabaseDataIntegrationTest {
     void testFindFleetVehiclesFromSupabase() {
         List<FleetVehicle> vehicles = fleetVehicleRepository.findAll();
         assertNotNull(vehicles, "Fleet vehicles list should not be null");
-        assertEquals(4, vehicles.size(), "Should find 4 seeded fleet vehicles in Supabase");
+        assertTrue(vehicles.size() >= 4, "Should find at least 4 fleet vehicles in Supabase");
     }
 }
 

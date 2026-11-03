@@ -1,6 +1,8 @@
 'use client'
 
+import { useEffect } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
+import { useAuth } from '@/context/AuthContext'
 import Topbar from '@/components/common/Topbar'
 import PageNav from '@/components/common/PageNav'
 import DriverView from '@/views/DriverView'
@@ -11,21 +13,83 @@ import DriverSectionView from '@/views/DriverSectionView'
 import HostView from '@/views/HostView'
 import AdminView from '@/views/AdminView'
 import InfoView from '@/views/InfoView'
-import LoginView from '@/views/LoginView'
+import LoginView, { SECTIONS } from '@/views/LoginView'
 
 export default function Page() {
   const pathname = usePathname()
   const router = useRouter()
+  const { user, isAuthenticated, loading, logout, getRoleRoute } = useAuth()
+
   const segments = pathname.split('/').filter(Boolean)
   const view = segments[0] || ''
   const subSection = segments[1] || ''
   const go = (path) => router.push(path)
 
-  // Show Login Page when at root '/' or '/login'
   const isLoginPage = pathname === '/login' || pathname === '/' || view === 'login' || view === ''
 
-  if (isLoginPage) {
-    return <LoginView />
+  // Automatically forward authenticated users from login/root to their portal
+  useEffect(() => {
+    if (!loading && isAuthenticated && isLoginPage && user?.role) {
+      router.replace(getRoleRoute(user.role))
+    }
+  }, [loading, isAuthenticated, isLoginPage, user, router, getRoleRoute])
+
+  // Strict Role-Based Route Guard (Prevents cross-portal URL tampering)
+  useEffect(() => {
+    if (!loading && isAuthenticated && user && !isLoginPage) {
+      const userRole = (user.role || '').toUpperCase().replace('ROLE_', '')
+      const restrictedForDriver = ['host', 'fleet', 'admin']
+      const restrictedForHost = ['driver', 'fleet', 'admin']
+      const restrictedForFleet = ['driver', 'host', 'admin']
+
+      if (userRole === 'DRIVER' && restrictedForDriver.includes(view)) {
+        router.replace('/driver')
+      } else if (userRole === 'HOST' && restrictedForHost.includes(view)) {
+        router.replace('/host')
+      } else if (userRole.includes('FLEET') && restrictedForFleet.includes(view)) {
+        router.replace('/fleet')
+      }
+    }
+  }, [loading, isAuthenticated, user, view, isLoginPage, router])
+
+  // Initial authentication check splash screen (prevents flash of login screen)
+  if (loading) {
+    return (
+      <div
+        suppressHydrationWarning
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          background: '#2a160f',
+          color: '#ffb500',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        }}
+      >
+        <div style={{ textAlign: 'center' }} suppressHydrationWarning>
+          <div style={{ fontSize: '24px', fontWeight: '800', marginBottom: '8px' }}>⚡ ChargeBuddy</div>
+          <div style={{ fontSize: '13px', color: '#ded9d3' }}>Connecting to charging network…</div>
+        </div>
+      </div>
+    )
+  }
+
+  // If not authenticated or on login route, display the full LoginView
+  if (!isAuthenticated || isLoginPage) {
+    const initialSection = view && SECTIONS && SECTIONS[view] ? view : 'driver'
+    return <LoginView initialSection={initialSection} />
+  }
+
+  // Standalone Driver Map View (matches the reference screenshot layout 1:1)
+  const isDriverMap =
+    view === 'driver' && (!subSection || subSection === 'grid-map' || subSection === 'map')
+
+  if (isDriverMap) {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <DriverView />
+      </main>
+    )
   }
 
   // Standalone Driver Map View (matches the reference screenshot layout 1:1)
@@ -120,9 +184,9 @@ export default function Page() {
     if (view === 'profile') {
       return (
         <InfoView
-          title="Ravi Kumar"
+          title={user?.fullName || 'Profile'}
           eyebrow="PROFILE"
-          description="Your ChargeBuddy driver profile and account activity."
+          description={`Logged in as ${user?.email || 'user'}. Role: ${user?.role || 'DRIVER'}`}
           cards={['Personal details', 'Saved chargers', 'Trip history']}
         />
       )
@@ -133,7 +197,7 @@ export default function Page() {
 
   return (
     <main className="app-shell">
-      <Topbar view={view} onNavigate={go} onLogout={() => go('/login')} />
+      <Topbar view={view} onNavigate={go} onLogout={logout} />
       <PageNav pathname={pathname} onNavigate={go} />
       {renderContent()}
     </main>

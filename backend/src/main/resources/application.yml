@@ -6,12 +6,18 @@ server:
 spring:
   application:
     name: chargeshare-backend
-  
+
   datasource:
     url: ${DB_URL:jdbc:postgresql://aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require}
     username: ${DB_USERNAME:postgres.hphhrowrhliywboetksw}
     password: ${DB_PASSWORD:chargebuddydb@69}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${HIKARI_MAX_POOL:5}
+      minimum-idle: ${HIKARI_MIN_IDLE:2}
+      idle-timeout: 30000
+      max-lifetime: 600000
+      connection-timeout: 20000
 
   jpa:
     hibernate:
@@ -43,5 +49,5 @@ app:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-ms: 86400000 # 24 Hours
   razorpay:
-    key-id: ${RAZORPAY_KEY_ID:rzp_test_placeholder}
+    key-id: ${RAZORKishorePAY_KEY_ID:rzp_test_placeholder}
     key-secret: ${RAZORPAY_KEY_SECRET:rzp_secret_placeholder}
