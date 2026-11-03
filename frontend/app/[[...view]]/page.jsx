@@ -92,16 +92,9 @@ export default function Page() {
     )
   }
 
-  // Standalone Driver Map View (matches the reference screenshot layout 1:1)
-  const isDriverMap =
-    view === 'driver' && (!subSection || subSection === 'grid-map' || subSection === 'map')
-
-  if (isDriverMap) {
-    return (
-      <main className="app-shell driver-standalone-shell">
-        <DriverView />
-      </main>
-    )
+  // Standalone Host Portal View (Desktop-first top bar + 240px sidebar layout)
+  if (view === 'host') {
+    return <HostView section={subSection || 'overview'} segments={segments} />
   }
 
   const renderContent = () => {
