@@ -102,6 +102,11 @@ export default function Page() {
     return <FleetView />
   }
 
+  // Standalone Admin Console View (Desktop-first top bar + 240px sidebar layout)
+  if (view === 'admin') {
+    return <AdminView />
+  }
+
   const renderContent = () => {
     // 1. FLEET MANAGER PORTAL (/fleet)
     if (view === 'fleet') {

@@ -637,3 +637,4 @@ export default function FleetAddVehiclePage({ onShowToast }) {
     </div>
   )
 }
+

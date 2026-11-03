@@ -558,3 +558,4 @@ export const mockFleetNotifications = [
     targetUrl: '/fleet/recurring',
   },
 ]
+

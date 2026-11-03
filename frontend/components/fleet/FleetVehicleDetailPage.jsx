@@ -706,3 +706,4 @@ export default function FleetVehicleDetailPage({ vehicleId, onShowToast }) {
     </div>
   )
 }
+

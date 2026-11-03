@@ -1,195 +1,137 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
-import {
-  ShieldAlert,
-  ShieldCheck,
-  CheckCircle2,
-  XCircle,
-  Activity,
-  Layers,
-  Users,
-  AlertOctagon,
-  ArrowRight,
-  Zap,
-  Flame,
-} from 'lucide-react'
-import { adminSections } from '@/data/mockAdmin'
+import { usePathname } from 'next/navigation'
+import AdminLayout from '@/components/admin/AdminLayout'
+import AdminOverviewPage from '@/components/admin/AdminOverviewPage'
+import AdminVerificationsPage from '@/components/admin/AdminVerificationsPage'
+import AdminVerificationDetailPage from '@/components/admin/AdminVerificationDetailPage'
+import AdminUsersPage from '@/components/admin/AdminUsersPage'
+import AdminUserDetailPage from '@/components/admin/AdminUserDetailPage'
+import AdminChargersPage from '@/components/admin/AdminChargersPage'
+import AdminChargerDetailPage from '@/components/admin/AdminChargerDetailPage'
+import AdminBookingsPage from '@/components/admin/AdminBookingsPage'
+import AdminBookingDetailPage from '@/components/admin/AdminBookingDetailPage'
+import AdminDisputesPage from '@/components/admin/AdminDisputesPage'
+import AdminDisputeDetailPage from '@/components/admin/AdminDisputeDetailPage'
+import AdminPaymentsPage from '@/components/admin/AdminPaymentsPage'
+import AdminAnalyticsPage from '@/components/admin/AdminAnalyticsPage'
+import AdminFleetPage from '@/components/admin/AdminFleetPage'
+import AdminSettingsPage from '@/components/admin/AdminSettingsPage'
+import AdminSystemHealthPage from '@/components/admin/AdminSystemHealthPage'
+import AdminAuditLogPage from '@/components/admin/AdminAuditLogPage'
+import AdminProfilePage from '@/components/admin/AdminProfilePage'
 
-export default function AdminView({ section = 'host-approvals' }) {
-  const router = useRouter()
-  const data = adminSections[section] || adminSections['host-approvals']
-  const [approvedHosts, setApprovedHosts] = useState({})
+export default function AdminView() {
+  const pathname = usePathname() || '/admin'
+  const segments = pathname.split('/').filter(Boolean)
+  const subSection = segments[1] || ''
+  const subId = segments[2] || ''
 
-  const handleApprove = (name) => {
-    setApprovedHosts((prev) => ({ ...prev, [name]: 'Approved' }))
+  // Central audit toast notification state
+  const [toast, setToast] = useState(null)
+  const handleShowToast = (toastObj) => {
+    setToast(toastObj)
   }
 
-  const handleReject = (name) => {
-    setApprovedHosts((prev) => ({ ...prev, [name]: 'Rejected' }))
+  // Derive active sidebar key
+  let activeSection = 'overview'
+  if (subSection === 'verifications') activeSection = 'verifications'
+  else if (subSection === 'users') activeSection = 'users'
+  else if (subSection === 'chargers') activeSection = 'chargers'
+  else if (subSection === 'bookings') activeSection = 'bookings'
+  else if (subSection === 'disputes') activeSection = 'disputes'
+  else if (subSection === 'payments') activeSection = 'payments'
+  else if (subSection === 'analytics') activeSection = 'analytics'
+  else if (subSection === 'fleet') activeSection = 'fleet'
+  else if (subSection === 'settings') activeSection = 'settings'
+  else if (subSection === 'system' || subSection === 'system-health') activeSection = 'system'
+  else if (subSection === 'audit' || subSection === 'audit-log') activeSection = 'audit'
+  else if (subSection === 'profile') activeSection = 'profile'
+
+  const renderContent = () => {
+    // 1. Verifications
+    if (subSection === 'verifications' && subId) {
+      return <AdminVerificationDetailPage verificationId={subId} onShowToast={handleShowToast} />
+    }
+    if (subSection === 'verifications') {
+      return <AdminVerificationsPage />
+    }
+
+    // 2. Users
+    if (subSection === 'users' && subId) {
+      return <AdminUserDetailPage userId={subId} onShowToast={handleShowToast} />
+    }
+    if (subSection === 'users') {
+      return <AdminUsersPage />
+    }
+
+    // 3. Chargers
+    if (subSection === 'chargers' && subId) {
+      return <AdminChargerDetailPage chargerId={subId} onShowToast={handleShowToast} />
+    }
+    if (subSection === 'chargers') {
+      return <AdminChargersPage />
+    }
+
+    // 4. Bookings
+    if (subSection === 'bookings' && subId) {
+      return <AdminBookingDetailPage bookingId={subId} onShowToast={handleShowToast} />
+    }
+    if (subSection === 'bookings') {
+      return <AdminBookingsPage />
+    }
+
+    // 5. Disputes
+    if (subSection === 'disputes' && subId) {
+      return <AdminDisputeDetailPage disputeId={subId} onShowToast={handleShowToast} />
+    }
+    if (subSection === 'disputes') {
+      return <AdminDisputesPage />
+    }
+
+    // 6. Payments & Settlement
+    if (subSection === 'payments') {
+      return <AdminPaymentsPage onShowToast={handleShowToast} />
+    }
+
+    // 7. Grid Analytics & Heat Map
+    if (subSection === 'analytics') {
+      return <AdminAnalyticsPage />
+    }
+
+    // 8. Fleet Accounts
+    if (subSection === 'fleet') {
+      return <AdminFleetPage onShowToast={handleShowToast} />
+    }
+
+    // 9. Platform Settings
+    if (subSection === 'settings') {
+      return <AdminSettingsPage onShowToast={handleShowToast} />
+    }
+
+    // 10. System Health & DLQ
+    if (subSection === 'system' || subSection === 'system-health') {
+      return <AdminSystemHealthPage onShowToast={handleShowToast} />
+    }
+
+    // 11. Immutable Audit Log
+    if (subSection === 'audit' || subSection === 'audit-log') {
+      return <AdminAuditLogPage />
+    }
+
+    // 12. Admin Security Profile
+    if (subSection === 'profile') {
+      return <AdminProfilePage onShowToast={handleShowToast} />
+    }
+
+    // Default: Overview (A0)
+    return <AdminOverviewPage onShowToast={handleShowToast} />
   }
 
   return (
-    <div className="section-container">
-      {/* Hero Header */}
-      <div className="section-hero">
-        <div className="hero-eyebrow-row">
-          <span className="hero-eyebrow admin">{data.eyebrow}</span>
-          <span className="hero-role-tag admin">Administrator Console</span>
-        </div>
-        <h1>{data.title}</h1>
-        <p className="hero-description">{data.description}</p>
-      </div>
-
-      {/* Metrics Row */}
-      <div className="stat-pills-row">
-        {data.metrics.map(([val, label]) => (
-          <div key={label} className="stat-pill admin">
-            <strong>{val}</strong>
-            <span>{label}</span>
-          </div>
-        ))}
-      </div>
-
-      {/* Sub-section Content */}
-      {section === 'host-approvals' && (
-        <div className="section-cards-grid">
-          <div className="detail-card">
-            <h3>Pending Host Applications</h3>
-            <div className="data-table-vertical">
-              {data.applications.map((app) => {
-                const status = approvedHosts[app.host] || app.status
-                return (
-                  <div key={app.host} className="data-row-vertical admin-app-row">
-                    <div>
-                      <strong className="block-val">{app.host}</strong>
-                      <span className="text-muted">{app.location} · {app.charger}</span>
-                      <small className="time-label">TNEB Account: {app.ebNo}</small>
-                    </div>
-
-                    <div className="app-actions">
-                      {status === 'Pending Review' || status === 'Documents Verified' ? (
-                        <>
-                          <button
-                            className="btn-approve"
-                            onClick={() => handleApprove(app.host)}
-                          >
-                            <CheckCircle2 size={13} />
-                            <span>Approve</span>
-                          </button>
-                          <button
-                            className="btn-reject"
-                            onClick={() => handleReject(app.host)}
-                          >
-                            <XCircle size={13} />
-                            <span>Reject</span>
-                          </button>
-                        </>
-                      ) : (
-                        <span className={`status-pill ${status === 'Approved' ? 'active' : 'warning'}`}>
-                          {status}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {section === 'disputes' && (
-        <div className="section-cards-grid">
-          <div className="detail-card">
-            <h3>Driver vs Host Dispute Queue</h3>
-            <div className="data-table-vertical">
-              {data.cases.map((c) => (
-                <div key={c.caseId} className="data-row-vertical">
-                  <div>
-                    <div className="flex-align gap-2">
-                      <strong className="code-tag">{c.caseId}</strong>
-                      <span>{c.driver} vs {c.host}</span>
-                    </div>
-                    <p className="text-muted" style={{ margin: '6px 0 2px' }}>{c.issue}</p>
-                    <small className="text-gold font-bold">{c.amount}</small>
-                  </div>
-                  <span className={`status-pill ${c.status.includes('Resolved') ? 'active' : 'pending'}`}>
-                    {c.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {section === 'platform-stats' && (
-        <div className="section-cards-grid">
-          <div className="detail-card">
-            <h3>Key Macro Growth Metrics</h3>
-            <div className="stats-2x2-grid">
-              {data.statsGrid.map((st) => (
-                <div key={st.label} className="metric-box">
-                  <span className="label-dim">{st.label}</span>
-                  <strong className="metric-large">{st.value}</strong>
-                  <span className="change-tag">{st.change}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {section === 'grid-heatmap' && (
-        <div className="section-cards-grid">
-          <div className="detail-card">
-            <div className="flex-between" style={{ marginBottom: '14px' }}>
-              <h3>Chennai TNEB Substation Load Heatmap</h3>
-              <span className="status-pill active">Real-Time Telemetry</span>
-            </div>
-
-            <div className="heatmap-list">
-              {data.zones.map((z) => (
-                <div key={z.substation} className="heatmap-zone-card">
-                  <div className="zone-header">
-                    <div className="flex-align gap-2">
-                      <Flame size={16} className={z.status === 'Congested' ? 'text-red' : z.status === 'High Load' ? 'text-gold' : 'text-green'} />
-                      <strong>{z.substation}</strong>
-                    </div>
-                    <span className={`status-pill ${z.status === 'Optimal' || z.status === 'Stable' ? 'active' : 'warning'}`}>
-                      {z.status} ({z.load})
-                    </span>
-                  </div>
-                  <p className="text-muted hint-text">{z.hint}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {section === 'users-chargers' && (
-        <div className="section-cards-grid">
-          <div className="detail-card">
-            <h3>Registered Community Members & Sockets</h3>
-            <div className="data-table-vertical">
-              {data.directory.map((u) => (
-                <div key={u.id} className="data-row-vertical">
-                  <div>
-                    <strong className="block-val">{u.name}</strong>
-                    <span className="text-muted">{u.role}</span>
-                    <small className="time-label">ID: {u.id}</small>
-                  </div>
-                  <span className="status-pill active">{u.status}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    <AdminLayout activeSection={activeSection} toast={toast} setToast={setToast}>
+      {renderContent()}
+    </AdminLayout>
   )
 }
-

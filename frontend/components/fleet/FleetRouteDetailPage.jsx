@@ -491,3 +491,4 @@ export default function FleetRouteDetailPage({ routeId, onShowToast }) {
     </div>
   )
 }
+

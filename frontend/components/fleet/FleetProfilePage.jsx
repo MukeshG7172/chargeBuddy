@@ -266,3 +266,4 @@ export default function FleetProfilePage({ onShowToast }) {
     </div>
   )
 }
+
