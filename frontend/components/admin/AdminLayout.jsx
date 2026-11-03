@@ -27,7 +27,6 @@ import {
   mockAdminVerifications,
   mockAdminDisputes,
   mockAdminPayments,
-  mockAdminSystemHealth,
   USE_MOCKS,
 } from '@/src/mocks/admin'
 
@@ -42,7 +41,6 @@ export const ADMIN_SIDEBAR_ITEMS = [
   { key: 'analytics', label: 'Analytics', path: '/admin/analytics', icon: BarChart3 },
   { key: 'fleet', label: 'Fleet accounts', path: '/admin/fleet', icon: Truck },
   { key: 'settings', label: 'Settings', path: '/admin/settings', icon: Settings },
-  { key: 'system', label: 'System health', path: '/admin/system', icon: Activity, getBadge: (p) => p.deadLettersCount },
   { key: 'audit', label: 'Audit log', path: '/admin/audit', icon: History },
   { key: 'profile', label: 'Profile', path: '/admin/profile', icon: User },
 ]
@@ -61,13 +59,11 @@ export default function AdminLayout({
   const pendingVerifications = mockAdminVerifications.filter((v) => v.status === 'Pending').length
   const overdueDisputes = mockAdminDisputes.filter((d) => d.status === 'Open' || d.status === 'Under review').length
   const failedPayments = mockAdminPayments.filter((p) => p.status === 'Failed').length
-  const deadLettersCount = mockAdminSystemHealth.deadLetters.length
 
   const badgeProps = {
     pendingVerifications,
     overdueDisputes,
     failedPayments,
-    deadLettersCount,
   }
 
   // Toast auto-clear
@@ -321,3 +317,4 @@ export default function AdminLayout({
     </div>
   )
 }
+

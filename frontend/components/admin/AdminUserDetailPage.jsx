@@ -835,3 +835,4 @@ export default function AdminUserDetailPage({ userId, onShowToast }) {
     </div>
   )
 }
+

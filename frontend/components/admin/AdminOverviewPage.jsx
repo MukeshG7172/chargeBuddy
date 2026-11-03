@@ -20,7 +20,6 @@ import {
   mockAdminVerifications,
   mockAdminDisputes,
   mockAdminPayments,
-  mockAdminSystemHealth,
   USE_MOCKS,
 } from '@/src/mocks/admin'
 
@@ -36,10 +35,9 @@ export default function AdminOverviewPage() {
   const pendingVerifications = mockAdminVerifications.filter((v) => v.status === 'Pending').length
   const openDisputes = mockAdminDisputes.filter((d) => d.status === 'Open' || d.status === 'Under review').length
   const overdueDisputes = mockAdminDisputes.filter((d) => d.slaBadge === 'OVERDUE').length
-  const failedDeadLetters = mockAdminSystemHealth.deadLetters.length
   const failedPayments = mockAdminPayments.filter((p) => p.status === 'Failed').length
 
-  const hasNeedsAttention = pendingVerifications > 0 || openDisputes > 0 || failedDeadLetters > 0 || failedPayments > 0
+  const hasNeedsAttention = pendingVerifications > 0 || openDisputes > 0 || failedPayments > 0
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
@@ -203,35 +201,9 @@ export default function AdminOverviewPage() {
               </div>
             </div>
 
-            {/* Card 3: Dead Letter Queue */}
+            {/* Card 3: Failed Payments */}
             <div
-              onClick={() => router.push('/admin/system')}
-              style={{
-                background: '#ffffff',
-                borderRadius: '8px',
-                border: '1px solid #E4DED5',
-                padding: '16px 18px',
-                cursor: 'pointer',
-                transition: 'all 0.15s ease',
-              }}
-              onMouseEnter={(e) => (e.currentTarget.style.borderColor = '#3A271C')}
-              onMouseLeave={(e) => (e.currentTarget.style.borderColor = '#E4DED5')}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '12px', fontWeight: 600, color: '#6F665D' }}>RabbitMQ DLQ Messages</span>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#9B2C1F' }} />
-              </div>
-              <div style={{ fontSize: '26px', fontWeight: 700, color: '#1E1915', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
-                {failedDeadLetters}
-              </div>
-              <div style={{ fontSize: '12px', color: '#6F665D', marginTop: '2px' }}>
-                Failed async notifications →
-              </div>
-            </div>
-
-            {/* Card 4: Failed Payments */}
-            <div
-              onClick={() => router.push('/admin/payments?status=Failed')}
+              onClick={() => router.push('/admin/payments')}
               style={{
                 background: '#ffffff',
                 borderRadius: '8px',
@@ -339,3 +311,4 @@ export default function AdminOverviewPage() {
     </div>
   )
 }
+

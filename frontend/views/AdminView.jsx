@@ -18,7 +18,6 @@ import AdminPaymentsPage from '@/components/admin/AdminPaymentsPage'
 import AdminAnalyticsPage from '@/components/admin/AdminAnalyticsPage'
 import AdminFleetPage from '@/components/admin/AdminFleetPage'
 import AdminSettingsPage from '@/components/admin/AdminSettingsPage'
-import AdminSystemHealthPage from '@/components/admin/AdminSystemHealthPage'
 import AdminAuditLogPage from '@/components/admin/AdminAuditLogPage'
 import AdminProfilePage from '@/components/admin/AdminProfilePage'
 
@@ -45,7 +44,6 @@ export default function AdminView() {
   else if (subSection === 'analytics') activeSection = 'analytics'
   else if (subSection === 'fleet') activeSection = 'fleet'
   else if (subSection === 'settings') activeSection = 'settings'
-  else if (subSection === 'system' || subSection === 'system-health') activeSection = 'system'
   else if (subSection === 'audit' || subSection === 'audit-log') activeSection = 'audit'
   else if (subSection === 'profile') activeSection = 'profile'
 
@@ -110,12 +108,7 @@ export default function AdminView() {
       return <AdminSettingsPage onShowToast={handleShowToast} />
     }
 
-    // 10. System Health & DLQ
-    if (subSection === 'system' || subSection === 'system-health') {
-      return <AdminSystemHealthPage onShowToast={handleShowToast} />
-    }
-
-    // 11. Immutable Audit Log
+    // 10. Immutable Audit Log
     if (subSection === 'audit' || subSection === 'audit-log') {
       return <AdminAuditLogPage />
     }
