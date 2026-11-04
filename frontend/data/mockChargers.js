@@ -128,3 +128,14 @@ export const mockChargers = [
     verifiedHost: true,
   },
 ]
+
+export function getMergedChargers() {
+  if (typeof window === 'undefined') return mockChargers
+  try {
+    const custom = JSON.parse(localStorage.getItem('custom_chargers') || '[]')
+    return Array.isArray(custom) && custom.length > 0 ? [...custom, ...mockChargers] : mockChargers
+  } catch {
+    return mockChargers
+  }
+}
+

@@ -43,11 +43,34 @@ spring:
       port: ${REDIS_PORT:6380}
       timeout: 2000ms
 
+  mail:
+    host: ${SMTP_HOST:${MAIL_HOST:smtp.gmail.com}}
+    port: ${SMTP_PORT:${MAIL_PORT:587}}
+    username: ${SMTP_USERNAME:${MAIL_USERNAME:}}
+    password: ${SMTP_PASSWORD:${MAIL_PASSWORD:}}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: ${SMTP_AUTH:true}
+          starttls:
+            enable: ${SMTP_STARTTLS_ENABLE:true}
+            required: ${SMTP_STARTTLS_REQUIRED:false}
+          ssl:
+            enable: ${SMTP_SSL_ENABLE:false}
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
 # Custom Application Config
 app:
   jwt:
     secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
     expiration-ms: 86400000 # 24 Hours
+  mail:
+    from: ${SMTP_FROM:noreply@chargebuddy.in}
+    from-name: ${SMTP_FROM_NAME:ChargeBuddy}
+    enabled: ${MAIL_ENABLED:true}
   razorpay:
     key-id: ${RAZORKishorePAY_KEY_ID:rzp_test_placeholder}
     key-secret: ${RAZORPAY_KEY_SECRET:rzp_secret_placeholder}

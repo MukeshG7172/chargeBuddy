@@ -1,6 +1,7 @@
 package com.chargeshare.user.service;
 
 import com.chargeshare.exception.ApiException;
+import com.chargeshare.notification.service.EmailService;
 import com.chargeshare.security.TokenBlacklistService;
 import com.chargeshare.user.dto.UserProfileDto;
 import com.chargeshare.user.dto.VerificationStatusResponseDTO;
@@ -26,6 +27,7 @@ public class VerificationService {
     private final UserRepository userRepository;
     private final RedisTemplate<String, Object> redisTemplate;
     private final TokenBlacklistService blacklistService;
+    private final EmailService emailService;
     private final SecureRandom secureRandom = new SecureRandom();
 
     public static final String MASTER_DEV_PIN = "482917";
@@ -59,8 +61,18 @@ public class VerificationService {
             log.warn("Redis unavailable while storing email OTP for {}: {}", targetEmail, e.getMessage());
         }
 
+        // Dispatch real email via SMTP if configured
+        String recipientName = user != null && StringUtils.hasText(user.getFullName()) ? user.getFullName() : null;
+        boolean emailSent = false;
+        try {
+            emailSent = emailService.sendOtpEmail(targetEmail, otp, recipientName);
+        } catch (Exception e) {
+            log.warn("EmailService dispatch error for [{}]: {}", targetEmail, e.getMessage());
+        }
+
         log.info("[OTP DISPATCH] ══════════════════════════════════════════════════");
-        log.info("[OTP DISPATCH] Email OTP dispatched for [{}]: {}", targetEmail, otp);
+        log.info("[OTP DISPATCH] Email OTP generated for [{}]: {}", targetEmail, otp);
+        log.info("[OTP DISPATCH] SMTP Delivery Status: {}", emailSent ? "SENT via SMTP" : "LOCAL/LOG (Configure SMTP in backend/.env to deliver to inbox)");
         log.info("[OTP DISPATCH] Quick Dev PIN [{}] is also accepted.", MASTER_DEV_PIN);
         log.info("[OTP DISPATCH] ══════════════════════════════════════════════════");
 
