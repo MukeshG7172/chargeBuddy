@@ -10,6 +10,7 @@ import {
   Pause,
   Play,
   Settings,
+  Edit3,
   Calendar,
   Trash2,
   Star,
@@ -450,7 +451,7 @@ export default function HostChargersPage({ onShowToast }) {
                       padding: '7px 12px',
                       borderRadius: '6px',
                       border: '1px solid #E4DED5',
-                      background: '#FFFFFF',
+                      background: '#FDFBF7',
                       color: '#1E1915',
                       fontSize: '12px',
                       fontWeight: 600,
@@ -460,8 +461,8 @@ export default function HostChargersPage({ onShowToast }) {
                       gap: '6px',
                     }}
                   >
-                    <Settings size={14} />
-                    <span>Settings</span>
+                    <Edit3 size={14} color="#F0A500" />
+                    <span>Edit charger</span>
                   </button>
 
                   {/* Row Context Menu button */}
@@ -500,6 +501,30 @@ export default function HostChargersPage({ onShowToast }) {
                           padding: '4px 0',
                         }}
                       >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null)
+                            router.push(`/host/chargers/${ch.id}`)
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '8px 12px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            background: 'none',
+                            border: 'none',
+                            fontSize: '12px',
+                            color: '#1E1915',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <Edit3 size={14} />
+                          <span>Edit all details</span>
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(ch)}
