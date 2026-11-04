@@ -97,6 +97,16 @@ export default function Page() {
     return <HostView section={subSection || 'overview'} segments={segments} />
   }
 
+  // Standalone Fleet Manager Portal View (Desktop-first top bar + tabs layout)
+  if (view === 'fleet') {
+    return <FleetView />
+  }
+
+  // Standalone Admin Console View (Desktop-first top bar + 240px sidebar layout)
+  if (view === 'admin') {
+    return <AdminView />
+  }
+
   const renderContent = () => {
     // 1. FLEET MANAGER PORTAL (/fleet)
     if (view === 'fleet') {
