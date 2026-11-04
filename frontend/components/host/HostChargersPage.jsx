@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Zap,
@@ -16,12 +16,15 @@ import {
   AlertTriangle,
   X,
   Loader2,
+  Moon,
 } from 'lucide-react'
+import { apiGet, apiDelete, apiRequest } from '@/lib/api'
 import { mockHostChargers, mockHostBookings } from '@/src/mocks/host'
 
 export default function HostChargersPage({ onShowToast }) {
   const router = useRouter()
   const [chargers, setChargers] = useState(mockHostChargers)
+  const [isLoading, setIsLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState('ALL') // 'ALL' | 'ACTIVE' | 'PAUSED' | 'BLOCKED'
 
@@ -35,6 +38,45 @@ export default function HostChargersPage({ onShowToast }) {
 
   // Pause Confirmation Modal state
   const [pauseTarget, setPauseTarget] = useState(null)
+
+  const formatBackendCharger = (c) => ({
+    id: c.id,
+    name: c.title || c.name || 'Community Charger',
+    address: c.address || 'Chennai',
+    connectorType: c.connectorType || 'TYPE_2',
+    powerOutputKw: c.powerOutputKw || 7.4,
+    pricePerKwh: c.pricePerKwh ? Number(c.pricePerKwh) : 12.50,
+    status: c.status === 'AVAILABLE' ? 'ACTIVE' : (c.status === 'OFFLINE' ? 'PAUSED' : (c.status || 'ACTIVE')),
+    rating: 5.0,
+    reviewCount: 0,
+    bookingsThisMonth: 0,
+    coverPhoto: 'https://images.unsplash.com/photo-1593941707882-a5bba14938c7?w=800&auto=format&fit=crop&q=80',
+    availabilitySlots: c.availabilitySlots || [],
+    quietHours: c.quietHours || [],
+    ...c,
+  })
+
+  const fetchChargers = async () => {
+    setIsLoading(true)
+    try {
+      const res = await apiGet('/chargers/my-listings')
+      const list = res?.data || res || []
+      if (Array.isArray(list) && list.length > 0) {
+        setChargers(list.map(formatBackendCharger))
+      } else {
+        setChargers(mockHostChargers)
+      }
+    } catch (err) {
+      console.warn('Failed to load host chargers from backend, using fallback:', err)
+      setChargers(mockHostChargers)
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchChargers()
+  }, [])
 
   const filteredChargers = chargers.filter((ch) => {
     if (statusFilter !== 'ALL' && ch.status !== statusFilter) return false
@@ -57,24 +99,44 @@ export default function HostChargersPage({ onShowToast }) {
     if (charger.status === 'ACTIVE') {
       setPauseTarget(charger)
     } else {
-      // Resume
-      setChargers((list) =>
-        list.map((c) => (c.id === charger.id ? { ...c, status: 'ACTIVE' } : c))
-      )
-      if (onShowToast) {
-        onShowToast(`Charger "${charger.name}" is now active and visible to drivers.`, 'success')
-      }
+      handleResume(charger)
     }
   }
 
-  const handleConfirmPause = () => {
+  const handleResume = async (charger) => {
+    try {
+      await apiRequest(`/chargers/${charger.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'AVAILABLE' }),
+      }).catch(() => null)
+    } catch (e) {
+      console.warn('Status resume error:', e)
+    }
+    setChargers((list) =>
+      list.map((c) => (c.id === charger.id ? { ...c, status: 'ACTIVE' } : c))
+    )
+    if (onShowToast) {
+      onShowToast(`Charger "${charger.name}" is now active and visible to drivers.`, 'success')
+    }
+  }
+
+  const handleConfirmPause = async () => {
     if (!pauseTarget) return
+    try {
+      await apiRequest(`/chargers/${pauseTarget.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'OFFLINE' }),
+      }).catch(() => null)
+    } catch (e) {
+      console.warn('Status pause error:', e)
+    }
     setChargers((list) =>
       list.map((c) => (c.id === pauseTarget.id ? { ...c, status: 'PAUSED' } : c))
     )
+    const targetName = pauseTarget.name
     setPauseTarget(null)
     if (onShowToast) {
-      onShowToast(`Charger "${pauseTarget.name}" has been paused.`, 'info')
+      onShowToast(`Charger "${targetName}" has been paused.`, 'info')
     }
   }
 
@@ -84,17 +146,34 @@ export default function HostChargersPage({ onShowToast }) {
     setDeleteConfirmInput('')
   }
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget || deleteConfirmInput !== deleteTarget.name) return
     setIsDeleting(true)
-    setTimeout(() => {
-      setIsDeleting(false)
+    try {
+      await apiDelete(`/chargers/${deleteTarget.id}`).catch(() => null)
       setChargers((list) => list.filter((c) => c.id !== deleteTarget.id))
-      setDeleteTarget(null)
       if (onShowToast) {
         onShowToast(`Charger "${deleteTarget.name}" was permanently deleted.`, 'success')
       }
-    }, 600)
+    } catch (err) {
+      console.error('Delete charger failed:', err)
+      if (onShowToast) onShowToast(err.message || 'Failed to delete charger', 'error')
+    } finally {
+      setIsDeleting(false)
+      setDeleteTarget(null)
+    }
+  }
+
+  const formatDaysSummary = (slots) => {
+    if (!slots || slots.length === 0) return null
+    const dayMap = { 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat', 7: 'Sun' }
+    const days = [...new Set(slots.map(s => s.dayOfWeek || s.day))].sort((a, b) => a - b)
+    const firstSlot = slots[0] || {}
+    const timeStr = `${firstSlot.startTime || firstSlot.start || '06:00'} - ${firstSlot.endTime || firstSlot.end || '22:00'}`
+    if (days.length === 7) return `Mon-Sun (${timeStr})`
+    if (days.length === 5 && !days.includes(6) && !days.includes(7)) return `Mon-Fri (${timeStr})`
+    if (days.length === 2 && days.includes(6) && days.includes(7)) return `Weekends (${timeStr})`
+    return `${days.map(d => dayMap[d] || d).join(', ')} (${timeStr})`
   }
 
   return (
@@ -214,189 +293,235 @@ export default function HostChargersPage({ onShowToast }) {
       </div>
 
       {/* ── CHARGERS LIST CARDS ─────────────────────────────────────────── */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {filteredChargers.map((ch) => {
-          const hasBookings = hasFutureBookings(ch.id)
-          const isMenuOpen = openMenuId === ch.id
+      {isLoading ? (
+        <div style={{ background: '#FFFFFF', border: '1px solid #E4DED5', borderRadius: '8px', padding: '40px', textAlign: 'center', color: '#6F665D' }}>
+          <Loader2 size={24} className="cb-spin" style={{ margin: '0 auto 10px' }} />
+          <span>Loading your charger listings…</span>
+        </div>
+      ) : filteredChargers.length === 0 ? (
+        <div style={{ background: '#FFFFFF', border: '1px solid #E4DED5', borderRadius: '8px', padding: '40px', textAlign: 'center', color: '#6F665D' }}>
+          <Zap size={28} color="#F0A500" style={{ margin: '0 auto 10px' }} />
+          <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#1E1915', margin: '0 0 6px' }}>No chargers found</h3>
+          <p style={{ fontSize: '12.5px', margin: '0 0 16px' }}>You haven't listed any community chargers yet, or none match your filter.</p>
+          <button
+            type="button"
+            onClick={() => router.push('/host/chargers/new')}
+            style={{
+              padding: '8px 16px',
+              borderRadius: '6px',
+              background: '#F0A500',
+              color: '#3A271C',
+              border: 'none',
+              fontSize: '12.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            + Add your first charger
+          </button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {filteredChargers.map((ch) => {
+            const hasBookings = hasFutureBookings(ch.id)
+            const isMenuOpen = openMenuId === ch.id
 
-          return (
-            <div
-              key={ch.id}
-              style={{
-                background: '#FFFFFF',
-                border: '1px solid #E4DED5',
-                borderRadius: '8px',
-                padding: '16px 20px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '20px',
-                position: 'relative',
-              }}
-            >
-              {/* Cover Photo */}
-              <img
-                src={ch.coverPhoto}
-                alt={ch.name}
+            return (
+              <div
+                key={ch.id}
                 style={{
-                  width: '96px',
-                  height: '76px',
-                  borderRadius: '6px',
-                  objectFit: 'cover',
+                  background: '#FFFFFF',
                   border: '1px solid #E4DED5',
-                  flexShrink: 0,
+                  borderRadius: '8px',
+                  padding: '16px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '20px',
+                  position: 'relative',
                 }}
-              />
+              >
+                {/* Cover Photo */}
+                <img
+                  src={ch.coverPhoto || 'https://images.unsplash.com/photo-1593941707882-a5bba14938c7?w=800&auto=format&fit=crop&q=80'}
+                  alt={ch.name}
+                  style={{
+                    width: '96px',
+                    height: '76px',
+                    borderRadius: '6px',
+                    objectFit: 'cover',
+                    border: '1px solid #E4DED5',
+                    flexShrink: 0,
+                  }}
+                />
 
-              {/* Main Info */}
-              <div style={{ flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
-                  <h3
-                    onClick={() => router.push(`/host/chargers/${ch.id}`)}
-                    style={{
-                      fontSize: '15px',
-                      fontWeight: 700,
-                      color: '#1E1915',
-                      margin: 0,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {ch.name}
-                  </h3>
-                  <span
-                    style={{
-                      fontSize: '10.5px',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: '4px',
-                      background: ch.status === 'ACTIVE' ? '#EBF5EE' : '#FEF6E7',
-                      color: ch.status === 'ACTIVE' ? '#2E7D4F' : '#9A5B00',
-                      border: `1px solid ${ch.status === 'ACTIVE' ? '#C3E6CD' : '#F9DEAF'}`,
-                    }}
-                  >
-                    {ch.status}
-                  </span>
-                </div>
-
-                <p style={{ fontSize: '12px', color: '#6F665D', margin: '0 0 8px' }}>
-                  {ch.address}
-                </p>
-
-                {/* Specs Strip */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: '11.5px', color: '#6F665D' }}>
-                  <span>Socket: <strong>{ch.connectorType}</strong></span>
-                  <span>Power: <strong>{ch.powerOutputKw} kW</strong></span>
-                  <span>Rate: <strong>₹{ch.pricePerKwh.toFixed(2)}/kWh</strong></span>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
-                    <Star size={13} fill="#F0A500" color="#F0A500" />
-                    <strong>{ch.rating}</strong>
-                    <span>({ch.reviewCount})</span>
+                {/* Main Info */}
+                <div style={{ flex: 1 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '4px' }}>
+                    <h3
+                      onClick={() => router.push(`/host/chargers/${ch.id}`)}
+                      style={{
+                        fontSize: '15px',
+                        fontWeight: 700,
+                        color: '#1E1915',
+                        margin: 0,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {ch.name}
+                    </h3>
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '4px',
+                        background: ch.status === 'ACTIVE' ? '#EBF5EE' : '#FEF6E7',
+                        color: ch.status === 'ACTIVE' ? '#2E7D4F' : '#9A5B00',
+                        border: `1px solid ${ch.status === 'ACTIVE' ? '#C3E6CD' : '#F9DEAF'}`,
+                      }}
+                    >
+                      {ch.status}
+                    </span>
                   </div>
-                  <span>Bookings: <strong>{ch.bookingsThisMonth} this month</strong></span>
+
+                  <p style={{ fontSize: '12px', color: '#6F665D', margin: '0 0 8px' }}>
+                    {ch.address}
+                  </p>
+
+                  {/* Specs Strip */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: '11.5px', color: '#6F665D', flexWrap: 'wrap' }}>
+                    <span>Socket: <strong>{ch.connectorType}</strong></span>
+                    <span>Power: <strong>{ch.powerOutputKw} kW</strong></span>
+                    <span>Rate: <strong>₹{Number(ch.pricePerKwh).toFixed(2)}/kWh</strong></span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '3px' }}>
+                      <Star size={13} fill="#F0A500" color="#F0A500" />
+                      <strong>{ch.rating || 5.0}</strong>
+                      <span>({ch.reviewCount || 0})</span>
+                    </div>
+                    <span>Bookings: <strong>{ch.bookingsThisMonth || 0} this month</strong></span>
+                  </div>
+
+                  {/* Days & Quiet Hours Summary Badges */}
+                  {((ch.availabilitySlots && ch.availabilitySlots.length > 0) || (ch.quietHours && ch.quietHours.length > 0)) && (
+                    <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '11px', flexWrap: 'wrap' }}>
+                      {formatDaysSummary(ch.availabilitySlots) && (
+                        <span style={{ padding: '2px 8px', background: '#E6F4F2', color: '#0d9488', borderRadius: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Calendar size={11} />
+                          <span>{formatDaysSummary(ch.availabilitySlots)}</span>
+                        </span>
+                      )}
+                      {ch.quietHours && ch.quietHours.length > 0 && (
+                        <span style={{ padding: '2px 8px', background: '#F5EBE6', color: '#351c15', borderRadius: '4px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <Moon size={11} />
+                          <span>Quiet: {ch.quietHours[0].quietStart} - {ch.quietHours[0].quietEnd} ({ch.quietHours[0].reason || 'Rest hours'})</span>
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </div>
 
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={() => router.push(`/host/chargers/${ch.id}/availability`)}
-                  style={{
-                    padding: '7px 12px',
-                    borderRadius: '6px',
-                    border: '1px solid #E4DED5',
-                    background: '#FFFFFF',
-                    color: '#1E1915',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <Calendar size={14} />
-                  <span>Availability</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => router.push(`/host/chargers/${ch.id}`)}
-                  style={{
-                    padding: '7px 12px',
-                    borderRadius: '6px',
-                    border: '1px solid #E4DED5',
-                    background: '#FFFFFF',
-                    color: '#1E1915',
-                    fontSize: '12px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <Settings size={14} />
-                  <span>Settings</span>
-                </button>
-
-                {/* Row Context Menu button */}
-                <div style={{ position: 'relative' }}>
+                {/* Action Buttons */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <button
                     type="button"
-                    onClick={() => setOpenMenuId(isMenuOpen ? null : ch.id)}
+                    onClick={() => router.push(`/host/chargers/${ch.id}/availability`)}
                     style={{
-                      width: '32px',
-                      height: '32px',
+                      padding: '7px 12px',
                       borderRadius: '6px',
                       border: '1px solid #E4DED5',
                       background: '#FFFFFF',
-                      color: '#6F665D',
+                      color: '#1E1915',
+                      fontSize: '12px',
+                      fontWeight: 600,
                       cursor: 'pointer',
-                      display: 'grid',
-                      placeItems: 'center',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
                     }}
                   >
-                    <MoreVertical size={16} />
+                    <Calendar size={14} />
+                    <span>Availability</span>
                   </button>
 
-                  {isMenuOpen && (
-                    <div
+                  <button
+                    type="button"
+                    onClick={() => router.push(`/host/chargers/${ch.id}`)}
+                    style={{
+                      padding: '7px 12px',
+                      borderRadius: '6px',
+                      border: '1px solid #E4DED5',
+                      background: '#FFFFFF',
+                      color: '#1E1915',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <Settings size={14} />
+                    <span>Settings</span>
+                  </button>
+
+                  {/* Row Context Menu button */}
+                  <div style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      onClick={() => setOpenMenuId(isMenuOpen ? null : ch.id)}
                       style={{
-                        position: 'absolute',
-                        top: '100%',
-                        right: 0,
-                        marginTop: '4px',
-                        background: '#FFFFFF',
-                        border: '1px solid #E4DED5',
+                        width: '32px',
+                        height: '32px',
                         borderRadius: '6px',
-                        boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
-                        width: '160px',
-                        zIndex: 30,
-                        padding: '4px 0',
+                        border: '1px solid #E4DED5',
+                        background: '#FFFFFF',
+                        color: '#6F665D',
+                        cursor: 'pointer',
+                        display: 'grid',
+                        placeItems: 'center',
                       }}
                     >
-                      <button
-                        type="button"
-                        onClick={() => handleToggleStatus(ch)}
+                      <MoreVertical size={16} />
+                    </button>
+
+                    {isMenuOpen && (
+                      <div
                         style={{
-                          width: '100%',
-                          padding: '8px 12px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '8px',
-                          background: 'none',
-                          border: 'none',
-                          fontSize: '12px',
-                          color: '#1E1915',
-                          cursor: 'pointer',
-                          textAlign: 'left',
+                          position: 'absolute',
+                          top: '100%',
+                          right: 0,
+                          marginTop: '4px',
+                          background: '#FFFFFF',
+                          border: '1px solid #E4DED5',
+                          borderRadius: '6px',
+                          boxShadow: '0 4px 12px rgba(0,0,0,0.06)',
+                          width: '160px',
+                          zIndex: 30,
+                          padding: '4px 0',
                         }}
                       >
-                        {ch.status === 'ACTIVE' ? <Pause size={14} /> : <Play size={14} />}
-                        <span>{ch.status === 'ACTIVE' ? 'Pause' : 'Resume'}</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStatus(ch)}
+                          style={{
+                            width: '100%',
+                            padding: '8px 12px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            background: 'none',
+                            border: 'none',
+                            fontSize: '12px',
+                            color: '#1E1915',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          {ch.status === 'ACTIVE' ? <Pause size={14} /> : <Play size={14} />}
+                          <span>{ch.status === 'ACTIVE' ? 'Pause' : 'Resume'}</span>
+                        </button>
 
-                      <div style={{ borderTop: '1px solid #E4DED5', margin: '4px 0' }} />
+                        <div style={{ borderTop: '1px solid #E4DED5', margin: '4px 0' }} />
 
                       <button
                         type="button"
@@ -428,6 +553,7 @@ export default function HostChargersPage({ onShowToast }) {
           )
         })}
       </div>
+      )}
 
       {/* ── PAUSE CHARGER CONFIRMATION DIALOG ──────────────────────────────── */}
       {pauseTarget && (

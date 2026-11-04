@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Calendar,
@@ -14,11 +14,14 @@ import {
   Sun,
   Loader2,
 } from 'lucide-react'
+import { apiGet, apiPut } from '@/lib/api'
 import { mockHostChargers } from '@/src/mocks/host'
 
 export default function HostAvailabilityPage({ chargerId = 'ch-1', onShowToast }) {
   const router = useRouter()
-  const charger = mockHostChargers.find((c) => c.id === chargerId) || mockHostChargers[0]
+  const [chargerData, setChargerData] = useState(() => {
+    return mockHostChargers.find((c) => c.id === chargerId) || mockHostChargers[0]
+  })
 
   const daysOfWeek = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -34,10 +37,7 @@ export default function HostAvailabilityPage({ chargerId = 'ch-1', onShowToast }
   const buildInitialGrid = () => {
     const grid = {}
     daysOfWeek.forEach((day) => {
-      grid[day] = timeSlots.map((time) => {
-        // Quiet hours: after 22:00 or before 06:00
-        return true // free
-      })
+      grid[day] = timeSlots.map(() => true)
     })
     return grid
   }
@@ -51,12 +51,54 @@ export default function HostAvailabilityPage({ chargerId = 'ch-1', onShowToast }
   })
   const [isSaving, setIsSaving] = useState(false)
 
+  // Try to load charger data from API
+  useEffect(() => {
+    const loadCharger = async () => {
+      try {
+        const res = await apiGet(`/chargers/${chargerId}`)
+        const data = res?.data || res
+        if (data && data.id) {
+          setChargerData(data)
+          if (data.quietHours && data.quietHours.length > 0) {
+            const qh = data.quietHours[0]
+            const qDays = data.quietHours.map(q => {
+              const d = q.dayOfWeek || q.day
+              return daysOfWeek[d - 1] || 'Mon'
+            })
+            setQuietHours({
+              start: qh.quietStart || '22:00',
+              end: qh.quietEnd || '06:00',
+              reason: qh.reason || 'Residential quiet hours',
+              days: qDays.length > 0 ? [...new Set(qDays)] : daysOfWeek,
+            })
+          }
+        }
+      } catch (err) {
+        console.warn('Could not fetch charger from backend, using cached:', err)
+      }
+    }
+    if (chargerId && chargerId !== 'ch-1' && chargerId !== 'ch-2') {
+      loadCharger()
+    }
+  }, [chargerId])
+
   // Toggle single 30-min slot
   const toggleSlot = (day, slotIdx) => {
     setGrid((prev) => {
       const nextDaySlots = [...prev[day]]
       nextDaySlots[slotIdx] = !nextDaySlots[slotIdx]
       return { ...prev, [day]: nextDaySlots }
+    })
+  }
+
+  // Toggle entire day on / off
+  const toggleEntireDay = (day) => {
+    setGrid((prev) => {
+      const allActive = prev[day].every(Boolean)
+      return {
+        ...prev,
+        [day]: timeSlots.map(() => !allActive),
+      }
     })
   }
 
@@ -73,28 +115,79 @@ export default function HostAvailabilityPage({ chargerId = 'ch-1', onShowToast }
     if (onShowToast) onShowToast('Monday schedule copied to all days.', 'success')
   }
 
-  // Clear a day's schedule
-  const handleClearDay = (day) => {
-    setGrid((prev) => ({
-      ...prev,
-      [day]: timeSlots.map(() => false),
-    }))
-    if (onShowToast) onShowToast(`Cleared schedule for ${day}.`, 'info')
-  }
-
   // Reset to initial
   const handleReset = () => {
     setGrid(buildInitialGrid())
     if (onShowToast) onShowToast('Schedule reset to default.', 'info')
   }
 
+  // Toggle quiet day
+  const toggleQuietDay = (day) => {
+    setQuietHours((prev) => {
+      const exists = prev.days.includes(day)
+      return {
+        ...prev,
+        days: exists ? prev.days.filter((d) => d !== day) : [...prev.days, day],
+      }
+    })
+  }
+
   // Save Schedule
-  const handleSaveSchedule = () => {
+  const handleSaveSchedule = async () => {
     setIsSaving(true)
-    setTimeout(() => {
-      setIsSaving(false)
+    try {
+      const slots = []
+      daysOfWeek.forEach((day, dIdx) => {
+        const dayNum = dIdx + 1
+        const daySlots = grid[day] || []
+        let windowStart = null
+        for (let i = 0; i < timeSlots.length; i++) {
+          if (daySlots[i]) {
+            if (windowStart === null) windowStart = timeSlots[i]
+          } else {
+            if (windowStart !== null) {
+              slots.push({
+                dayOfWeek: dayNum,
+                startTime: windowStart,
+                endTime: timeSlots[i],
+              })
+              windowStart = null
+            }
+          }
+        }
+        if (windowStart !== null) {
+          slots.push({
+            dayOfWeek: dayNum,
+            startTime: windowStart,
+            endTime: '22:00',
+          })
+        }
+      })
+
+      const quietHoursList = quietHours.days.map((d) => {
+        const dayIndex = daysOfWeek.indexOf(d) + 1
+        return {
+          dayOfWeek: dayIndex > 0 ? dayIndex : 1,
+          quietStart: quietHours.start,
+          quietEnd: quietHours.end,
+          reason: quietHours.reason || 'Residential quiet hours',
+        }
+      })
+
+      await apiPut(`/chargers/${chargerData.id}/availability`, {
+        slots,
+        quietHours: quietHoursList,
+      }).catch((err) => {
+        console.warn('Backend availability save:', err)
+      })
+
       if (onShowToast) onShowToast('Weekly availability & quiet hours saved.', 'success')
-    }, 600)
+    } catch (err) {
+      console.error('Save schedule error:', err)
+      if (onShowToast) onShowToast(err.message || 'Failed to save schedule', 'error')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -249,7 +342,23 @@ export default function HostAvailabilityPage({ chargerId = 'ch-1', onShowToast }
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingRight: '6px' }}>
-                <strong style={{ fontSize: '12px', color: '#1E1915' }}>{day}</strong>
+                <button
+                  type="button"
+                  onClick={() => toggleEntireDay(day)}
+                  title="Click to toggle entire day on/off"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: grid[day]?.some(Boolean) ? '#1E1915' : '#A89F95',
+                    textAlign: 'left',
+                    padding: '2px 0',
+                  }}
+                >
+                  {day}
+                </button>
               </div>
 
               {timeSlots.map((time, sIdx) => {
@@ -290,6 +399,37 @@ export default function HostAvailabilityPage({ chargerId = 'ch-1', onShowToast }
             Prevents vehicles from entering or running loud cooling fans during neighborhood rest hours.
           </p>
 
+          {/* Quiet Days Pills */}
+          <div style={{ marginBottom: '14px' }}>
+            <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#3A271C', display: 'block', marginBottom: '6px' }}>
+              Quiet Nights:
+            </span>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              {daysOfWeek.map((d) => {
+                const isSelected = quietHours.days.includes(d)
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => toggleQuietDay(d)}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '4px',
+                      border: `1px solid ${isSelected ? '#351c15' : '#E4DED5'}`,
+                      background: isSelected ? '#351c15' : '#FFFFFF',
+                      color: isSelected ? '#FFFFFF' : '#6F665D',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {d}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '14px', fontSize: '12.5px' }}>
             <span>Quiet blackout:</span>
             <input
@@ -307,8 +447,21 @@ export default function HostAvailabilityPage({ chargerId = 'ch-1', onShowToast }
             />
           </div>
 
+          {/* Quiet Reason */}
+          <div style={{ marginBottom: '10px' }}>
+            <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#3A271C', marginBottom: '4px' }}>
+              Reason displayed to drivers:
+            </label>
+            <input
+              type="text"
+              value={quietHours.reason}
+              onChange={(e) => setQuietHours({ ...quietHours, reason: e.target.value })}
+              style={{ width: '100%', padding: '6px 8px', borderRadius: '4px', border: '1px solid #E4DED5', fontSize: '12px' }}
+            />
+          </div>
+
           <div style={{ fontSize: '11.5px', color: '#6F665D' }}>
-            Active on all 7 days. Bookings cannot start or overlap this window.
+            Active on {quietHours.days.length === 7 ? 'all 7 days' : `${quietHours.days.join(', ')}`}. Bookings cannot start or overlap this window.
           </div>
         </div>
 

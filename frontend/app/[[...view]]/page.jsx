@@ -67,8 +67,12 @@ export default function Page() {
         }}
       >
         <div style={{ textAlign: 'center' }} suppressHydrationWarning>
-          <div style={{ fontSize: '24px', fontWeight: '800', marginBottom: '8px' }}>⚡ ChargeBuddy</div>
-          <div style={{ fontSize: '13px', color: '#ded9d3' }}>Connecting to charging network…</div>
+          <div style={{ fontSize: '24px', fontWeight: '800', marginBottom: '8px' }} suppressHydrationWarning>
+            ⚡ ChargeBuddy
+          </div>
+          <div style={{ fontSize: '13px', color: '#ded9d3' }} suppressHydrationWarning>
+            Connecting to charging network…
+          </div>
         </div>
       </div>
     )

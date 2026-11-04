@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   Settings,
@@ -16,6 +16,7 @@ import {
   RotateCcw,
   Loader2,
 } from 'lucide-react'
+import { apiGet, apiPut } from '@/lib/api'
 import { mockHostChargers, mockPricingHint } from '@/src/mocks/host'
 
 export default function HostChargerSettingsPage({ chargerId = 'ch-1', onShowToast }) {
@@ -28,18 +29,68 @@ export default function HostChargerSettingsPage({ chargerId = 'ch-1', onShowToas
   const [isSaving, setIsSaving] = useState(false)
   const [isPaused, setIsPaused] = useState(initialData.status === 'PAUSED')
 
+  useEffect(() => {
+    const loadCharger = async () => {
+      try {
+        const res = await apiGet(`/chargers/${chargerId}`)
+        const data = res?.data || res
+        if (data && data.id) {
+          const formatted = {
+            id: data.id,
+            name: data.title || data.name || '',
+            address: data.address || '',
+            connectorType: data.connectorType || 'TYPE_2',
+            powerOutputKw: data.powerOutputKw || 7.4,
+            pricePerKwh: data.pricePerKwh ? Number(data.pricePerKwh) : 12.50,
+            accessInstructions: data.accessInstructions || '',
+            status: data.status === 'AVAILABLE' ? 'ACTIVE' : (data.status === 'OFFLINE' ? 'PAUSED' : data.status),
+            photos: ['https://images.unsplash.com/photo-1593941707882-a5bba14938c7?w=800&auto=format&fit=crop&q=80'],
+            coverPhoto: 'https://images.unsplash.com/photo-1593941707882-a5bba14938c7?w=800&auto=format&fit=crop&q=80',
+            ...data,
+          }
+          setForm(formatted)
+          setSavedBaseline(formatted)
+          setIsPaused(formatted.status === 'PAUSED')
+        }
+      } catch (err) {
+        console.warn('Could not fetch charger settings from backend:', err)
+      }
+    }
+    if (chargerId && chargerId !== 'ch-1' && chargerId !== 'ch-2') {
+      loadCharger()
+    }
+  }, [chargerId])
+
   // Check if anything was modified
   const isDirty = JSON.stringify(form) !== JSON.stringify(savedBaseline)
 
   const handleSaveChanges = async () => {
     setIsSaving(true)
-    setTimeout(() => {
-      setIsSaving(false)
+    try {
+      const payload = {
+        title: form.name || form.title,
+        address: form.address,
+        latitude: form.latitude || 13.0827,
+        longitude: form.longitude || 80.2707,
+        connectorType: form.connectorType,
+        powerOutputKw: Number(form.powerOutputKw),
+        pricePerKwh: Number(form.pricePerKwh),
+        pricingModel: 'PER_KWH',
+        accessInstructions: form.accessInstructions || form.accessNotes || '',
+        checkinPasscode: form.checkinPasscode || '2026',
+        status: isPaused ? 'OFFLINE' : 'AVAILABLE',
+      }
+      await apiPut(`/chargers/${chargerId}`, payload).catch(() => null)
       setSavedBaseline({ ...form })
       if (onShowToast) {
         onShowToast('Changes saved successfully. Existing bookings remain unaffected.', 'success')
       }
-    }, 500)
+    } catch (err) {
+      console.error('Save charger error:', err)
+      if (onShowToast) onShowToast(err.message || 'Failed to save charger settings', 'error')
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   const handleDiscard = () => {

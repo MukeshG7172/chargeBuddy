@@ -18,7 +18,11 @@ import {
   AlertTriangle,
   Loader2,
   X,
+  Clock,
+  Moon,
+  Info,
 } from 'lucide-react'
+import { apiPost } from '@/lib/api'
 import { mockHostChargers } from '@/src/mocks/host'
 
 const DynamicLocationPicker = dynamic(() => import('@/components/map/LocationPickerMap'), {
@@ -30,6 +34,16 @@ const DynamicLocationPicker = dynamic(() => import('@/components/map/LocationPic
   ),
 })
 
+const ALL_DAYS = [
+  { id: 1, short: 'Mon', full: 'Monday' },
+  { id: 2, short: 'Tue', full: 'Tuesday' },
+  { id: 3, short: 'Wed', full: 'Wednesday' },
+  { id: 4, short: 'Thu', full: 'Thursday' },
+  { id: 5, short: 'Fri', full: 'Friday' },
+  { id: 6, short: 'Sat', full: 'Saturday' },
+  { id: 7, short: 'Sun', full: 'Sunday' },
+]
+
 export default function HostAddChargerPage({ onShowToast }) {
   const router = useRouter()
   const [currentStep, setCurrentStep] = useState(1) // 1 to 4
@@ -37,6 +51,23 @@ export default function HostAddChargerPage({ onShowToast }) {
   const [isLocating, setIsLocating] = useState(false)
   const [suggestingPrice, setSuggestingPrice] = useState(false)
   const [priceSuggestionNote, setPriceSuggestionNote] = useState('')
+  const [publishError, setPublishError] = useState('')
+
+  // Day Availability & Timings Customization
+  const [availableDays, setAvailableDays] = useState([1, 2, 3, 4, 5, 6, 7])
+  const [timingMode, setTimingMode] = useState('SAME') // 'SAME' | 'CUSTOM'
+  const [customTimings, setCustomTimings] = useState({
+    1: { start: '06:00', end: '22:00' },
+    2: { start: '06:00', end: '22:00' },
+    3: { start: '06:00', end: '22:00' },
+    4: { start: '06:00', end: '22:00' },
+    5: { start: '06:00', end: '22:00' },
+    6: { start: '06:00', end: '22:00' },
+    7: { start: '06:00', end: '22:00' },
+  })
+
+  // Quiet Hours Customization
+  const [quietDays, setQuietDays] = useState([1, 2, 3, 4, 5, 6, 7])
 
   // Form State across the 4 steps
   const [form, setForm] = useState({
@@ -171,26 +202,139 @@ export default function HostAddChargerPage({ onShowToast }) {
     }))
   }
 
+  // Toggle available day
+  const toggleAvailableDay = (dayId) => {
+    setAvailableDays((prev) =>
+      prev.includes(dayId) ? prev.filter((d) => d !== dayId) : [...prev, dayId].sort((a, b) => a - b)
+    )
+  }
+
+  // Toggle quiet day
+  const toggleQuietDay = (dayId) => {
+    setQuietDays((prev) =>
+      prev.includes(dayId) ? prev.filter((d) => d !== dayId) : [...prev, dayId].sort((a, b) => a - b)
+    )
+  }
+
+  // Map connector string to backend enum
+  const mapConnector = (str) => {
+    if (!str) return 'TYPE_2'
+    if (str.includes('CCS2')) return 'CCS_2'
+    if (str.includes('CHAdeMO')) return 'CHADEMO'
+    if (str.includes('3-Pin')) return 'THREE_PIN'
+    if (str.includes('Bharat')) return 'BHARAT_AC001'
+    return 'TYPE_2'
+  }
+
+  // Build slots array for payload
+  const buildSlotsPayload = () => {
+    return availableDays.map((dayNum) => {
+      const start = timingMode === 'CUSTOM' ? (customTimings[dayNum]?.start || '06:00') : form.operatingStart
+      const end = timingMode === 'CUSTOM' ? (customTimings[dayNum]?.end || '22:00') : form.operatingEnd
+      return {
+        dayOfWeek: dayNum,
+        startTime: start,
+        endTime: end,
+      }
+    })
+  }
+
+  // Build quiet hours array for payload
+  const buildQuietHoursPayload = () => {
+    if (!form.enableQuietHours || quietDays.length === 0) return []
+    return quietDays.map((dayNum) => ({
+      dayOfWeek: dayNum,
+      quietStart: form.quietStart,
+      quietEnd: form.quietEnd,
+      reason: form.quietReason?.trim() || 'Residential quiet hours',
+    }))
+  }
+
   // Final Publish Charger
   const handlePublish = async () => {
+    setPublishError('')
     if (!validateStep(1) || !validateStep(2) || !validateStep(3)) return
 
+    if (availableDays.length === 0) {
+      setPublishError('Please select at least one day when your charger is available.')
+      return
+    }
+
     setIsPublishing(true)
-    setTimeout(() => {
-      setIsPublishing(false)
+    try {
+      const slots = buildSlotsPayload()
+      const quietHours = buildQuietHoursPayload()
+
+      const payload = {
+        title: form.name.trim(),
+        address: form.address.trim(),
+        latitude: Number(form.lat),
+        longitude: Number(form.lng),
+        connectorType: mapConnector(form.connectorType),
+        powerOutputKw: Number(form.powerOutputKw),
+        pricePerKwh: Number(form.pricePerKwh),
+        pricingModel: 'PER_KWH',
+        accessInstructions: form.accessNotes?.trim() || 'Driveway charger, ring bell or use PIN.',
+        checkinPasscode: '2026',
+        status: 'AVAILABLE',
+        slots,
+        quietHours,
+      }
+
+      const res = await apiPost('/chargers', payload)
       if (onShowToast) {
-        onShowToast(`Charger "${form.name || 'Home Wallbox'}" published successfully!`, 'success')
+        onShowToast(`Charger "${form.name || 'Community Wallbox'}" published successfully!`, 'success')
       }
       router.push('/host/chargers')
-    }, 800)
+    } catch (err) {
+      console.error('Publish charger error:', err)
+      const msg = err.message || 'Failed to publish charger. Please check your inputs and try again.'
+      setPublishError(msg)
+      if (onShowToast) {
+        onShowToast(msg, 'error')
+      }
+    } finally {
+      setIsPublishing(false)
+    }
   }
 
   // Save as Draft
-  const handleSaveDraft = () => {
-    if (onShowToast) {
-      onShowToast('Charger saved as draft with status PAUSED.', 'info')
+  const handleSaveDraft = async () => {
+    setPublishError('')
+    if (!form.name.trim() || !form.address.trim()) {
+      if (onShowToast) onShowToast('Please provide at least a name and address to save draft.', 'error')
+      return
     }
-    router.push('/host/chargers')
+
+    try {
+      const slots = buildSlotsPayload()
+      const quietHours = buildQuietHoursPayload()
+
+      const payload = {
+        title: form.name.trim(),
+        address: form.address.trim(),
+        latitude: Number(form.lat) || 13.08502,
+        longitude: Number(form.lng) || 80.21014,
+        connectorType: mapConnector(form.connectorType),
+        powerOutputKw: Number(form.powerOutputKw) || 7.4,
+        pricePerKwh: Number(form.pricePerKwh) || 12.50,
+        pricingModel: 'PER_KWH',
+        accessInstructions: form.accessNotes?.trim() || '',
+        checkinPasscode: '2026',
+        status: 'OFFLINE',
+        slots,
+        quietHours,
+      }
+
+      await apiPost('/chargers', payload)
+      if (onShowToast) {
+        onShowToast('Charger saved as draft (paused/offline).', 'info')
+      }
+      router.push('/host/chargers')
+    } catch (err) {
+      console.error('Save draft error:', err)
+      if (onShowToast) onShowToast(err.message || 'Failed to save draft', 'error')
+    }
   }
 
   const steps = [
@@ -708,85 +852,474 @@ export default function HostAddChargerPage({ onShowToast }) {
       {currentStep === 4 && (
         <div style={{ background: '#FFFFFF', border: '1px solid #E4DED5', borderRadius: '8px', padding: '24px' }}>
           <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#1E1915', margin: '0 0 4px' }}>
-            4. Schedule & Listing Summary
+            4. Weekly Schedule & Quiet Hours
           </h2>
           <p style={{ fontSize: '12.5px', color: '#6F665D', margin: '0 0 18px' }}>
-            Define weekly operating hours and enforce neighborhood quiet time.
+            Fully customize the days and timings your charger is open for booking, plus set your household quiet hours.
           </p>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            {/* Operating Windows */}
-            <div style={{ padding: '14px', background: '#F6F3EE', borderRadius: '6px', border: '1px solid #E4DED5' }}>
-              <strong style={{ fontSize: '13px', color: '#1E1915', display: 'block', marginBottom: '8px' }}>
-                Weekly Operating Window
-              </strong>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12.5px' }}>
-                <span>Daily from:</span>
-                <input
-                  type="time"
-                  value={form.operatingStart}
-                  onChange={(e) => setForm({ ...form, operatingStart: e.target.value })}
-                  style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #E4DED5' }}
-                />
-                <span>to</span>
-                <input
-                  type="time"
-                  value={form.operatingEnd}
-                  onChange={(e) => setForm({ ...form, operatingEnd: e.target.value })}
-                  style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #E4DED5' }}
-                />
-              </div>
+          {/* Error Banner */}
+          {publishError && (
+            <div
+              style={{
+                marginBottom: '18px',
+                padding: '12px 16px',
+                borderRadius: '6px',
+                background: '#FEF2F2',
+                border: '1px solid #FCA5A5',
+                color: '#991B1B',
+                fontSize: '13px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <AlertTriangle size={16} />
+              <span>{publishError}</span>
             </div>
+          )}
 
-            {/* Quiet Hours */}
-            <div style={{ padding: '14px', background: '#FFFFFF', borderRadius: '6px', border: '1px solid #E4DED5' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            {/* ── A) OPERATING DAYS & TIMINGS ─────────────────────────── */}
+            <div style={{ padding: '16px', background: '#FDFBF9', borderRadius: '8px', border: '1px solid #E4DED5' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
                 <div>
-                  <strong style={{ fontSize: '13px', color: '#1E1915' }}>Residential Quiet Hours</strong>
-                  <span style={{ display: 'block', fontSize: '11.5px', color: '#6F665D' }}>
-                    Blocks noise and ingress during overnight rest hours
+                  <strong style={{ fontSize: '13.5px', color: '#1E1915', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Calendar size={15} color="#0d9488" />
+                    Available Days
+                  </strong>
+                  <span style={{ fontSize: '12px', color: '#6F665D' }}>
+                    Select which days drivers can book this charger
                   </span>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={form.enableQuietHours}
-                  onChange={(e) => setForm({ ...form, enableQuietHours: e.target.checked })}
-                />
+
+                {/* Day Preset Buttons */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setAvailableDays([1, 2, 3, 4, 5, 6, 7])}
+                    style={{
+                      padding: '4px 9px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      borderRadius: '4px',
+                      border: '1px solid #E4DED5',
+                      background: availableDays.length === 7 ? '#0d9488' : '#FFFFFF',
+                      color: availableDays.length === 7 ? '#FFFFFF' : '#3A271C',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    All Days
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvailableDays([1, 2, 3, 4, 5])}
+                    style={{
+                      padding: '4px 9px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      borderRadius: '4px',
+                      border: '1px solid #E4DED5',
+                      background: availableDays.length === 5 && !availableDays.includes(6) && !availableDays.includes(7) ? '#0d9488' : '#FFFFFF',
+                      color: availableDays.length === 5 && !availableDays.includes(6) && !availableDays.includes(7) ? '#FFFFFF' : '#3A271C',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Weekdays
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvailableDays([6, 7])}
+                    style={{
+                      padding: '4px 9px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      borderRadius: '4px',
+                      border: '1px solid #E4DED5',
+                      background: availableDays.length === 2 && availableDays.includes(6) && availableDays.includes(7) ? '#0d9488' : '#FFFFFF',
+                      color: availableDays.length === 2 && availableDays.includes(6) && availableDays.includes(7) ? '#FFFFFF' : '#3A271C',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Weekends
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvailableDays([])}
+                    style={{
+                      padding: '4px 9px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      borderRadius: '4px',
+                      border: '1px solid #E4DED5',
+                      background: '#FFFFFF',
+                      color: '#6F665D',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Clear
+                  </button>
+                </div>
               </div>
 
-              {form.enableQuietHours && (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12.5px', marginTop: '10px' }}>
-                  <span>Blackout:</span>
-                  <input
-                    type="time"
-                    value={form.quietStart}
-                    onChange={(e) => setForm({ ...form, quietStart: e.target.value })}
-                    style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #E4DED5' }}
-                  />
-                  <span>to</span>
-                  <input
-                    type="time"
-                    value={form.quietEnd}
-                    onChange={(e) => setForm({ ...form, quietEnd: e.target.value })}
-                    style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #E4DED5' }}
-                  />
-                  <span style={{ fontSize: '11px', color: '#6F665D' }}>({form.quietReason})</span>
+              {/* 7 Day Chips */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px', marginBottom: '16px' }}>
+                {ALL_DAYS.map((d) => {
+                  const isSelected = availableDays.includes(d.id)
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => toggleAvailableDay(d.id)}
+                      style={{
+                        padding: '10px 4px',
+                        borderRadius: '6px',
+                        border: `1.5px solid ${isSelected ? '#0d9488' : '#E4DED5'}`,
+                        background: isSelected ? '#E6F4F2' : '#FFFFFF',
+                        color: isSelected ? '#0d9488' : '#6F665D',
+                        fontWeight: isSelected ? 700 : 500,
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                        textAlign: 'center',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <div style={{ fontSize: '13px', fontWeight: 700 }}>{d.short}</div>
+                      <div style={{ fontSize: '10px', marginTop: '2px', opacity: 0.8 }}>
+                        {isSelected ? 'Open' : 'Off'}
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {availableDays.length === 0 && (
+                <div style={{ fontSize: '12px', color: '#B42323', marginBottom: '12px', fontWeight: 600 }}>
+                  ⚠️ Please select at least one available day.
+                </div>
+              )}
+
+              {/* Timing Mode Toggle */}
+              {availableDays.length > 0 && (
+                <div style={{ borderTop: '1px solid #EFEAE4', paddingTop: '14px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#1E1915', display: 'flex', alignItems: 'center', gap: '5px' }}>
+                      <Clock size={13} color="#6F665D" />
+                      Operating Hours Mode:
+                    </span>
+                    <div style={{ display: 'flex', background: '#EAE5DE', borderRadius: '6px', padding: '2px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setTimingMode('SAME')}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '4px',
+                          border: 'none',
+                          background: timingMode === 'SAME' ? '#FFFFFF' : 'transparent',
+                          color: timingMode === 'SAME' ? '#1E1915' : '#6F665D',
+                          fontWeight: timingMode === 'SAME' ? 700 : 500,
+                          fontSize: '11px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Same hours for all days
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTimingMode('CUSTOM')}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '4px',
+                          border: 'none',
+                          background: timingMode === 'CUSTOM' ? '#FFFFFF' : 'transparent',
+                          color: timingMode === 'CUSTOM' ? '#1E1915' : '#6F665D',
+                          fontWeight: timingMode === 'CUSTOM' ? 700 : 500,
+                          fontSize: '11px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Custom hours per day
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Mode 1: Same Hours */}
+                  {timingMode === 'SAME' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', fontSize: '12.5px', background: '#FFFFFF', padding: '10px 14px', borderRadius: '6px', border: '1px solid #E4DED5' }}>
+                      <span>Every selected day from:</span>
+                      <input
+                        type="time"
+                        value={form.operatingStart}
+                        onChange={(e) => setForm({ ...form, operatingStart: e.target.value })}
+                        style={{ padding: '5px 8px', borderRadius: '4px', border: '1px solid #E4DED5', fontSize: '12.5px', fontWeight: 600 }}
+                      />
+                      <span>to</span>
+                      <input
+                        type="time"
+                        value={form.operatingEnd}
+                        onChange={(e) => setForm({ ...form, operatingEnd: e.target.value })}
+                        style={{ padding: '5px 8px', borderRadius: '4px', border: '1px solid #E4DED5', fontSize: '12.5px', fontWeight: 600 }}
+                      />
+                      <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, operatingStart: '00:00', operatingEnd: '23:59' })}
+                          style={{ padding: '3px 8px', borderRadius: '4px', border: '1px solid #E4DED5', background: '#F6F3EE', fontSize: '11px', cursor: 'pointer', fontWeight: 600 }}
+                        >
+                          24 Hours
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, operatingStart: '06:00', operatingEnd: '22:00' })}
+                          style={{ padding: '3px 8px', borderRadius: '4px', border: '1px solid #E4DED5', background: '#F6F3EE', fontSize: '11px', cursor: 'pointer', fontWeight: 600 }}
+                        >
+                          06:00 - 22:00
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Mode 2: Custom Hours Per Day */}
+                  {timingMode === 'CUSTOM' && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
+                      {availableDays.map((dayNum) => {
+                        const dayMeta = ALL_DAYS.find((d) => d.id === dayNum)
+                        const timing = customTimings[dayNum] || { start: '06:00', end: '22:00' }
+                        return (
+                          <div
+                            key={dayNum}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              background: '#FFFFFF',
+                              padding: '8px 12px',
+                              borderRadius: '6px',
+                              border: '1px solid #E4DED5',
+                              fontSize: '12.5px',
+                            }}
+                          >
+                            <span style={{ fontWeight: 700, width: '90px', color: '#1E1915' }}>{dayMeta?.full}</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <span>From:</span>
+                              <input
+                                type="time"
+                                value={timing.start}
+                                onChange={(e) =>
+                                  setCustomTimings({
+                                    ...customTimings,
+                                    [dayNum]: { ...timing, start: e.target.value },
+                                  })
+                                }
+                                style={{ padding: '4px 6px', borderRadius: '4px', border: '1px solid #E4DED5', fontSize: '12px' }}
+                              />
+                              <span>to:</span>
+                              <input
+                                type="time"
+                                value={timing.end}
+                                onChange={(e) =>
+                                  setCustomTimings({
+                                    ...customTimings,
+                                    [dayNum]: { ...timing, end: e.target.value },
+                                  })
+                                }
+                                style={{ padding: '4px 6px', borderRadius: '4px', border: '1px solid #E4DED5', fontSize: '12px' }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCustomTimings({
+                                    ...customTimings,
+                                    [dayNum]: { start: '00:00', end: '23:59' },
+                                  })
+                                }
+                                style={{ padding: '3px 7px', borderRadius: '4px', border: '1px solid #E4DED5', background: '#F6F3EE', fontSize: '10.5px', cursor: 'pointer' }}
+                              >
+                                24h
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
 
-            {/* Final Listing Summary Box */}
-            <div style={{ border: '1px solid #E4DED5', borderRadius: '6px', padding: '16px' }}>
-              <strong style={{ fontSize: '13px', color: '#1E1915', display: 'block', marginBottom: '8px' }}>
+            {/* ── B) RESIDENTIAL QUIET HOURS CUSTOMIZATION ────────────── */}
+            <div style={{ padding: '16px', background: '#FFFFFF', borderRadius: '8px', border: '1px solid #E4DED5' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                <div>
+                  <strong style={{ fontSize: '13.5px', color: '#1E1915', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Moon size={15} color="#351c15" />
+                    Residential Quiet Hours
+                  </strong>
+                  <span style={{ display: 'block', fontSize: '12px', color: '#6F665D' }}>
+                    Blackout period to stop loud fans, lights, and vehicles during your home rest hours
+                  </span>
+                </div>
+                <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', fontSize: '12.5px', fontWeight: 600 }}>
+                  <input
+                    type="checkbox"
+                    checked={form.enableQuietHours}
+                    onChange={(e) => setForm({ ...form, enableQuietHours: e.target.checked })}
+                    style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                  />
+                  <span>Enable</span>
+                </label>
+              </div>
+
+              {form.enableQuietHours && (
+                <div style={{ marginTop: '12px', paddingTop: '12px', borderTop: '1px dashed #E4DED5', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {/* Quiet Days Selection */}
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+                      <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#3A271C' }}>
+                        Apply Quiet Hours on these nights:
+                      </span>
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button
+                          type="button"
+                          onClick={() => setQuietDays([1, 2, 3, 4, 5, 6, 7])}
+                          style={{ padding: '2px 6px', fontSize: '10.5px', borderRadius: '3px', border: '1px solid #E4DED5', background: quietDays.length === 7 ? '#351c15' : '#FFFFFF', color: quietDays.length === 7 ? '#FFFFFF' : '#351c15', cursor: 'pointer' }}
+                        >
+                          All Nights
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQuietDays([1, 2, 3, 4, 5])}
+                          style={{ padding: '2px 6px', fontSize: '10.5px', borderRadius: '3px', border: '1px solid #E4DED5', background: quietDays.length === 5 && !quietDays.includes(6) ? '#351c15' : '#FFFFFF', color: quietDays.length === 5 && !quietDays.includes(6) ? '#FFFFFF' : '#351c15', cursor: 'pointer' }}
+                        >
+                          Weeknights
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQuietDays([6, 7])}
+                          style={{ padding: '2px 6px', fontSize: '10.5px', borderRadius: '3px', border: '1px solid #E4DED5', background: quietDays.length === 2 && quietDays.includes(6) ? '#351c15' : '#FFFFFF', color: quietDays.length === 2 && quietDays.includes(6) ? '#FFFFFF' : '#351c15', cursor: 'pointer' }}
+                        >
+                          Weekends only
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '6px' }}>
+                      {ALL_DAYS.map((d) => {
+                        const isQuiet = quietDays.includes(d.id)
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            onClick={() => toggleQuietDay(d.id)}
+                            style={{
+                              padding: '5px 10px',
+                              borderRadius: '4px',
+                              border: `1px solid ${isQuiet ? '#351c15' : '#E4DED5'}`,
+                              background: isQuiet ? '#351c15' : '#FFFFFF',
+                              color: isQuiet ? '#FFFFFF' : '#6F665D',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {d.short}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Quiet Timings */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '12.5px', flexWrap: 'wrap' }}>
+                    <span style={{ fontWeight: 600 }}>Blackout window:</span>
+                    <input
+                      type="time"
+                      value={form.quietStart}
+                      onChange={(e) => setForm({ ...form, quietStart: e.target.value })}
+                      style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #E4DED5', fontSize: '12px' }}
+                    />
+                    <span>to</span>
+                    <input
+                      type="time"
+                      value={form.quietEnd}
+                      onChange={(e) => setForm({ ...form, quietEnd: e.target.value })}
+                      style={{ padding: '4px 8px', borderRadius: '4px', border: '1px solid #E4DED5', fontSize: '12px' }}
+                    />
+                    <span style={{ fontSize: '11px', color: '#6F665D' }}>
+                      (Overnight rest period)
+                    </span>
+                  </div>
+
+                  {/* Quiet Reason Customization */}
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#3A271C', marginBottom: '4px' }}>
+                      Custom Reason displayed to drivers:
+                    </label>
+                    <input
+                      type="text"
+                      value={form.quietReason}
+                      onChange={(e) => setForm({ ...form, quietReason: e.target.value })}
+                      placeholder="e.g. Residential quiet hours, Driveway gate locked, Family resting hours"
+                      style={{
+                        width: '100%',
+                        padding: '6px 10px',
+                        borderRadius: '4px',
+                        border: '1px solid #E4DED5',
+                        fontSize: '12px',
+                        marginBottom: '6px',
+                      }}
+                    />
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      {['Residential quiet hours', 'Apartment complex policy', 'Gate locked overnight', 'Host family sleeping hours'].map((reasonPreset) => (
+                        <button
+                          key={reasonPreset}
+                          type="button"
+                          onClick={() => setForm({ ...form, quietReason: reasonPreset })}
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: '12px',
+                            border: '1px solid #E4DED5',
+                            background: form.quietReason === reasonPreset ? '#FEF3C7' : '#F6F3EE',
+                            color: '#3A271C',
+                            fontSize: '10.5px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {reasonPreset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* ── C) FINAL LISTING SUMMARY BOX ───────────────────────── */}
+            <div style={{ border: '1px solid #E4DED5', borderRadius: '6px', padding: '16px', background: '#FAFAF8' }}>
+              <strong style={{ fontSize: '13px', color: '#1E1915', display: 'block', marginBottom: '10px' }}>
                 Listing Summary
               </strong>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '8px', fontSize: '12px', color: '#6F665D' }}>
-                <div>Name: <strong style={{ color: '#1E1915' }}>{form.name || 'Anna Nagar Charger'}</strong></div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', fontSize: '12px', color: '#6F665D' }}>
+                <div>Name: <strong style={{ color: '#1E1915' }}>{form.name || 'Community Charger'}</strong></div>
                 <div>Socket: <strong style={{ color: '#1E1915' }}>{form.connectorType} ({form.powerOutputKw} kW)</strong></div>
-                <div>Tariff: <strong style={{ color: '#2E7D4F' }}>₹{form.pricePerKwh.toFixed(2)}/kWh</strong></div>
-                <div>Address: <strong style={{ color: '#1E1915' }}>{form.pincode}, Chennai</strong></div>
-                <div>Photos: <strong style={{ color: '#1E1915' }}>{form.photos.length} uploaded</strong></div>
-                <div>Facilities: <strong style={{ color: '#1E1915' }}>{form.facilities.join(', ')}</strong></div>
+                <div>Tariff: <strong style={{ color: '#2E7D4F' }}>₹{Number(form.pricePerKwh).toFixed(2)}/kWh</strong></div>
+                <div>Address: <strong style={{ color: '#1E1915' }}>{form.address}</strong></div>
+                <div>
+                  Available Days: <strong style={{ color: '#0d9488' }}>
+                    {availableDays.length === 7 ? 'All 7 Days' : availableDays.map(d => ALL_DAYS.find(x => x.id === d)?.short).join(', ') || 'None selected'}
+                  </strong>
+                </div>
+                <div>
+                  Operating Timings: <strong style={{ color: '#1E1915' }}>
+                    {timingMode === 'SAME' ? `${form.operatingStart} - ${form.operatingEnd}` : 'Custom per day'}
+                  </strong>
+                </div>
+                <div>
+                  Quiet Hours: <strong style={{ color: form.enableQuietHours ? '#351c15' : '#888' }}>
+                    {form.enableQuietHours ? `${form.quietStart} - ${form.quietEnd} (${quietDays.length === 7 ? 'Daily' : `${quietDays.length} days`})` : 'Disabled'}
+                  </strong>
+                </div>
+                <div>Amenities: <strong style={{ color: '#1E1915' }}>{form.facilities.join(', ') || 'Standard'}</strong></div>
               </div>
             </div>
           </div>

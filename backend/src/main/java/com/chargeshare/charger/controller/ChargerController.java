@@ -108,6 +108,23 @@ public class ChargerController {
     }
 
     /**
+     * Update operational status of charger (e.g. AVAILABLE vs OFFLINE / PAUSED).
+     * Only the host who created the charger can update it.
+     */
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
+    public ResponseEntity<ApiResponse<ChargerResponseDTO>> updateChargerStatus(
+            @PathVariable String id,
+            @RequestBody java.util.Map<String, String> body,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        String statusStr = body != null ? body.get("status") : null;
+        com.chargeshare.charger.entity.ChargerStatus status = com.chargeshare.charger.entity.ChargerStatus.fromString(statusStr);
+        ChargerResponseDTO updated = chargerService.updateChargerStatus(id, status, principal.getUsername());
+        return ResponseEntity.ok(ApiResponse.ok(updated, "Charger status updated successfully"));
+    }
+
+    /**
      * Delete a charger listing.
      * Only the host who created the charger can delete it.
      */
