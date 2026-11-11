@@ -31,6 +31,12 @@ pom.xml.next
 release.properties
 .mvn/timing.properties
 .mvn/wrapper/maven-wrapper.jar
+mvnw
+mvnw.cmd
+**/mvnw
+**/mvnw.cmd
+backend/mvnw
+backend/mvnw.cmd
 
 # Node / Next.js
 **/node_modules/
