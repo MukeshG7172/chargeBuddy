@@ -77,7 +77,7 @@ app:
 
 google:
   client:
-    id: ${GOOGLE_CLIENT_ID:}
-    secret: ${GOOGLE_CLIENT_SECRET:}
+    id: ${GOOGLE_CLIENT_ID:4564526556-90nsg7bt5vf53pmr7g6gm8um5gcpsb7q.apps.googleusercontent.com}
+    secret: ${GOOGLE_CLIENT_SECRET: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}
   redirect:
     uri: ${GOOGLE_REDIRECT_URI:http://localhost:3000/login/auth/google/callback}

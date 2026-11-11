@@ -77,45 +77,37 @@ function GoogleCallbackContent() {
 
     const processAuth = async () => {
       try {
-        setStatusMessage('Exchanging authorization code…')
+        setStatusMessage('Exchanging authorization code with backend…')
 
-        const isGoogleDirectCode =
-          codeParam.startsWith('4/') ||
-          (searchParams.get('iss') && searchParams.get('iss').includes('accounts.google.com'))
+        const effectiveRedirectUri =
+          process.env.NEXT_PUBLIC_GOOGLE_REDIRECT_URI ||
+          (typeof window !== 'undefined'
+            ? `${window.location.origin}/login/auth/google/callback`
+            : 'http://localhost:3000/login/auth/google/callback')
 
-        let supabaseUser = null
-
-        // Only attempt Supabase exchange if it is not a direct Google OAuth code
-        if (!isGoogleDirectCode) {
+        // Authenticate with backend database via Google OAuth code exchange
+        let authResult
+        try {
+          authResult = await loginWithGoogle(codeParam, effectiveRedirectUri)
+        } catch (backendExchangeErr) {
+          // If direct exchange fails, check if Supabase session can be exchanged as fallback
           try {
             const { data: sbData, error: sbError } = await supabase.auth.exchangeCodeForSession(codeParam)
             if (!sbError && sbData?.session?.user) {
-              supabaseUser = sbData.session.user
+              const sbUser = sbData.session.user
+              authResult = await loginWithGoogle(
+                null,
+                effectiveRedirectUri,
+                null,
+                sbUser.email,
+                sbUser.user_metadata?.full_name || sbUser.email?.split('@')[0]
+              )
+            } else {
+              throw backendExchangeErr
             }
           } catch {
-            console.warn('[AUTH] Supabase PKCE exchange skipped or failed')
+            throw backendExchangeErr
           }
-        }
-
-        setStatusMessage('Validating account and retrieving user role…')
-
-        const effectiveRedirectUri =
-          typeof window !== 'undefined'
-            ? `${window.location.origin}/login/auth/google/callback`
-            : 'http://localhost:3000/login/auth/google/callback'
-
-        // 2. Authenticate and resolve user profile from backend database
-        let authResult
-        if (supabaseUser) {
-          authResult = await loginWithGoogle(
-            codeParam,
-            effectiveRedirectUri,
-            null,
-            supabaseUser.email,
-            supabaseUser.user_metadata?.full_name || supabaseUser.email?.split('@')[0]
-          )
-        } else {
-          authResult = await loginWithGoogle(codeParam, effectiveRedirectUri)
         }
 
         const role = (authResult?.role || authResult?.user?.role || 'DRIVER').toUpperCase().replace('ROLE_', '')
