@@ -74,3 +74,10 @@ app:
   razorpay:
     key-id: ${RAZORKishorePAY_KEY_ID:rzp_test_placeholder}
     key-secret: ${RAZORPAY_KEY_SECRET:rzp_secret_placeholder}
+
+google:
+  client:
+    id: ${GOOGLE_CLIENT_ID:}
+    secret: ${GOOGLE_CLIENT_SECRET:}
+  redirect:
+    uri: ${GOOGLE_REDIRECT_URI:http://localhost:3000/login/auth/google/callback}

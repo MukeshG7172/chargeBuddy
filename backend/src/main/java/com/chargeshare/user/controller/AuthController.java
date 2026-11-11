@@ -52,6 +52,17 @@ public class AuthController {
     }
 
     // Role-Based Access Control (RBAC) verification endpoints
+    @GetMapping("/admin/test")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, String>>> testAdminAccess(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        return ResponseEntity.ok(ApiResponse.ok(Map.of(
+                "message", "Admin authorized access verified",
+                "userId", principal.getId(),
+                "role", "ADMIN"
+        )));
+    }
+
     @GetMapping("/driver/test")
     @PreAuthorize("hasAnyRole('DRIVER', 'ADMIN')")
     public ResponseEntity<ApiResponse<Map<String, String>>> testDriverAccess(
