@@ -630,7 +630,7 @@ export default function VerificationModal({ isOpen, onClose, onVerified }) {
           )}
 
           <div style={{ textAlign: 'center', fontSize: '11px', color: '#a8a29e', marginTop: '4px' }}>
-            ChargeShare Trust & Safety: Verified credentials protect residential hosts and secure EV power stations.
+            Charge Buddy Trust & Safety: Verified credentials protect residential hosts and secure EV power stations.
           </div>
         </div>
       </div>

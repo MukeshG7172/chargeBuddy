@@ -3,7 +3,7 @@ const { PrismaClient } = require('@prisma/client')
 const prisma = new PrismaClient()
 
 async function main() {
-  console.log('🌱 Starting ChargeShare PostgreSQL database seeding...')
+  console.log('🌱 Starting Charge Buddy PostgreSQL database seeding...')
 
   // Clean existing records in reverse dependency order
   await prisma.greenImpactMetric.deleteMany()
@@ -282,7 +282,7 @@ async function main() {
     },
   })
 
-  console.log('✅ ChargeShare database seeded successfully!')
+  console.log('✅ Charge Buddy database seeded successfully!')
 }
 
 main()

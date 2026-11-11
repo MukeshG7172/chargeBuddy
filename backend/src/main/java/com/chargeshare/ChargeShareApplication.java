@@ -22,7 +22,7 @@ public class ChargeShareApplication {
         public Map<String, Object> health() {
             return Map.of(
                     "status", "UP",
-                    "platform", "ChargeShare P2P EV Charging Platform",
+                    "platform", "Charge Buddy P2P EV Charging Platform",
                     "version", "1.0.0"
             );
         }

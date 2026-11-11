@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: chargeshare-postgres
+    container_name: chargebuddy-postgres
     restart: always
     environment:
       POSTGRES_DB: chargeshare_db
@@ -19,11 +19,11 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
-    container_name: chargeshare-rabbitmq
+    container_name: chargebuddy-rabbitmq
     restart: always
     environment:
-      RABBITMQ_DEFAULT_USER: chargeshare
-      RABBITMQ_DEFAULT_PASS: chargeshare_pass
+      RABBITMQ_DEFAULT_USER: chargebuddy
+      RABBITMQ_DEFAULT_PASS: chargebuddy_pass
     ports:
       - "5672:5672"   # AMQP protocol
       - "15672:15672" # Management Web UI

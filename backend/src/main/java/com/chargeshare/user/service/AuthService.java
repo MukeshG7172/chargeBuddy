@@ -57,7 +57,7 @@ public class AuthService {
             authenticated = passwordEncoder.matches(request.getPassword(), user.getPasswordHash());
         }
 
-        // Fallback or direct check with login PIN (ChargeShare Quick PIN e.g. 482917 / 992041)
+        // Fallback or direct check with login PIN (Charge Buddy Quick PIN e.g. 482917 / 992041)
         if (!authenticated && StringUtils.hasText(request.getLoginPin())) {
             authenticated = request.getLoginPin().trim().equals(user.getLoginPin());
         }

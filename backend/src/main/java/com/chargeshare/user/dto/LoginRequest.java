@@ -20,7 +20,7 @@ public class LoginRequest {
     // Password for standard login
     private String password;
 
-    // Alternative 6-digit login PIN (supported by ChargeShare demo UI)
+    // Alternative 6-digit login PIN (supported by Charge Buddy demo UI)
     private String loginPin;
 
     // Optional expected portal role for strict role-guarded sign-in

@@ -2,7 +2,7 @@ import './globals.css'
 import { AuthProvider } from '@/context/AuthContext'
 
 export const metadata = {
-  title: 'ChargeBuddy — EV charging operations',
+  title: 'Charge Buddy — EV charging operations',
   description: 'A frontend concept for drivers and fleet managers to find, book and manage EV charging.',
 }
 

@@ -34,7 +34,7 @@ class AuthAndRbacIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Test
-    @DisplayName("Verify login with PIN (ChargeShare Quick PIN e.g. 482917)")
+    @DisplayName("Verify login with PIN (Charge Buddy Quick PIN e.g. 482917)")
     void testLoginWithQuickPin() throws Exception {
         LoginRequest request = LoginRequest.builder()
                 .email("driver@chargebuddy.in")

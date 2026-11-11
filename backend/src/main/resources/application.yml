@@ -5,7 +5,7 @@ server:
 
 spring:
   application:
-    name: chargeshare-backend
+    name: chargebuddy-backend
 
   datasource:
     url: ${DB_URL:jdbc:postgresql://aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require}
@@ -34,8 +34,8 @@ spring:
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USERNAME:chargeshare}
-    password: ${RABBITMQ_PASSWORD:chargeshare_pass}
+    username: ${RABBITMQ_USERNAME:chargebuddy}
+    password: ${RABBITMQ_PASSWORD:chargebuddy_pass}
 
   data:
     redis:

@@ -12,10 +12,10 @@
     </parent>
 
     <groupId>com.chargeshare</groupId>
-    <artifactId>chargeshare-backend</artifactId>
+    <artifactId>chargebuddy-backend</artifactId>
     <version>0.0.1-SNAPSHOT</version>
-    <name>chargeshare-backend</name>
-    <description>Peer-to-Peer EV Charging Point Rental Platform Backend</description>
+    <name>Charge Buddy</name>
+    <description>Charge Buddy EV Peer-to-Peer Charging Backend</description>
 
     <properties>
         <java.version>17</java.version>
