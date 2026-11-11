@@ -27,26 +27,40 @@ export default function Page() {
 
   const isLoginPage = pathname === '/login' || pathname === '/' || view === 'login' || view === ''
 
-  // Automatically forward authenticated users from login/root to their portal
+  // Unauthenticated route guard: redirect to login if attempting to access protected route
+  useEffect(() => {
+    if (!loading && !isAuthenticated && !isLoginPage) {
+      router.replace('/login')
+    }
+  }, [loading, isAuthenticated, isLoginPage, router])
+
+  // Automatically forward authenticated users from login/root to their respective dashboard
   useEffect(() => {
     if (!loading && isAuthenticated && isLoginPage && user?.role) {
-      router.replace(getRoleRoute(user.role))
+      const target = getRoleRoute(user.role)
+      if (pathname !== target) {
+        router.replace(target)
+      }
     }
-  }, [loading, isAuthenticated, isLoginPage, user, router, getRoleRoute])
+  }, [loading, isAuthenticated, isLoginPage, user, router, getRoleRoute, pathname])
 
   // Strict Role-Based Route Guard (Prevents cross-portal URL tampering)
   useEffect(() => {
     if (!loading && isAuthenticated && user && !isLoginPage) {
       const userRole = (user.role || '').toUpperCase().replace('ROLE_', '')
-      const restrictedForDriver = ['host', 'fleet', 'admin']
-      const restrictedForHost = ['driver', 'fleet', 'admin']
-      const restrictedForFleet = ['driver', 'host', 'admin']
 
-      if (userRole === 'DRIVER' && restrictedForDriver.includes(view)) {
+      // Driver route restrictions: Driver cannot access Admin, Host, or Fleet
+      if (userRole === 'DRIVER' && (view === 'admin' || view === 'host' || view === 'fleet')) {
         router.replace('/driver')
-      } else if (userRole === 'HOST' && restrictedForHost.includes(view)) {
+      }
+      // Admin route restrictions: Admin cannot access Driver, Host, or Fleet portals
+      else if (userRole === 'ADMIN' && (view === 'driver' || view === 'host' || view === 'fleet')) {
+        router.replace('/admin')
+      }
+      else if (userRole === 'HOST' && (view === 'driver' || view === 'fleet' || view === 'admin')) {
         router.replace('/host')
-      } else if (userRole.includes('FLEET') && restrictedForFleet.includes(view)) {
+      }
+      else if (userRole.includes('FLEET') && (view === 'driver' || view === 'host' || view === 'admin')) {
         router.replace('/fleet')
       }
     }
