@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import HostLayout from '@/components/host/HostLayout'
 import HostVerificationPage from '@/components/host/HostVerificationPage'
@@ -16,6 +16,7 @@ import HostReviewsPage from '@/components/host/HostReviewsPage'
 import HostDisputesPage from '@/components/host/HostDisputesPage'
 import HostProfilePage from '@/components/host/HostProfilePage'
 import { mockHostVerification, mockHostChargers, USE_MOCKS } from '@/src/mocks/host'
+import { apiGet } from '@/lib/api'
 
 export default function HostView({ section: propSection, segments: propSegments }) {
   const pathname = usePathname()
@@ -24,8 +25,55 @@ export default function HostView({ section: propSection, segments: propSegments 
 
   // Track host-level KYC state across the portal
   const [kycStatus, setKycStatus] = useState(mockHostVerification.status) // 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED'
-  const [activeChargerId, setActiveChargerId] = useState(mockHostChargers[0]?.id || 'ch-1')
+  const [hostChargers, setHostChargers] = useState([])
+  const [activeChargerId, setActiveChargerId] = useState(null)
+  const [activeCharger, setActiveCharger] = useState(null)
   const [toastNotification, setToastNotification] = useState(null)
+
+  // Fetch host's live chargers on mount
+  useEffect(() => {
+    let isMounted = true
+    async function loadHostChargers() {
+      try {
+        const res = await apiGet('/chargers/my-listings')
+        const list = res?.data || res
+        if (isMounted && Array.isArray(list) && list.length > 0) {
+          const mapped = list.map((c) => ({
+            id: c.id,
+            name: c.title || c.name || 'EV Charger',
+            title: c.title || c.name || 'EV Charger',
+            status: c.status === 'AVAILABLE' ? 'ACTIVE' : c.status || 'ACTIVE',
+            address: c.address,
+            pricePerKwh: c.pricePerKwh,
+            powerOutputKw: c.powerOutputKw,
+            ...c,
+          }))
+          setHostChargers(mapped)
+          setActiveChargerId((prev) => {
+            const matched = mapped.find((c) => c.id === prev)
+            const chosen = matched || mapped[0]
+            setActiveCharger(chosen)
+            return chosen.id
+          })
+        } else if (isMounted && USE_MOCKS) {
+          setHostChargers(mockHostChargers)
+          setActiveChargerId(mockHostChargers[0]?.id || 'ch-1')
+          setActiveCharger(mockHostChargers[0] || null)
+        }
+      } catch (err) {
+        console.warn('Failed to load host chargers in HostView:', err)
+        if (isMounted && USE_MOCKS) {
+          setHostChargers(mockHostChargers)
+          setActiveChargerId(mockHostChargers[0]?.id || 'ch-1')
+          setActiveCharger(mockHostChargers[0] || null)
+        }
+      }
+    }
+    loadHostChargers()
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   // Parse path segments: ['host', subSection, subId, subAction]
   const segments = (pathname || '').split('/').filter(Boolean)
@@ -94,7 +142,7 @@ export default function HostView({ section: propSection, segments: propSegments 
 
     // H6: Bookings list (/host/bookings)
     if (subSection === 'bookings' && !subId) {
-      return <HostBookingsPage onShowToast={showToast} />
+      return <HostBookingsPage activeChargerId={activeChargerId} onShowToast={showToast} />
     }
 
     // H8: Earnings (/host/earnings)
@@ -121,17 +169,24 @@ export default function HostView({ section: propSection, segments: propSegments 
     // H1: Overview (/host or /host/overview)
     return (
       <HostOverviewPage
+        activeCharger={activeCharger}
         activeChargerId={activeChargerId}
         onShowToast={showToast}
       />
     )
   }
 
+  const handleSelectCharger = (id) => {
+    setActiveChargerId(id)
+    const found = hostChargers.find((c) => c.id === id)
+    if (found) setActiveCharger(found)
+  }
+
   return (
     <HostLayout
       currentSection={currentSidebarKey}
       activeChargerId={activeChargerId}
-      onChangeCharger={(id) => setActiveChargerId(id)}
+      onChangeCharger={handleSelectCharger}
       kycStatus={kycStatus}
       onKycStatusChange={(status) => setKycStatus(status)}
     >

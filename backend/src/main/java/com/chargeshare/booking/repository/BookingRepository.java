@@ -20,6 +20,13 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     List<Booking> findByChargerId(String chargerId);
     List<Booking> findByChargerHostId(String hostId);
     long countByChargerHostId(String hostId);
+
+    @Query("SELECT b FROM Booking b WHERE (b.charger.host.id = :hostId OR LOWER(b.charger.host.email) = LOWER(:email)) " +
+           "AND (:chargerId IS NULL OR b.charger.id = :chargerId) " +
+           "ORDER BY b.startTime DESC")
+    List<Booking> findByHostAndOptionalCharger(@Param("hostId") String hostId,
+                                               @Param("email") String email,
+                                               @Param("chargerId") String chargerId);
     List<Booking> findByDriverIdAndStatus(String driverId, BookingStatus status);
     Optional<Booking> findByCheckinOtpAndStatus(String checkinOtp, BookingStatus status);
     Optional<Booking> findFirstByCheckinOtpAndStatusOrderByStartTimeAsc(String checkinOtp, BookingStatus status);

@@ -26,6 +26,7 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { driverSections } from '@/data/mockDriverSections'
+import DriverBookingFlow from '@/components/driver/DriverBookingFlow'
 
 export const DRIVER_FLOW_STEPS = [
   { id: 'charger-details', path: '/driver/charger-details', label: '1. Details', step: 1 },
@@ -185,52 +186,7 @@ export default function DriverSectionView({ section }) {
       )}
 
       {section === 'book' && (
-        <div className="section-cards-grid">
-          <div className="detail-card">
-            <h3>Active Slot</h3>
-            <div className="highlight-box">
-              <div className="flex-between">
-                <strong>{data.activeBooking.location}</strong>
-                <span className="status-pill active">{data.activeBooking.status}</span>
-              </div>
-              <p className="text-muted">{data.activeBooking.slot}</p>
-              <p className="text-muted">{data.activeBooking.rate}</p>
-              <p className="text-gold font-bold">{data.activeBooking.vehicle}</p>
-            </div>
-
-            <h4 style={{ marginTop: '20px' }}>Select / Change Arrival Slot</h4>
-            <div className="slots-list">
-              {data.availableSlots.map((slot) => (
-                <div
-                  key={slot.time}
-                  className={`slot-row ${slot.current ? 'current' : ''}`}
-                >
-                  <div className="slot-info">
-                    <Calendar size={14} />
-                    <span>{slot.time}</span>
-                  </div>
-                  <span className="slot-badge">{slot.status}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="card-actions-row">
-              <button
-                className="btn-primary-action"
-                onClick={() => router.push('/booking')}
-              >
-                <span>Confirm & View Step 3: Ticket Pass</span>
-                <ArrowRight size={15} />
-              </button>
-              <button
-                className="btn-secondary-action"
-                onClick={() => router.push('/driver/charger-details')}
-              >
-                ← Step 1: Charger Details
-              </button>
-            </div>
-          </div>
-        </div>
+        <DriverBookingFlow />
       )}
 
       {section === 'live-session' && (

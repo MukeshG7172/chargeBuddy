@@ -28,6 +28,7 @@ import {
   mockHostNotifications,
   USE_MOCKS,
 } from '@/src/mocks/host'
+import { apiGet } from '@/lib/api'
 
 export const HOST_SIDEBAR_ITEMS = [
   { key: 'overview', label: 'Overview', path: '/host', icon: LayoutDashboard },
@@ -61,6 +62,41 @@ export default function HostLayout({
 
   // Toast Notification state
   const [toast, setToast] = useState(null) // { type: 'success' | 'error' | 'info', message: '', undoAction: fn }
+
+  // Load host's real live chargers
+  useEffect(() => {
+    let isMounted = true
+    async function loadLiveChargers() {
+      try {
+        const res = await apiGet('/chargers/my-listings')
+        const list = res?.data || res
+        if (isMounted && Array.isArray(list) && list.length > 0) {
+          const mapped = list.map((c) => ({
+            id: c.id,
+            name: c.title || c.name || 'EV Charger',
+            status: c.status === 'AVAILABLE' ? 'ACTIVE' : c.status || 'ACTIVE',
+            address: c.address,
+            pricePerKwh: c.pricePerKwh,
+            powerOutputKw: c.powerOutputKw,
+          }))
+          setChargers(mapped)
+          const matched = mapped.find((c) => c.id === activeChargerId)
+          if (matched) {
+            setSelectedCharger(matched)
+          } else {
+            setSelectedCharger(mapped[0])
+            if (onChangeCharger) onChangeCharger(mapped[0].id)
+          }
+        }
+      } catch (err) {
+        console.warn('HostLayout: using mock chargers fallback:', err)
+      }
+    }
+    loadLiveChargers()
+    return () => {
+      isMounted = false
+    }
+  }, [activeChargerId, onChangeCharger])
 
   // Sync selected charger
   useEffect(() => {

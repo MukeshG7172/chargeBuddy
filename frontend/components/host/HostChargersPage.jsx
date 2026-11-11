@@ -12,6 +12,7 @@ import {
   Settings,
   Edit3,
   Calendar,
+  CalendarCheck,
   Trash2,
   Star,
   AlertTriangle,
@@ -523,6 +524,30 @@ export default function HostChargersPage({ onShowToast }) {
                         >
                           <Edit3 size={14} />
                           <span>Edit all details</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(null)
+                            router.push(`/host/bookings?chargerId=${ch.id}`)
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '8px 12px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            background: 'none',
+                            border: 'none',
+                            fontSize: '12px',
+                            color: '#1E1915',
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <CalendarCheck size={14} />
+                          <span>View bookings</span>
                         </button>
 
                         <button

@@ -53,6 +53,21 @@ public class BookingController {
     }
 
     /**
+     * Get all bookings for chargers owned by the currently authenticated host,
+     * optionally filtered by a specific charger ID.
+     */
+    @GetMapping("/host-bookings")
+    @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
+    public ResponseEntity<ApiResponse<List<BookingResponseDTO>>> getHostBookings(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestParam(required = false) String chargerId) {
+
+        log.info("API: GET /api/v1/bookings/host-bookings requested by host {}, chargerId: {}", principal.getId(), chargerId);
+        List<BookingResponseDTO> bookings = bookingService.getHostBookings(principal, chargerId);
+        return ResponseEntity.ok(ApiResponse.success("Host bookings retrieved", bookings));
+    }
+
+    /**
      * Get booking pass / ticket by ID.
      */
     @GetMapping("/{id}")

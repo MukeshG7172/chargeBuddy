@@ -424,9 +424,33 @@ For users logged in as `ROLE_HOST`:
 
 ---
 
-## ⏳ Upcoming Sprints (Updated as Backend Modules are Built)
+## ⚡ Sprint 3: Concurrency-Safe Booking Engine & 6-Digit Handshake Pass
 
-* ⚪ **Sprint 3: Concurrency-Safe Booking Engine** — Pessimistic lock reservation (`@Lock(PESSIMISTIC_WRITE)`), 6-digit handshake OTP pass, reschedule conflict check, and ticket cancellation.
-* ⚪ **Sprint 4: Commercial Fleet Logistics** — Real-time delivery EV monitoring, battery SoC alerts, and depot rerouting.
-* ⚪ **Sprint 5: Highway Trip Route Planner** — Multi-stop corridor routing and "I need X% by Time T" deadline calculator.
-* ⚪ **Sprint 6: Live Metering & Telemetry** — Handshake OTP verification $\to$ active charging simulation $\to$ payment summary.
+> **Status:** ✅ **COMPLETED END-TO-END** — Live Booking Flow & Host Handshake PIN Verification Active!
+
+### Summary of What Was Delivered
+1. **Interactive Driver Booking Flow (`DriverBookingFlow.jsx`):**
+   * Live charger lookup with switcher dropdown.
+   * Target date selector (Today, Tomorrow, Custom date).
+   * Arrival time slot and duration picker (30m to 4h).
+   * Quiet hours conflict warning and operating schedule validation.
+   * Dynamic energy (kWh) and tariff cost calculator.
+   * Double-booking detection backed by backend pessimistic write lock.
+2. **Live Digital Ticket Pass (`TicketView.jsx`):**
+   * Displays the actual 6-digit handshake PIN with 1-click copy.
+   * Dynamic QR code generated with the booking ID & OTP.
+   * Live status tracking (`CONFIRMED`, `IN_PROGRESS`, `COMPLETED`, `CANCELLED`).
+   * One-click reservation cancellation with reason modal.
+3. **Host Handshake PIN Check-In Verification:**
+   * **Host Overview (`HostOverviewPage.jsx`):** Connected the 6-digit PIN input panel to `POST /api/v1/bookings/verify-otp`. Unlocks the charger relay and starts the session.
+   * **Host Booking Details (`HostBookingDetailPage.jsx`):** Real-time PIN handshake verification.
+   * **Host Bookings List (`HostBookingsPage.jsx`):** Connected to `GET /api/v1/bookings/host-bookings`.
+
+---
+
+## ⏳ Upcoming Sprints (Next Roadmap)
+
+* ⚪ **Sprint 4: Live Charging Session & Telemetry Metering** — Telemetry dashboard (kWh delivered, SoC battery curve, charging speed, live bill accumulation, and stop session relay trigger).
+* ⚪ **Sprint 5: Razorpay UPI Payment Flow & Settlements** — Dynamic UPI QR code generation, webhook payment settlement, host wallet credit, and invoice generation.
+* ⚪ **Sprint 6: Highway Trip Route Planner** — Multi-stop corridor routing and "I need X% by Time T" deadline optimizer.
+* ⚪ **Sprint 7: Commercial Fleet Logistics** — Real-time delivery EV monitoring, battery SoC alerts, and depot rerouting.

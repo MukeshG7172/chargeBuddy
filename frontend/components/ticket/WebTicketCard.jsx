@@ -9,9 +9,11 @@ export default function WebTicketCard({
   code = '482917',
   vehicle = 'Tata Nexon EV (TN-09 EV-2041)',
   connector = 'Type 2 AC · 7.4 kW Dedicated',
-  time = 'Today, Oct 31 · 8:00 AM – 7:00 PM',
+  time = 'Today · 10:00 AM – 12:00 PM',
   estimate = '₹210.00 (Est. ~15 kWh @ ₹14/kWh)',
   host = 'Ravi Kumar (Superhost ★ 4.8)',
+  status = 'CONFIRMED',
+  hint = '',
 }) {
   const [copied, setCopied] = useState(false)
 
@@ -36,11 +38,26 @@ export default function WebTicketCard({
             <span>{address}</span>
           </p>
         </div>
-        <div className="web-ticket-badge">
-          <span className="verified-pill">
-            <ShieldCheck size={13} />
-            Verified Host
-          </span>
+        <div className="web-ticket-badge" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '4px' }}>
+          <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+            <span
+              style={{
+                padding: '3px 8px',
+                borderRadius: '4px',
+                fontSize: '11px',
+                fontWeight: 700,
+                background: status === 'IN_PROGRESS' ? '#FEF7E6' : status === 'CONFIRMED' ? '#EBF5EE' : status === 'CANCELLED' ? '#FDF2F2' : '#F5EBE6',
+                color: status === 'IN_PROGRESS' ? '#8B5000' : status === 'CONFIRMED' ? '#2E7D4F' : status === 'CANCELLED' ? '#B42323' : '#351c15',
+                border: `1px solid ${status === 'IN_PROGRESS' ? '#FFE082' : status === 'CONFIRMED' ? '#C2E2CC' : status === 'CANCELLED' ? '#F4BDBA' : '#E8D5CE'}`,
+              }}
+            >
+              {status === 'IN_PROGRESS' ? '⚡ Active Session' : status === 'CONFIRMED' ? '✓ Reserved' : status}
+            </span>
+            <span className="verified-pill">
+              <ShieldCheck size={13} />
+              Verified Host
+            </span>
+          </div>
           <small>{host}</small>
         </div>
       </div>

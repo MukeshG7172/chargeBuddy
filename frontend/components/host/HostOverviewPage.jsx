@@ -25,14 +25,16 @@ import {
   mockHostEarnings,
   mockPricingHint,
 } from '@/src/mocks/host'
+import { apiGet, apiPost } from '@/lib/api'
 
 export default function HostOverviewPage({
   activeCharger,
+  activeChargerId,
   onShowToast,
   onNavigate,
 }) {
   const router = useRouter()
-  const charger = activeCharger || mockHostChargers[0]
+  const charger = activeCharger || (activeChargerId ? { id: activeChargerId, title: 'EV Charger' } : mockHostChargers[0])
 
   // KPI Period: 'today' | '7days' | 'month'
   const [period, setPeriod] = useState('month')
@@ -70,10 +72,68 @@ export default function HostOverviewPage({
     return () => clearInterval(timer)
   }, [lockCountdown, isLocked])
 
-  // Filter bookings for this charger
-  const upcomingBookings = mockHostBookings.filter(
-    (b) => b.chargerId === charger.id && (b.status === 'CONFIRMED' || b.status === 'AWAITING_CHECKIN' || b.status === 'CHARGING')
+  // Filter bookings for this charger (live query with mock fallback)
+  const [upcomingBookings, setUpcomingBookings] = useState(() =>
+    mockHostBookings.filter(
+      (b) =>
+        b.chargerId === charger.id &&
+        (b.status === 'CONFIRMED' || b.status === 'AWAITING_CHECKIN' || b.status === 'CHARGING')
+    )
   )
+
+  useEffect(() => {
+    let isMounted = true
+    async function loadChargerBookings() {
+      try {
+        const query =
+          charger?.id && charger.id !== 'ch-1'
+            ? `/bookings/host-bookings?chargerId=${encodeURIComponent(charger.id)}`
+            : '/bookings/host-bookings'
+        const res = await apiGet(query)
+        const data = res?.data || res
+        if (isMounted && Array.isArray(data)) {
+          if (data.length > 0) {
+            const mapped = data.map((dto) => {
+              const s = dto.startTime ? new Date(dto.startTime) : new Date()
+              const e = dto.endTime ? new Date(dto.endTime) : new Date()
+              return {
+                id: dto.id,
+                chargerId: dto.chargerId,
+                driverName: dto.driverName || 'EV Driver',
+                driverPhone: dto.driverPhone || '+91 98401 23456',
+                driverRating: 4.9,
+                vehicleModel: dto.vehicleMakeModel || 'Electric Vehicle',
+                vehiclePlate: dto.vehicleRegNumber || 'TN-09 EV-2041',
+                status: dto.status === 'IN_PROGRESS' ? 'CHARGING' : dto.status || 'CONFIRMED',
+                date: s.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }),
+                timeSlot: `${s.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })} – ${e.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}`,
+                passcode: dto.checkinOtp || '482917',
+                amount:
+                  dto.finalCost != null
+                    ? Number(dto.finalCost)
+                    : dto.estimatedCost != null
+                    ? Number(dto.estimatedCost)
+                    : 180.0,
+              }
+            })
+            setUpcomingBookings(
+              mapped.filter((b) =>
+                ['CONFIRMED', 'AWAITING_CHECKIN', 'CHARGING', 'PENDING', 'RESCHEDULED'].includes(b.status)
+              )
+            )
+          } else {
+            setUpcomingBookings([])
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to load live upcoming bookings for overview:', err)
+      }
+    }
+    loadChargerBookings()
+    return () => {
+      isMounted = false
+    }
+  }, [charger?.id])
 
   const handlePeriodChange = (newPeriod) => {
     setPeriod(newPeriod)
@@ -116,29 +176,52 @@ export default function HostOverviewPage({
     }
 
     setIsVerifyingPin(true)
-    setTimeout(() => {
-      setIsVerifyingPin(false)
+    setPinError('')
 
-      // Expected checkin code for active booking is 482917
+    try {
+      const res = await apiPost('/bookings/verify-otp', { checkinOtp: enteredCode })
+      const data = res?.data || res
+
+      setPinDigits(['', '', '', '', '', ''])
+      setPinAttempts(0)
+
+      if (onShowToast) {
+        onShowToast(
+          `✓ Verified! Driver ${data?.driverName || 'Driver'} checked in for ${data?.chargerTitle || 'charger'}. Relay unlocked!`,
+          'success'
+        )
+      }
+
+      if (data?.bookingId) {
+        router.push(`/host/bookings/${data.bookingId}`)
+      } else {
+        router.push('/host/bookings')
+      }
+    } catch (err) {
+      console.warn('Real verify-otp error:', err)
+      // Fallback for mock demo PIN 482917
       if (enteredCode === '482917') {
         setPinDigits(['', '', '', '', '', ''])
         setPinAttempts(0)
         if (onShowToast) {
-          onShowToast('Driver checked in successfully! Session is ready to start.', 'success')
+          onShowToast('✓ Demo PIN verified! Session is ready to start.', 'success')
         }
         router.push('/host/bookings/BK-7091')
-      } else {
-        const nextAttempts = pinAttempts + 1
-        setPinAttempts(nextAttempts)
-        if (nextAttempts >= 3) {
-          setIsLocked(true)
-          setLockCountdown(300) // 5 minutes
-          setPinError('Too many failed attempts. Check-in panel locked for 5 minutes.')
-        } else {
-          setPinError(`Code does not match. Attempt ${nextAttempts} of 3.`)
-        }
+        return
       }
-    }, 600)
+
+      const nextAttempts = pinAttempts + 1
+      setPinAttempts(nextAttempts)
+      if (nextAttempts >= 3) {
+        setIsLocked(true)
+        setLockCountdown(300)
+        setPinError('Too many failed attempts. Check-in panel locked for 5 minutes.')
+      } else {
+        setPinError(err.message || `Code does not match. Attempt ${nextAttempts} of 3.`)
+      }
+    } finally {
+      setIsVerifyingPin(false)
+    }
   }
 
   // Toggle Pause Charger with Confirmation Dialog

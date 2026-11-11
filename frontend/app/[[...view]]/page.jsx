@@ -140,7 +140,7 @@ export default function Page() {
 
     // 5. DRIVER PORTAL SUB-SECTIONS (/driver/...)
     if (view === 'driver') {
-      if (subSection === 'ticket' || subSection === 'ticket-qr') {
+      if (subSection === 'ticket' || subSection === 'ticket-qr' || subSection === 'bookings') {
         return <TicketView />
       }
       if (
