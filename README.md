@@ -4,7 +4,7 @@
 
 **Team Name:** Bytespace  
 **Trainer:** Akash J  
-**Team Members:** Sharan Prashan, Kishore D, Mukesh G, Uganthan M  
+**Team Members:** Sharan Prashanth S, Kishore D, Mukesh G, Uganthan M  
 
 ---
 
