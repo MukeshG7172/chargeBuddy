@@ -344,7 +344,7 @@ export default function TicketView() {
           </div>
           <button
             type="button"
-            onClick={() => router.push('/driver/live-session')}
+            onClick={() => router.push(booking?.id ? `/driver/live-session?bookingId=${booking.id}` : '/driver/live-session')}
             style={{
               padding: '8px 16px',
               borderRadius: '6px',

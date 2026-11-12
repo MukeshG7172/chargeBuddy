@@ -8,6 +8,9 @@ import com.chargeshare.charger.entity.*;
 import com.chargeshare.charger.repository.ChargerRepository;
 import com.chargeshare.exception.ApiException;
 import com.chargeshare.security.UserPrincipal;
+import com.chargeshare.session.entity.ChargingSession;
+import com.chargeshare.session.entity.SessionStatus;
+import com.chargeshare.session.repository.SessionRepository;
 import com.chargeshare.user.entity.Role;
 import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
@@ -37,6 +40,7 @@ public class BookingService {
     private final ChargerRepository chargerRepository;
     private final VehicleRepository vehicleRepository;
     private final UserRepository userRepository;
+    private final SessionRepository sessionRepository;
     private final SecureRandom secureRandom = new SecureRandom();
 
     /**
@@ -67,10 +71,12 @@ public class BookingService {
 
         // 3. Fetch Charger
         Charger charger = chargerRepository.findById(request.getChargerId())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + request.getChargerId()));
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
+                        "Charger not found with ID: " + request.getChargerId()));
 
         if (charger.getStatus() == ChargerStatus.OFFLINE || charger.getStatus() == ChargerStatus.MAINTENANCE) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Charger is currently " + charger.getStatus() + " and unavailable for booking.");
+            throw new ApiException(HttpStatus.BAD_REQUEST,
+                    "Charger is currently " + charger.getStatus() + " and unavailable for booking.");
         }
 
         // 4. Quiet Hours Validation
@@ -85,12 +91,14 @@ public class BookingService {
 
         if (!conflicts.isEmpty()) {
             Booking conflicting = conflicts.get(0);
-            log.warn("Booking conflict detected for charger {}: requested [{} - {}] overlaps with existing booking {} [{} - {}]",
+            log.warn(
+                    "Booking conflict detected for charger {}: requested [{} - {}] overlaps with existing booking {} [{} - {}]",
                     charger.getId(), request.getStartTime(), request.getEndTime(),
                     conflicting.getId(), conflicting.getStartTime(), conflicting.getEndTime());
             throw new ApiException(HttpStatus.CONFLICT,
                     "Selected slot overlaps with an existing reservation (" +
-                    conflicting.getStartTime().toLocalTime() + " - " + conflicting.getEndTime().toLocalTime() + "). Please choose another time.");
+                            conflicting.getStartTime().toLocalTime() + " - " + conflicting.getEndTime().toLocalTime()
+                            + "). Please choose another time.");
         }
 
         // 7. Resolve Vehicle
@@ -125,7 +133,8 @@ public class BookingService {
      * Reschedule an existing booking to a new time window with concurrency check.
      */
     @Transactional
-    public BookingResponseDTO rescheduleBooking(UserPrincipal principal, String bookingId, RescheduleBookingRequestDTO request) {
+    public BookingResponseDTO rescheduleBooking(UserPrincipal principal, String bookingId,
+            RescheduleBookingRequestDTO request) {
         log.info("User {} rescheduling booking {} to [{} - {}]",
                 principal.getId(), bookingId, request.getNewStartTime(), request.getNewEndTime());
 
@@ -158,7 +167,8 @@ public class BookingService {
         }
 
         // Recalculate cost
-        BigDecimal newEstimatedCost = calculateEstimatedCost(charger, request.getNewStartTime(), request.getNewEndTime());
+        BigDecimal newEstimatedCost = calculateEstimatedCost(charger, request.getNewStartTime(),
+                request.getNewEndTime());
 
         booking.setStartTime(request.getNewStartTime());
         booking.setEndTime(request.getNewEndTime());
@@ -234,9 +244,29 @@ public class BookingService {
         // Mark checked in and activate session
         booking.setIsCheckedIn(true);
         booking.setStatus(BookingStatus.IN_PROGRESS);
-        bookingRepository.save(booking);
+        Booking savedBooking = bookingRepository.save(booking);
 
-        log.info("Handshake OTP verified successfully for booking {}. Relay activated.", booking.getId());
+        // Create or activate ChargingSession
+        ChargingSession session = sessionRepository.findByBookingId(savedBooking.getId()).orElse(null);
+        if (session == null) {
+            session = ChargingSession.builder()
+                    .booking(savedBooking)
+                    .actualStartTime(LocalDateTime.now())
+                    .initialSocPercent(22.0)
+                    .energyDeliveredKwh(0.0)
+                    .totalAmount(BigDecimal.ZERO)
+                    .sessionStatus(SessionStatus.STARTED)
+                    .build();
+            session = sessionRepository.save(session);
+        } else if (session.getSessionStatus() == SessionStatus.TERMINATED) {
+            session.setSessionStatus(SessionStatus.STARTED);
+            session.setActualStartTime(LocalDateTime.now());
+            session.setActualEndTime(null);
+            session = sessionRepository.save(session);
+        }
+
+        log.info("Handshake OTP verified successfully for booking {}. Session {} activated.", savedBooking.getId(),
+                session.getId());
 
         String vehicleDesc = booking.getVehicle() != null ? booking.getVehicle().getMakeModel() : "Electric Vehicle";
         String driverName = booking.getDriver() != null ? booking.getDriver().getFullName() : "EV Driver";
@@ -244,12 +274,14 @@ public class BookingService {
         return VerifyOtpResponseDTO.builder()
                 .success(true)
                 .bookingId(booking.getId())
+                .sessionId(session.getId())
                 .driverName(driverName)
                 .vehicleModel(vehicleDesc)
                 .chargerTitle(booking.getCharger().getTitle())
                 .startTime(booking.getStartTime())
                 .endTime(booking.getEndTime())
-                .message("Code " + request.getCheckinOtp() + " Validated! Driver " + driverName + " (" + vehicleDesc + ") confirmed. Power relay unlocked.")
+                .message("Code " + request.getCheckinOtp() + " Validated! Driver " + driverName + " (" + vehicleDesc
+                        + ") confirmed. Power relay unlocked.")
                 .build();
     }
 
@@ -344,16 +376,18 @@ public class BookingService {
                     } else {
                         // Overnight window, e.g. 22:00 to 06:00
                         inQuiet = sTime.isAfter(qStart) || sTime.isBefore(qEnd) ||
-                                  eTime.isAfter(qStart) || eTime.isBefore(qEnd);
+                                eTime.isAfter(qStart) || eTime.isBefore(qEnd);
                     }
 
                     if (inQuiet) {
                         String policy = q.getReason() != null ? q.getReason() : "Neighborhood quiet hours policy";
                         throw new ApiException(HttpStatus.BAD_REQUEST,
-                                "Selected time overlaps with host quiet hours (" + q.getQuietStart() + " - " + q.getQuietEnd() + "): " + policy);
+                                "Selected time overlaps with host quiet hours (" + q.getQuietStart() + " - "
+                                        + q.getQuietEnd() + "): " + policy);
                     }
                 } catch (Exception ex) {
-                    if (ex instanceof ApiException) throw (ApiException) ex;
+                    if (ex instanceof ApiException)
+                        throw (ApiException) ex;
                     log.warn("Could not parse quiet hours: {}", ex.getMessage());
                 }
             }
@@ -396,7 +430,8 @@ public class BookingService {
         if (vehicleId != null && !vehicleId.isBlank()) {
             return vehicleRepository.findById(vehicleId)
                     .filter(v -> v.getUser().getId().equals(driver.getId()))
-                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vehicle not found or does not belong to driver."));
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND,
+                            "Vehicle not found or does not belong to driver."));
         }
 
         // Try default vehicle
@@ -441,9 +476,14 @@ public class BookingService {
                 .driverName(b.getDriver() != null ? b.getDriver().getFullName() : null)
                 .driverEmail(b.getDriver() != null ? b.getDriver().getEmail() : null)
                 .driverPhone(b.getDriver() != null ? b.getDriver().getPhoneNumber() : null)
-                .hostId(b.getCharger() != null && b.getCharger().getHost() != null ? b.getCharger().getHost().getId() : null)
-                .hostName(b.getCharger() != null && b.getCharger().getHost() != null ? b.getCharger().getHost().getFullName() : null)
-                .hostPhone(b.getCharger() != null && b.getCharger().getHost() != null ? b.getCharger().getHost().getPhoneNumber() : null)
+                .hostId(b.getCharger() != null && b.getCharger().getHost() != null ? b.getCharger().getHost().getId()
+                        : null)
+                .hostName(b.getCharger() != null && b.getCharger().getHost() != null
+                        ? b.getCharger().getHost().getFullName()
+                        : null)
+                .hostPhone(b.getCharger() != null && b.getCharger().getHost() != null
+                        ? b.getCharger().getHost().getPhoneNumber()
+                        : null)
                 .chargerId(b.getCharger() != null ? b.getCharger().getId() : null)
                 .chargerTitle(b.getCharger() != null ? b.getCharger().getTitle() : null)
                 .chargerAddress(b.getCharger() != null ? b.getCharger().getAddress() : null)
@@ -463,4 +503,3 @@ public class BookingService {
                 .build();
     }
 }
-
