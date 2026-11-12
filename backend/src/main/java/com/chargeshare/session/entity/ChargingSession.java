@@ -49,10 +49,26 @@ public class ChargingSession {
     @Column(name = "\"sessionStatus\"", columnDefinition = "SessionStatus")
     private SessionStatus sessionStatus;
 
-    @Column(name = "\"createdAt\"", insertable = false, updatable = false)
+    @Column(name = "\"createdAt\"")
     private LocalDateTime createdAt;
 
-    @Column(name = "\"updatedAt\"", insertable = false, updatable = false)
+    @Column(name = "\"updatedAt\"")
     private LocalDateTime updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) createdAt = LocalDateTime.now();
+        if (updatedAt == null) updatedAt = LocalDateTime.now();
+        if (actualStartTime == null) actualStartTime = LocalDateTime.now();
+        if (initialSocPercent == null) initialSocPercent = 20.0;
+        if (energyDeliveredKwh == null) energyDeliveredKwh = 0.0;
+        if (totalAmount == null) totalAmount = BigDecimal.ZERO;
+        if (sessionStatus == null) sessionStatus = SessionStatus.STARTED;
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = LocalDateTime.now();
+    }
 }
 

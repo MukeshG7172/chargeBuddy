@@ -8,6 +8,9 @@ import com.chargeshare.charger.entity.*;
 import com.chargeshare.charger.repository.ChargerRepository;
 import com.chargeshare.exception.ApiException;
 import com.chargeshare.security.UserPrincipal;
+import com.chargeshare.session.entity.ChargingSession;
+import com.chargeshare.session.entity.SessionStatus;
+import com.chargeshare.session.repository.SessionRepository;
 import com.chargeshare.user.entity.Role;
 import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
@@ -37,6 +40,7 @@ public class BookingService {
     private final ChargerRepository chargerRepository;
     private final VehicleRepository vehicleRepository;
     private final UserRepository userRepository;
+    private final SessionRepository sessionRepository;
     private final SecureRandom secureRandom = new SecureRandom();
 
     /**
@@ -234,9 +238,28 @@ public class BookingService {
         // Mark checked in and activate session
         booking.setIsCheckedIn(true);
         booking.setStatus(BookingStatus.IN_PROGRESS);
-        bookingRepository.save(booking);
+        Booking savedBooking = bookingRepository.save(booking);
 
-        log.info("Handshake OTP verified successfully for booking {}. Relay activated.", booking.getId());
+        // Create or activate ChargingSession
+        ChargingSession session = sessionRepository.findByBookingId(savedBooking.getId()).orElse(null);
+        if (session == null) {
+            session = ChargingSession.builder()
+                    .booking(savedBooking)
+                    .actualStartTime(LocalDateTime.now())
+                    .initialSocPercent(22.0)
+                    .energyDeliveredKwh(0.0)
+                    .totalAmount(BigDecimal.ZERO)
+                    .sessionStatus(SessionStatus.STARTED)
+                    .build();
+            session = sessionRepository.save(session);
+        } else if (session.getSessionStatus() == SessionStatus.TERMINATED) {
+            session.setSessionStatus(SessionStatus.STARTED);
+            session.setActualStartTime(LocalDateTime.now());
+            session.setActualEndTime(null);
+            session = sessionRepository.save(session);
+        }
+
+        log.info("Handshake OTP verified successfully for booking {}. Session {} activated.", savedBooking.getId(), session.getId());
 
         String vehicleDesc = booking.getVehicle() != null ? booking.getVehicle().getMakeModel() : "Electric Vehicle";
         String driverName = booking.getDriver() != null ? booking.getDriver().getFullName() : "EV Driver";
@@ -244,6 +267,7 @@ public class BookingService {
         return VerifyOtpResponseDTO.builder()
                 .success(true)
                 .bookingId(booking.getId())
+                .sessionId(session.getId())
                 .driverName(driverName)
                 .vehicleModel(vehicleDesc)
                 .chargerTitle(booking.getCharger().getTitle())

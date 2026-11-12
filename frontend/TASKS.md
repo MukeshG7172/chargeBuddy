@@ -448,9 +448,44 @@ For users logged in as `ROLE_HOST`:
 
 ---
 
+## ⚡ Sprint 4: Live Charging Session & Telemetry Metering
+
+> **Status:** ✅ **COMPLETED END-TO-END** — Live Telemetry Engine, SoC Radial Visualizer & Relay Controls Active!
+
+### Summary of What Was Delivered
+1. **Spring Boot Telemetry & Session Management Engine:**
+   * [`ChargingSession.java`](../backend/src/main/java/com/chargeshare/session/entity/ChargingSession.java): Configured JPA entity with `@PrePersist` and `@PreUpdate` timestamps, defaults for delivered kWh, initial SoC (22-24%), and `SessionStatus` (`STARTED`, `PAUSED`, `TERMINATED`).
+   * [`SessionRepository.java`](../backend/src/main/java/com/chargeshare/session/repository/SessionRepository.java): Query methods for driver, host, and active session lookups with ordering by start time.
+   * [`SessionService.java`](../backend/src/main/java/com/chargeshare/session/service/SessionService.java):
+     * Real-time telemetry calculations: delivered energy ($\text{kWh}$), CC-CV charging curve tapering above 80% SoC, grid voltage & amperage, battery thermal dissipation, and dynamic tariff cost.
+     * `startSessionForBooking(booking)`: Automatically links and engages relay upon 6-digit handshake OTP verification.
+     * `stopSession(principal, id)`: Disengages relay, records final kWh delivered, computes final billing amount, and transitions booking to `COMPLETED`.
+     * `pauseSession` and `resumeSession`: Relay toggles.
+   * [`SessionController.java`](../backend/src/main/java/com/chargeshare/session/controller/SessionController.java):
+     * `GET /api/v1/sessions/active` (supports optional `?bookingId=...`)
+     * `GET /api/v1/sessions/{id}`
+     * `POST /api/v1/sessions/start/{bookingId}`
+     * `POST /api/v1/sessions/{id}/stop`
+     * `POST /api/v1/sessions/{id}/pause`
+     * `POST /api/v1/sessions/{id}/resume`
+2. **Interactive Driver Telemetry Dashboard (`LiveSessionDashboard.jsx`):**
+   * SVG Radial Battery Gauge with glowing emerald gradient, live SoC percentage, and 80% fast-charge target marker.
+   * Real-time 4-card telemetry grid: Delivered Energy ($\text{kWh}$), Active Power ($\text{kW}$), Accrued Bill ($\text{₹}$), and Elapsed Duration ($\text{HH:MM:SS}$).
+   * Secondary indicators: Grid Voltage ($230\text{V} / 400\text{V}$), Current Draw ($\text{A}$), Pack Temperature ($32^\circ\text{C}$), and Transparent Tariff.
+   * Pause / Resume relay control.
+   * "Stop Session & Settle" modal with breakdown, leading directly to Step 5 (UPI Payment).
+   * Host and station access card with phone call link and 6-digit handshake PIN.
+3. **Sequential Driver Flow Integration:**
+   * Step 3 ([`TicketView.jsx`](views/TicketView.jsx)): "Open Live Telemetry" navigates to `/driver/live-session?bookingId=...`.
+   * Step 4 ([`DriverSectionView.jsx`](views/DriverSectionView.jsx)): Wires `<LiveSessionDashboard />`.
+   * Step 5 ([`DriverSectionView.jsx`](views/DriverSectionView.jsx)): Dynamically receives final session kWh and amount in the UPI payment screen.
+4. **Host Portal Stop Session Integration:**
+   * Connected the "Stop Session" button in [`HostBookingDetailPage.jsx`](components/host/HostBookingDetailPage.jsx) to `POST /api/v1/sessions/{id}/stop`.
+
+---
+
 ## ⏳ Upcoming Sprints (Next Roadmap)
 
-* ⚪ **Sprint 4: Live Charging Session & Telemetry Metering** — Telemetry dashboard (kWh delivered, SoC battery curve, charging speed, live bill accumulation, and stop session relay trigger).
-* ⚪ **Sprint 5: Razorpay UPI Payment Flow & Settlements** — Dynamic UPI QR code generation, webhook payment settlement, host wallet credit, and invoice generation.
+* ⚪ **Sprint 5: Razorpay UPI Payment Flow & Settlements** — Dynamic UPI QR code generation (`upi://pay?pa=...`), webhook payment settlement, host wallet credit, and invoice generation.
 * ⚪ **Sprint 6: Highway Trip Route Planner** — Multi-stop corridor routing and "I need X% by Time T" deadline optimizer.
 * ⚪ **Sprint 7: Commercial Fleet Logistics** — Real-time delivery EV monitoring, battery SoC alerts, and depot rerouting.

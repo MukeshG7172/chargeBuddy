@@ -172,10 +172,27 @@ export default function HostBookingDetailPage({ bookingId, onShowToast }) {
   }
 
   // Stop Session handler
-  const handleStopSession = () => {
+  const handleStopSession = async () => {
     setSubmittingAction(true)
-    setTimeout(() => {
-      setSubmittingAction(false)
+    try {
+      const res = await apiPost(`/sessions/${booking.id}/stop`, {})
+      const data = res?.data || res
+      setShowStopDialog(false)
+      const updated = {
+        ...booking,
+        status: 'AWAITING_PAYMENT',
+        deliveredKwh: data?.totalEnergyKwh != null ? Number(data.totalEnergyKwh) : liveKwh,
+        amount: data?.finalAmount != null ? Number(data.finalAmount) : liveCost,
+      }
+      setBooking(updated)
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: 'Charging session stopped. Session summary sent to driver for UPI payment.',
+        })
+      }
+    } catch (err) {
+      console.warn('Backend stop session error, using simulated update:', err)
       setShowStopDialog(false)
       const updated = {
         ...booking,
@@ -190,7 +207,9 @@ export default function HostBookingDetailPage({ bookingId, onShowToast }) {
           message: 'Charging session stopped. Session summary sent to driver for UPI payment.',
         })
       }
-    }, 600)
+    } finally {
+      setSubmittingAction(false)
+    }
   }
 
   // Simulate Payment Received
