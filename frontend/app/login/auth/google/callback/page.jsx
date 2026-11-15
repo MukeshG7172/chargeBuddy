@@ -49,9 +49,13 @@ function GoogleCallbackContent() {
       let storedToken = null
       if (typeof window !== 'undefined') {
         try {
-          storedToken = localStorage.getItem('chargebuddy_token')
-          const uStr = localStorage.getItem('chargebuddy_user')
-          if (uStr) storedUser = JSON.parse(uStr)
+          storedToken =
+            window.localStorage.getItem('chargebuddy_token') ||
+            window.sessionStorage.getItem('chargebuddy_token')
+          const rawUser =
+            window.localStorage.getItem('chargebuddy_user') ||
+            window.sessionStorage.getItem('chargebuddy_user')
+          if (rawUser) storedUser = JSON.parse(rawUser)
         } catch {}
       }
 
@@ -129,9 +133,13 @@ function GoogleCallbackContent() {
         let storedToken = null
         if (typeof window !== 'undefined') {
           try {
-            storedToken = localStorage.getItem('chargebuddy_token')
-            const uStr = localStorage.getItem('chargebuddy_user')
-            if (uStr) storedUser = JSON.parse(uStr)
+            storedToken =
+              window.localStorage.getItem('chargebuddy_token') ||
+              window.sessionStorage.getItem('chargebuddy_token')
+            const rawUser =
+              window.localStorage.getItem('chargebuddy_user') ||
+              window.sessionStorage.getItem('chargebuddy_user')
+            if (rawUser) storedUser = JSON.parse(rawUser)
           } catch {}
         }
 

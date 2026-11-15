@@ -3,8 +3,33 @@
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'
 
+/** Token lives in localStorage ("Keep me signed in") or sessionStorage (tab only). */
+function readToken() {
+  if (typeof window === 'undefined') return null
+  try {
+    return window.localStorage.getItem('chargebuddy_token') || window.sessionStorage.getItem('chargebuddy_token')
+  } catch {
+    return null
+  }
+}
+
+/** Wipes any persisted credentials from both stores. */
+function clearToken() {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem('chargebuddy_token')
+    window.localStorage.removeItem('chargebuddy_user')
+    window.localStorage.removeItem('chargebuddy_session')
+    window.sessionStorage.removeItem('chargebuddy_token')
+    window.sessionStorage.removeItem('chargebuddy_user')
+    window.sessionStorage.removeItem('chargebuddy_session')
+  } catch {
+    // ignore
+  }
+}
+
 export async function apiRequest(endpoint, options = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('chargebuddy_token') : null
+  const token = readToken()
 
   const headers = {
     'Content-Type': 'application/json',
@@ -22,10 +47,8 @@ export async function apiRequest(endpoint, options = {}) {
 
     // Handle session expiration or unauthorized
     if (response.status === 401) {
+      clearToken()
       if (typeof window !== 'undefined') {
-        localStorage.removeItem('chargebuddy_token')
-        localStorage.removeItem('chargebuddy_user')
-        localStorage.removeItem('chargebuddy_session')
         if (window.location.pathname !== '/login' && window.location.pathname !== '/') {
           window.location.href = '/login'
         }

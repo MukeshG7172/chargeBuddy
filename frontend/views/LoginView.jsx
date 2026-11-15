@@ -1,25 +1,19 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { useRouter } from 'next/navigation'
 import {
   Zap,
   AlertCircle,
   X,
-  Truck,
-  ShieldCheck,
-  Sparkles,
   Loader2,
   Info,
-  ShieldLock,
-  BadgeCheck,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import RolePillToggle   from '@/components/auth/RolePillToggle'
 import RoleHintBanner   from '@/components/auth/RoleHintBanner'
-import PhoneInput       from '@/components/auth/PhoneInput'
 import EmailPinForm     from '@/components/auth/EmailPinForm'
 import SocialButtons    from '@/components/auth/SocialButtons'
+import DemoAccessPanel  from '@/components/auth/DemoAccessPanel'
 
 /* ─── Section data ─────────────────────────────────────────────────────────── */
 export const SECTIONS = {
@@ -69,6 +63,9 @@ export const SECTIONS = {
   },
 }
 
+/* ─── Demo accounts shown in the one-click demo panel ─────────────────────── */
+const DEMO_ACCOUNTS = [SECTIONS.driver, SECTIONS.host, SECTIONS.fleet, SECTIONS.admin]
+
 /* ─── Trust badges ─────────────────────────────────────────────────────────── */
 const TRUST_BADGES = [
   { icon: '🔐', text: '256-Bit Encrypted' },
@@ -78,7 +75,6 @@ const TRUST_BADGES = [
 
 /* ─── Main component ───────────────────────────────────────────────────────── */
 export default function LoginView({ initialSection = 'driver' }) {
-  const router = useRouter()
   const { login, register } = useAuth()
 
   /* Role state — pill only controls driver/host; fleet/admin via link */
@@ -90,17 +86,13 @@ export default function LoginView({ initialSection = 'driver' }) {
     if (initialSection && SECTIONS[initialSection]) setSection(initialSection)
   }, [initialSection])
 
-  /* Input mode: 'phone' (primary OTP) | 'email' (email+password) */
-  const [inputMode, setInputMode] = useState('phone')
-
-  /* Phone mode state */
-  const [phone, setPhone] = useState('')
-
-  /* Email/PIN mode state */
+  /* Email + password state */
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
+  const [rememberMe, setRememberMe] = useState(true)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [demoRole, setDemoRole]         = useState(null)
   const [error, setError]               = useState('')
   const [infoNotice, setInfoNotice]     = useState('')
 
@@ -139,35 +131,33 @@ export default function LoginView({ initialSection = 'driver' }) {
   const handleRoleChange = (roleKey) => {
     setSection(roleKey)
     clearMessages()
-    setPhone('')
     setEmail('')
     setPassword('')
   }
 
-  /* Email/PIN submit → AuthContext.login → POST /api/v1/auth/login */
+  /* Email + password submit → AuthContext.login → POST /api/v1/auth/login */
   const handleEmailSubmit = async (e) => {
     e.preventDefault()
     clearMessages()
+
+    if (!email.trim()) {
+      setError('Please enter your email address to continue.')
+      return
+    }
+    if (!password) {
+      setError('Please enter your password or PIN to continue.')
+      return
+    }
+
     setIsSubmitting(true)
     const sec = SECTIONS[section]
     try {
-      await login(email, password, sec.targetPath, sec.expectedRole)
+      await login(email, password, sec.targetPath, sec.expectedRole, { rememberMe })
     } catch (err) {
       setError(err.message || 'Authentication failed. Please verify your credentials.')
     } finally {
       setIsSubmitting(false)
     }
-  }
-
-  /* Phone OTP submit (placeholder — hook up your OTP backend as needed) */
-  const handlePhoneSubmit = async (e) => {
-    e.preventDefault()
-    clearMessages()
-    if (phone.length !== 10) {
-      setError('Please enter a valid 10-digit mobile number.')
-      return
-    }
-    setInfoNotice(`OTP sent to +91 ${phone}. Enter it on the next screen.`)
   }
 
   const handleGoogleSignIn = () => {
@@ -180,16 +170,22 @@ export default function LoginView({ initialSection = 'driver' }) {
       `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scope}&access_type=offline&prompt=select_account`
   }
 
-  const handleDemoLogin = async () => {
+  /* One-click demo sign-in — jumps straight into the selected portal */
+  const handleDemoLogin = async (roleKey) => {
     clearMessages()
+    const sec = SECTIONS[roleKey] || SECTIONS.driver
+
+    setSection(sec.id)
+    setDemoRole(sec.id)
     setIsSubmitting(true)
-    const sec = SECTIONS[section]
+
     try {
-      await login(sec.defaultEmail, sec.defaultPin, sec.targetPath, sec.expectedRole)
+      await login(sec.defaultEmail, sec.defaultPin, sec.targetPath, sec.expectedRole, { rememberMe })
     } catch (err) {
       setError(err.message || 'Demo authentication failed.')
     } finally {
       setIsSubmitting(false)
+      setDemoRole(null)
     }
   }
 
@@ -341,31 +337,21 @@ export default function LoginView({ initialSection = 'driver' }) {
             )}
           </div>
 
-          {/* Input form */}
-          <form
-            onSubmit={inputMode === 'phone' ? handlePhoneSubmit : handleEmailSubmit}
-            className="cb-auth-form-new"
-          >
-            {inputMode === 'phone' ? (
-              <PhoneInput
-                value={phone}
-                onChange={setPhone}
-                onSwitchToEmail={() => { clearMessages(); setInputMode('email') }}
-              />
-            ) : (
-              <EmailPinForm
-                email={email}
-                password={password}
-                onEmailChange={setEmail}
-                onPasswordChange={setPassword}
-                onSwitchToPhone={() => { clearMessages(); setInputMode('phone') }}
-                onForgotClick={() =>
-                  setInfoNotice(
-                    `Need credentials? Click "Demo Login" below or contact support@chargebuddy.in.`
-                  )
-                }
-              />
-            )}
+          {/* Email + password form */}
+          <form onSubmit={handleEmailSubmit} className="cb-auth-form-new">
+            <EmailPinForm
+              email={email}
+              password={password}
+              onEmailChange={setEmail}
+              onPasswordChange={setPassword}
+              rememberMe={rememberMe}
+              onRememberChange={setRememberMe}
+              onForgotClick={() =>
+                setInfoNotice(
+                  `Need credentials? Use one of the demo accounts below, or contact support@chargebuddy.in.`
+                )
+              }
+            />
 
             {/* Primary CTA */}
             <button
@@ -379,8 +365,6 @@ export default function LoginView({ initialSection = 'driver' }) {
                   <Loader2 size={16} className="cb-spin" />
                   <span>Authenticating…</span>
                 </span>
-              ) : inputMode === 'phone' ? (
-                'Send Verification OTP →'
               ) : (
                 `Sign in as ${activeSection.roleTitle} →`
               )}
@@ -409,17 +393,14 @@ export default function LoginView({ initialSection = 'driver' }) {
           </p>
         </div>
 
-        {/* Demo login */}
-        <button
-          type="button"
-          id="cb-demo-login-btn"
-          className="cb-demo-login-btn"
-          onClick={handleDemoLogin}
+        {/* Demo sign-in — one click per portal */}
+        <DemoAccessPanel
+          accounts={DEMO_ACCOUNTS}
+          activeRole={section}
+          onSelect={handleDemoLogin}
           disabled={isSubmitting}
-        >
-          <Sparkles size={13} />
-          <span>Sign in with Demo {activeSection.roleTitle} ({activeSection.defaultEmail})</span>
-        </button>
+          loadingRole={demoRole}
+        />
 
         {/* Sign up link */}
         <p className="cb-signup-row">

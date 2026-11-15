@@ -4680,6 +4680,141 @@
 .cb-demo-login-btn:hover { background: rgba(255,255,255,0.18); color: #fff; }
 .cb-demo-login-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* Demo access panel — one-click sign-in per portal */
+.cb-demo-access {
+  width: 100%;
+  max-width: 440px;
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cb-demo-access-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 2px;
+}
+.cb-demo-access-badge {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  background: rgba(0,200,83,0.16);
+  border: 1px solid rgba(0,200,83,0.35);
+  color: #00C853;
+  flex-shrink: 0;
+}
+.cb-demo-access-title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.9);
+}
+.cb-demo-access-sub {
+  font-size: 11px;
+  font-weight: 500;
+  color: rgba(255,255,255,0.45);
+}
+.cb-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cb-demo-role-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  border: 1px solid rgba(255,255,255,0.14);
+  background: rgba(255,255,255,0.08);
+  backdrop-filter: blur(6px);
+  border-radius: 14px;
+  padding: 9px 11px;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s, transform 0.15s;
+}
+.cb-demo-role-btn:hover:not(:disabled) {
+  background: rgba(255,255,255,0.16);
+  border-color: rgba(0,200,83,0.5);
+  transform: translateY(-1px);
+}
+.cb-demo-role-btn.is-active {
+  border-color: rgba(0,200,83,0.65);
+  background: rgba(0,200,83,0.14);
+}
+.cb-demo-role-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+.cb-demo-role-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(255,255,255,0.12);
+  color: #00C853;
+  flex-shrink: 0;
+}
+.cb-demo-role-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.cb-demo-role-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+}
+.cb-demo-role-email {
+  font-size: 10px;
+  font-weight: 500;
+  color: rgba(255,255,255,0.55);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cb-demo-role-pin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: rgba(255,255,255,0.8);
+  background: rgba(0,0,0,0.3);
+  border-radius: 8px;
+  padding: 3px 7px;
+  flex-shrink: 0;
+}
+
+/* Keep me signed in */
+.cb-keep-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.cb-keep-checkbox {
+  accent-color: #00C853;
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.cb-keep-text {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6B7280;
+  transition: color 0.15s;
+}
+.cb-keep-row:hover .cb-keep-text { color: #374151; }
+
 /* Sign-up row */
 .cb-signup-row { margin-top: 10px; font-size: 12px; color: rgba(255,255,255,0.6); text-align: center; }
 .cb-signup-link { font-weight: 700; color: #00C853; text-decoration: none; transition: opacity 0.15s; }
@@ -4796,6 +4931,8 @@
   .cb-login-main { padding: 24px 12px 16px; }
   .cb-login-brand-title { font-size: 28px; }
   .cb-auth-card { padding: 18px; border-radius: 20px; }
+  .cb-demo-grid { grid-template-columns: 1fr; }
+  .cb-demo-access-sub { display: none; }
   .cb-login-footer { padding: 10px 16px; }
   .cb-footer-copy { display: none; }
 }

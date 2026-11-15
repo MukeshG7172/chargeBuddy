@@ -7,6 +7,76 @@ import { supabase } from '@/lib/supabaseClient'
 
 const AuthContext = createContext(null)
 
+/* ─── Session persistence helpers ───────────────────────────────────────────
+ * "Keep me signed in" ON  → credentials live in localStorage (survive restart)
+ * "Keep me signed in" OFF → credentials live in sessionStorage (tab scoped)
+ * ------------------------------------------------------------------------- */
+const PERSIST_KEYS = ['chargebuddy_token', 'chargebuddy_user', 'chargebuddy_session']
+
+const parseStoredUser = (raw) => {
+  if (!raw) return null
+  try {
+    return JSON.parse(raw)
+  } catch {
+    return null
+  }
+}
+
+/** Reads the persisted session from localStorage, falling back to sessionStorage. */
+const readPersistedSession = () => {
+  if (typeof window === 'undefined') return { token: null, user: null, mode: 'local' }
+  try {
+    const localToken = window.localStorage.getItem('chargebuddy_token')
+    if (localToken) {
+      return {
+        token: localToken,
+        user: parseStoredUser(window.localStorage.getItem('chargebuddy_user')),
+        mode: 'local',
+      }
+    }
+
+    const sessionToken = window.sessionStorage.getItem('chargebuddy_token')
+    if (sessionToken) {
+      return {
+        token: sessionToken,
+        user: parseStoredUser(window.sessionStorage.getItem('chargebuddy_user')),
+        mode: 'session',
+      }
+    }
+  } catch {
+    // Storage unavailable (private browsing) — treat as unauthenticated
+  }
+  return { token: null, user: null, mode: 'local' }
+}
+
+/** Writes the session into the requested store and clears the other one. */
+const persistSession = (mode, { token, user, session }) => {
+  if (typeof window === 'undefined') return
+  const target = mode === 'session' ? window.sessionStorage : window.localStorage
+  const other = mode === 'session' ? window.localStorage : window.sessionStorage
+  try {
+    PERSIST_KEYS.forEach((key) => other.removeItem(key))
+    if (token) target.setItem('chargebuddy_token', token)
+    if (user) target.setItem('chargebuddy_user', JSON.stringify(user))
+    if (session) target.setItem('chargebuddy_session', JSON.stringify(session))
+  } catch {
+    // Storage unavailable — session stays in memory for this page only
+  }
+}
+
+/** Removes every persisted credential from both stores. */
+const clearPersistedSession = () => {
+  if (typeof window === 'undefined') return
+  try {
+    PERSIST_KEYS.forEach((key) => {
+      window.localStorage.removeItem(key)
+      window.sessionStorage.removeItem(key)
+    })
+  } catch {
+    // ignore
+  }
+}
+
 export function AuthProvider({ children }) {
   const router = useRouter()
   const [user, setUser] = useState(null)
@@ -17,6 +87,8 @@ export function AuthProvider({ children }) {
   const [authStatus, setAuthStatus] = useState('LOADING') // 'LOADING' | 'AUTHENTICATED_ADMIN' | 'AUTHENTICATED_DRIVER' | 'UNAUTHENTICATED' | 'ERROR'
 
   const isValidatingRef = useRef(false)
+  /* 'local' = remember me across restarts | 'session' = tab scoped only */
+  const storageModeRef = useRef('local')
 
   // Determine landing route for role
   const getRoleRoute = useCallback((role) => {
@@ -74,7 +146,14 @@ export function AuthProvider({ children }) {
       setSession(currentSupabaseSession || null)
 
       // 2. Determine JWT token to use for backend communication
-      let activeToken = existingToken || (typeof window !== 'undefined' ? localStorage.getItem('chargebuddy_token') : null)
+      const persisted = readPersistedSession()
+      if (explicitSupabaseSession) {
+        storageModeRef.current = 'local'
+      } else if (persisted.token) {
+        storageModeRef.current = persisted.mode
+      }
+
+      let activeToken = existingToken || persisted.token
       if (!activeToken && currentSupabaseSession?.access_token) {
         activeToken = currentSupabaseSession.access_token
       }
@@ -97,11 +176,7 @@ export function AuthProvider({ children }) {
           profile = res.data || res
         } catch (fetchErr) {
           console.warn('[AUTH] Session token rejected by backend:', fetchErr.message)
-          if (typeof window !== 'undefined') {
-            localStorage.removeItem('chargebuddy_token')
-            localStorage.removeItem('chargebuddy_user')
-            localStorage.removeItem('chargebuddy_session')
-          }
+          clearPersistedSession()
           setToken(null)
           setUser(null)
           setAuthStatus('UNAUTHENTICATED')
@@ -128,21 +203,18 @@ export function AuthProvider({ children }) {
         return null
       }
 
-      // 5. Update local storage and context state
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('chargebuddy_token', activeToken)
-        localStorage.setItem('chargebuddy_user', JSON.stringify(profile))
-        localStorage.setItem(
-          'chargebuddy_session',
-          JSON.stringify({
-            role: (profile.role || '').toLowerCase().replace('role_', ''),
-            name: profile.fullName,
-            email: profile.email,
-            loggedInAt: new Date().toISOString(),
-            token: activeToken,
-          })
-        )
-      }
+      // 5. Update persisted storage and context state
+      persistSession(storageModeRef.current, {
+        token: activeToken,
+        user: profile,
+        session: {
+          role: (profile.role || '').toLowerCase().replace('role_', ''),
+          name: profile.fullName,
+          email: profile.email,
+          loggedInAt: new Date().toISOString(),
+          token: activeToken,
+        },
+      })
 
       setToken(activeToken)
       setUser(profile)
@@ -166,17 +238,7 @@ export function AuthProvider({ children }) {
     let isMounted = true
 
     const init = async () => {
-      let storedToken = null
-      let storedUser = null
-      if (typeof window !== 'undefined') {
-        try {
-          storedToken = localStorage.getItem('chargebuddy_token')
-          const uStr = localStorage.getItem('chargebuddy_user')
-          if (uStr) storedUser = JSON.parse(uStr)
-        } catch {
-          // ignore parsing error
-        }
-      }
+      const { token: storedToken, user: storedUser } = readPersistedSession()
 
       if (isMounted) {
         await validateAndSyncSession(storedToken, storedUser)
@@ -190,11 +252,7 @@ export function AuthProvider({ children }) {
       if (!isMounted) return
 
       if (event === 'SIGNED_OUT') {
-        if (typeof window !== 'undefined') {
-          localStorage.removeItem('chargebuddy_token')
-          localStorage.removeItem('chargebuddy_user')
-          localStorage.removeItem('chargebuddy_session')
-        }
+        clearPersistedSession()
         setToken(null)
         setUser(null)
         setSession(null)
@@ -230,8 +288,10 @@ export function AuthProvider({ children }) {
     }
   }, [getRoleRoute, router])
 
-  // Standard Login handler
-  const login = async (email, passwordOrPin, explicitRoute = null, expectedRole = null) => {
+  // Standard Login handler (email + password / Quick PIN)
+  // options: { rememberMe } — persist across restarts (localStorage) or tab only (sessionStorage)
+  const login = async (email, passwordOrPin, explicitRoute = null, expectedRole = null, options = {}) => {
+    const rememberMe = options?.rememberMe !== false
     setLoading(true)
     setAuthError(null)
 
@@ -272,20 +332,18 @@ export function AuthProvider({ children }) {
       // Validate against the backend role endpoint
       const status = await validateBackendRoleEndpoint(userProfile.role, jwtToken)
 
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('chargebuddy_token', jwtToken)
-        localStorage.setItem('chargebuddy_user', JSON.stringify(userProfile))
-        localStorage.setItem(
-          'chargebuddy_session',
-          JSON.stringify({
-            role: (userProfile.role || '').toLowerCase().replace('role_', ''),
-            name: userProfile.fullName,
-            email: userProfile.email,
-            loggedInAt: new Date().toISOString(),
-            token: jwtToken,
-          })
-        )
-      }
+      storageModeRef.current = rememberMe ? 'local' : 'session'
+      persistSession(storageModeRef.current, {
+        token: jwtToken,
+        user: userProfile,
+        session: {
+          role: (userProfile.role || '').toLowerCase().replace('role_', ''),
+          name: userProfile.fullName,
+          email: userProfile.email,
+          loggedInAt: new Date().toISOString(),
+          token: jwtToken,
+        },
+      })
 
       setToken(jwtToken)
       setUser(userProfile)
@@ -332,20 +390,18 @@ export function AuthProvider({ children }) {
       // Validate role with backend endpoint before completing navigation
       const status = await validateBackendRoleEndpoint(userProfile.role, jwtToken)
 
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('chargebuddy_token', jwtToken)
-        localStorage.setItem('chargebuddy_user', JSON.stringify(userProfile))
-        localStorage.setItem(
-          'chargebuddy_session',
-          JSON.stringify({
-            role: (userProfile.role || '').toLowerCase().replace('role_', ''),
-            name: userProfile.fullName,
-            email: userProfile.email,
-            loggedInAt: new Date().toISOString(),
-            token: jwtToken,
-          })
-        )
-      }
+      storageModeRef.current = 'local'
+      persistSession('local', {
+        token: jwtToken,
+        user: userProfile,
+        session: {
+          role: (userProfile.role || '').toLowerCase().replace('role_', ''),
+          name: userProfile.fullName,
+          email: userProfile.email,
+          loggedInAt: new Date().toISOString(),
+          token: jwtToken,
+        },
+      })
 
       setToken(jwtToken)
       setUser(userProfile)
@@ -376,8 +432,8 @@ export function AuthProvider({ children }) {
       const userProfile = authData.user || authData
 
       if (jwtToken && typeof window !== 'undefined') {
-        localStorage.setItem('chargebuddy_token', jwtToken)
-        localStorage.setItem('chargebuddy_user', JSON.stringify(userProfile))
+        storageModeRef.current = 'local'
+        persistSession('local', { token: jwtToken, user: userProfile })
         setToken(jwtToken)
         setUser(userProfile)
         setAuthStatus(await validateBackendRoleEndpoint(userProfile.role, jwtToken))
@@ -402,9 +458,7 @@ export function AuthProvider({ children }) {
       await supabase.auth.signOut().catch(() => null)
     } finally {
       if (typeof window !== 'undefined') {
-        localStorage.removeItem('chargebuddy_token')
-        localStorage.removeItem('chargebuddy_user')
-        localStorage.removeItem('chargebuddy_session')
+        clearPersistedSession()
         setToken(null)
         setUser(null)
         setSession(null)
@@ -427,7 +481,8 @@ export function AuthProvider({ children }) {
       const response = await apiRequest('/auth/me')
       const profile = response.data || response
       if (typeof window !== 'undefined') {
-        localStorage.setItem('chargebuddy_user', JSON.stringify(profile))
+        const store = storageModeRef.current === 'session' ? window.sessionStorage : window.localStorage
+        store.setItem('chargebuddy_user', JSON.stringify(profile))
       }
       setUser(profile)
       return profile
@@ -442,7 +497,8 @@ export function AuthProvider({ children }) {
     setUser((prev) => {
       const next = { ...prev, ...patch }
       if (typeof window !== 'undefined') {
-        localStorage.setItem('chargebuddy_user', JSON.stringify(next))
+        const store = storageModeRef.current === 'session' ? window.sessionStorage : window.localStorage
+        store.setItem('chargebuddy_user', JSON.stringify(next))
       }
       return next
     })

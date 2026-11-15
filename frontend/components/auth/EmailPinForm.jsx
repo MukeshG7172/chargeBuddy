@@ -4,22 +4,24 @@ import { useState } from 'react'
 import { Mail, Lock, Eye, EyeOff } from 'lucide-react'
 
 /**
- * EmailPinForm — email + password/PIN form.
+ * EmailPinForm — email + password/PIN form (primary sign-in method).
  * Props:
- *   email           string
- *   password        string
- *   onEmailChange   fn(val)
- *   onPasswordChange fn(val)
- *   onSwitchToPhone fn()       — switches back to phone/OTP primary mode
- *   activeSectionName string   — e.g. "Driver" for the forgot hint
+ *   email             string
+ *   password          string
+ *   onEmailChange     fn(val)
+ *   onPasswordChange  fn(val)
+ *   onForgotClick     fn()       — forgot password hint
+ *   rememberMe        bool       — "Keep me signed in" state
+ *   onRememberChange  fn(bool)   — omit the checkbox entirely when not provided
  */
 export default function EmailPinForm({
   email,
   password,
   onEmailChange,
   onPasswordChange,
-  onSwitchToPhone,
   onForgotClick,
+  rememberMe = true,
+  onRememberChange,
 }) {
   const [showPassword, setShowPassword] = useState(false)
 
@@ -83,17 +85,19 @@ export default function EmailPinForm({
         </div>
       </div>
 
-      {/* Switch back to phone mode */}
-      <div className="cb-switch-mode-row">
-        <span className="cb-switch-mode-text">Prefer OTP? </span>
-        <button
-          type="button"
-          className="cb-otp-switch-link"
-          onClick={onSwitchToPhone}
-        >
-          Use mobile number instead
-        </button>
-      </div>
+      {/* Keep me signed in */}
+      {onRememberChange && (
+        <label className="cb-keep-row">
+          <input
+            id="cb-keep-signed-in"
+            type="checkbox"
+            className="cb-keep-checkbox"
+            checked={rememberMe}
+            onChange={(e) => onRememberChange(e.target.checked)}
+          />
+          <span className="cb-keep-text">Keep me signed in</span>
+        </label>
+      )}
     </div>
   )
 }
