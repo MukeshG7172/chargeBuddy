@@ -8,6 +8,7 @@ import HostOverviewPage from '@/components/host/HostOverviewPage'
 import HostChargersPage from '@/components/host/HostChargersPage'
 import HostAddChargerPage from '@/components/host/HostAddChargerPage'
 import HostChargerSettingsPage from '@/components/host/HostChargerSettingsPage'
+import ChargerSetupView from '@/views/ChargerSetupView'
 import HostAvailabilityPage from '@/components/host/HostAvailabilityPage'
 import HostBookingsPage from '@/components/host/HostBookingsPage'
 import HostBookingDetailPage from '@/components/host/HostBookingDetailPage'
@@ -92,7 +93,13 @@ export default function HostView({ section: propSection, segments: propSegments 
   else if (subSection === 'profile') currentSidebarKey = 'profile'
   else if (subSection === 'verification') currentSidebarKey = 'overview'
 
-  const showToast = (toast) => {
+  // Accepts either (message, type) or ({ message, type }) so every child page
+  // can raise a toast through the same channel.
+  const showToast = (toast, type) => {
+    if (typeof toast === 'string') {
+      setToastNotification({ message: toast, type: type || 'success' })
+      return
+    }
     setToastNotification(toast)
   }
 
@@ -115,8 +122,18 @@ export default function HostView({ section: propSection, segments: propSegments 
       )
     }
 
-    // H3: Add charger (/host/chargers/new)
+    // H3: Add charger — redesigned 2-step wizard (/host/chargers/new)
     if (subSection === 'chargers' && subId === 'new') {
+      return <HostAddChargerPage onShowToast={showToast} />
+    }
+
+    // H3b: Charger setup — edit an existing listing (/host/chargers/[id]/setup)
+    if (subSection === 'chargers' && subId && subAction === 'setup') {
+      return <ChargerSetupView chargerId={subId} onShowToast={showToast} />
+    }
+
+    // H3c: Charger setup — new listing (/host/chargers/setup)
+    if (subSection === 'chargers' && subId === 'setup') {
       return <HostAddChargerPage onShowToast={showToast} />
     }
 
@@ -189,6 +206,8 @@ export default function HostView({ section: propSection, segments: propSegments 
       onChangeCharger={handleSelectCharger}
       kycStatus={kycStatus}
       onKycStatusChange={(status) => setKycStatus(status)}
+      externalToast={toastNotification}
+      onDismissExternalToast={() => setToastNotification(null)}
     >
       {renderSubPage()}
     </HostLayout>

@@ -47,6 +47,8 @@ export default function HostLayout({
   onChangeCharger,
   kycStatus = 'APPROVED', // 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED'
   onKycStatusChange,
+  externalToast = null, // { type, message, undoAction } raised by a child page
+  onDismissExternalToast = null,
 }) {
   const router = useRouter()
   const pathname = usePathname()
@@ -125,6 +127,11 @@ export default function HostLayout({
       setTimeout(() => setToast(null), 10000) // 10s for undo toasts
     }
   }
+
+  // Child pages raise toasts through HostView; fall back to the layout's own toast.
+  const activeToast = externalToast
+    ? { message: externalToast.message, type: externalToast.type || 'success', undoAction: externalToast.undoAction || null }
+    : toast
 
   const navigateTo = (path) => {
     router.push(path)
@@ -718,7 +725,7 @@ export default function HostLayout({
       )}
 
       {/* ── TOAST CONTAINER (Floating at bottom-right) ─────────────────────── */}
-      {toast && (
+      {activeToast && (
         <div
           role="status"
           style={{
@@ -738,15 +745,15 @@ export default function HostLayout({
             maxWidth: '420px',
           }}
         >
-          {toast.type === 'success' && <CheckCircle2 size={16} color="#2E7D4F" />}
-          {toast.type === 'error' && <AlertTriangle size={16} color="#B42323" />}
-          {toast.type === 'info' && <Info size={16} color="#F0A500" />}
-          <span style={{ flex: 1 }}>{toast.message}</span>
-          {toast.undoAction && (
+          {activeToast.type === 'success' && <CheckCircle2 size={16} color="#2E7D4F" />}
+          {activeToast.type === 'error' && <AlertTriangle size={16} color="#B42323" />}
+          {activeToast.type === 'info' && <Info size={16} color="#F0A500" />}
+          <span style={{ flex: 1 }}>{activeToast.message}</span>
+          {activeToast.undoAction && (
             <button
               type="button"
               onClick={() => {
-                toast.undoAction()
+                activeToast.undoAction()
                 setToast(null)
               }}
               style={{
@@ -764,7 +771,10 @@ export default function HostLayout({
           )}
           <button
             type="button"
-            onClick={() => setToast(null)}
+            onClick={() => {
+              setToast(null)
+              if (onDismissExternalToast) onDismissExternalToast()
+            }}
             style={{ background: 'none', border: 'none', color: '#A89F95', cursor: 'pointer' }}
           >
             <X size={14} />

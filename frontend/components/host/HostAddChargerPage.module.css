@@ -1,0 +1,897 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   ChargerSetupView — new charger-setup screen theme
+   Palette: bg #F6FAFF · surface #FFF · field #ECF5FE · soft #E6EFF8
+            accent #5CFD80 · accent-deep #006E2A · ink #141D23 · muted #47464A
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.root {
+  --cb-bg: #f6faff;
+  --cb-surface: #ffffff;
+  --cb-field: #ecf5fe;
+  --cb-soft: #e6eff8;
+  --cb-accent: #5cfd80;
+  --cb-accent-deep: #006e2a;
+  --cb-accent-ink: #00732c;
+  --cb-ink: #141d23;
+  --cb-muted: #47464a;
+  --cb-line: #dbe6f2;
+  --cb-danger: #b42323;
+
+  background: var(--cb-bg);
+  color: var(--cb-ink);
+  font-family: 'Inter', 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+
+  /* Bleed past the HostLayout <main> padding so the canvas fills the frame */
+  margin: -28px -36px;
+  padding: 32px 36px 48px;
+  min-height: calc(100vh - 60px);
+}
+
+.column {
+  max-width: 864px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+
+.topRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+/* ── Stepper ────────────────────────────────────────────────────────────── */
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.stepItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.stepIndex {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--cb-soft);
+  color: var(--cb-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.stepIndexActive {
+  background: var(--cb-ink);
+  color: #ffffff;
+}
+
+.stepIndexDone {
+  background: var(--cb-accent);
+  color: var(--cb-accent-deep);
+}
+
+.stepLabel {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cb-muted);
+}
+
+.stepLabelActive {
+  color: var(--cb-ink);
+}
+
+.stepLine {
+  flex: 1;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--cb-soft);
+}
+
+.stepLineDone {
+  background: var(--cb-ink);
+}
+
+.backButton {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface);
+  color: var(--cb-ink);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.backButton:hover {
+  background: var(--cb-field);
+  border-color: #c9d9ea;
+}
+
+.stepBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--cb-accent);
+  color: var(--cb-accent-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.stepDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cb-accent-deep);
+}
+
+.title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--cb-ink);
+}
+
+.subtitle {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--cb-muted);
+  max-width: 660px;
+}
+
+/* ── Cards ──────────────────────────────────────────────────────────────── */
+
+.card {
+  background: var(--cb-surface);
+  border: 1px solid #eaf1fa;
+  border-radius: 12px;
+  padding: 24px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.cardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.cardHeadMain {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.iconTile {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 10px;
+  background: var(--cb-field);
+  color: var(--cb-accent-deep);
+  display: grid;
+  place-items: center;
+}
+
+.iconDisc {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 50%;
+  background: var(--cb-field);
+  color: var(--cb-accent-deep);
+  display: grid;
+  place-items: center;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--cb-ink);
+}
+
+.cardSub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--cb-muted);
+}
+
+.tierChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--cb-soft);
+  color: var(--cb-accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ── Fields ─────────────────────────────────────────────────────────────── */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cb-ink);
+}
+
+.labelHint {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--cb-muted);
+}
+
+.input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--cb-field);
+  color: var(--cb-ink);
+  font-family: inherit;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input::placeholder {
+  color: #8a99ab;
+}
+
+.input:focus {
+  border-color: var(--cb-accent-deep);
+  box-shadow: 0 0 0 3px rgba(92, 253, 128, 0.28);
+}
+
+.inputError {
+  border-color: var(--cb-danger);
+}
+
+.errorText {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cb-danger);
+}
+
+/* ── Connector picker ───────────────────────────────────────────────────── */
+
+.connectorGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.connectorTile {
+  position: relative;
+  text-align: left;
+  background: var(--cb-surface);
+  border: 1px solid var(--cb-line);
+  border-radius: 10px;
+  padding: 14px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.connectorTile:hover {
+  border-color: #b9cfe6;
+}
+
+.connectorTileActive {
+  border-color: var(--cb-accent-deep);
+  background: #f7fffa;
+  box-shadow: 0 0 0 3px rgba(92, 253, 128, 0.26);
+}
+
+.connectorIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--cb-soft);
+  color: var(--cb-accent-deep);
+  display: grid;
+  place-items: center;
+}
+
+.connectorTileActive .connectorIcon {
+  background: var(--cb-accent);
+  color: var(--cb-accent-deep);
+}
+
+.connectorName {
+  margin: 10px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--cb-ink);
+}
+
+.connectorSpec {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--cb-muted);
+}
+
+.connectorCheck {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--cb-accent-deep);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+}
+
+/* ── Segmented control ──────────────────────────────────────────────────── */
+
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  background: var(--cb-soft);
+  border-radius: 12px;
+}
+
+.segment {
+  height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cb-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.segmentActive {
+  background: var(--cb-surface);
+  color: var(--cb-ink);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.segmentNote {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--cb-muted);
+}
+
+.segmentActive .segmentNote {
+  color: var(--cb-accent-ink);
+}
+
+/* ── Divider ────────────────────────────────────────────────────────────── */
+
+.divider {
+  height: 1px;
+  background: #eaf1fa;
+  margin: 24px 0;
+}
+
+/* ── Tariff ─────────────────────────────────────────────────────────────── */
+
+.tariffGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.ratePanel {
+  background: var(--cb-field);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.ratePanelLabel {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cb-ink);
+}
+
+.ratePanelHint {
+  font-size: 11.5px;
+  color: var(--cb-muted);
+  margin-top: 2px;
+}
+
+.rateRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.rateInput {
+  width: 132px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface);
+  color: var(--cb-ink);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  outline: none;
+}
+
+.rateInput:focus {
+  border-color: var(--cb-accent-deep);
+  box-shadow: 0 0 0 3px rgba(92, 253, 128, 0.28);
+}
+
+.rateInputError {
+  border-color: var(--cb-danger);
+}
+
+.rateUnit {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cb-muted);
+}
+
+.pricingPicker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pricingOption {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface);
+  cursor: pointer;
+  font-family: inherit;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pricingOption:hover {
+  border-color: #b9cfe6;
+}
+
+.pricingOptionActive {
+  border-color: var(--cb-accent-deep);
+  background: #f7fffa;
+  box-shadow: 0 0 0 3px rgba(92, 253, 128, 0.26);
+}
+
+.radioDot {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin-top: 2px;
+  border-radius: 50%;
+  border: 1.5px solid #b9c8da;
+  display: grid;
+  place-items: center;
+}
+
+.radioDotActive {
+  border-color: var(--cb-accent-deep);
+}
+
+.radioDotInner {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--cb-accent-deep);
+}
+
+.pricingName {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cb-ink);
+}
+
+.pricingDesc {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--cb-muted);
+}
+
+.recommendedChip {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--cb-accent-ink);
+  background: var(--cb-accent);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.commissionBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--cb-soft);
+  color: var(--cb-ink);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.commissionBanner svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--cb-accent-deep);
+}
+
+/* ── Quiet hours ────────────────────────────────────────────────────────── */
+
+.toggle {
+  position: relative;
+  width: 48px;
+  height: 28px;
+  flex: 0 0 48px;
+  border: none;
+  border-radius: 14px;
+  background: #cfdae8;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.2s ease;
+}
+
+.toggleOn {
+  background: var(--cb-accent-deep);
+}
+
+.toggleKnob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: transform 0.2s ease;
+}
+
+.toggleKnobOn {
+  transform: translateX(20px);
+}
+
+.timeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.protection {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--cb-soft);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--cb-ink);
+}
+
+.protection svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--cb-accent-deep);
+}
+
+.daysGrid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dayPill {
+  height: 40px;
+  border-radius: 8px;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface);
+  color: var(--cb-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.dayPill:hover {
+  border-color: #b9cfe6;
+}
+
+.dayPillActive {
+  background: var(--cb-ink);
+  border-color: var(--cb-ink);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+/* ── Alert banner ───────────────────────────────────────────────────────── */
+
+.alertBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #f4bdba;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.alertBanner svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+/* ── Location step ──────────────────────────────────────────────────────── */
+
+.addressGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 16px;
+  align-items: start;
+}
+
+.mapShell {
+  margin-top: 18px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface);
+}
+
+.mapLoading {
+  height: 240px;
+  border-radius: 10px;
+  background: var(--cb-soft);
+  color: var(--cb-muted);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+}
+
+.gridReadout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--cb-soft);
+}
+
+.gridReadout svg {
+  flex: 0 0 auto;
+  color: var(--cb-accent-deep);
+}
+
+.readoutLabel {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--cb-muted);
+}
+
+.readoutValue {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--cb-ink);
+}
+
+.readoutCoords {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--cb-muted);
+  white-space: nowrap;
+}
+
+.textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--cb-field);
+  color: var(--cb-ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  outline: none;
+  resize: vertical;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.textarea::placeholder {
+  color: #8a99ab;
+}
+
+.textarea:focus {
+  border-color: var(--cb-accent-deep);
+  box-shadow: 0 0 0 3px rgba(92, 253, 128, 0.28);
+}
+
+.textareaError {
+  border-color: var(--cb-danger);
+}
+
+.chipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface);
+  color: var(--cb-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.chip:hover {
+  border-color: #b9cfe6;
+  color: var(--cb-ink);
+}
+
+.chipActive {
+  background: var(--cb-accent);
+  border-color: var(--cb-accent);
+  color: var(--cb-accent-deep);
+}
+
+/* ── Action bar ─────────────────────────────────────────────────────────── */
+
+.actionBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 16px 0 4px;
+  background: var(--cb-bg);
+  border-top: 1px solid #e8f0fa;
+}
+
+.btnCancel {
+  height: 44px;
+  padding: 0 20px;
+  border-radius: 10px;
+  border: 1px solid var(--cb-line);
+  background: var(--cb-surface);
+  color: var(--cb-ink);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.btnCancel:hover {
+  background: var(--cb-field);
+}
+
+.btnPublish {
+  height: 52px;
+  padding: 0 26px;
+  border: none;
+  border-radius: 12px;
+  background: var(--cb-accent);
+  color: var(--cb-accent-deep);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 2px 6px rgba(92, 253, 128, 0.35);
+  transition: filter 0.15s ease;
+}
+
+.btnPublish:hover:not(:disabled) {
+  filter: brightness(0.97);
+}
+
+.btnPublish:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+
+@media (max-width: 860px) {
+  .root {
+    margin: -28px -36px;
+    padding: 24px 20px 40px;
+  }
+
+  .connectorGrid,
+  .tariffGrid,
+  .timeGrid,
+  .addressGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stepLabel {
+    display: none;
+  }
+
+  .daysGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

@@ -19,11 +19,70 @@ const POPULAR_AREAS = [
   { name: 'Chromepet', lat: 12.9516, lng: 80.1462, address: 'Chromepet, Chennai, Tamil Nadu 600044' },
 ]
 
+// Visual variants. `legacy` keeps the original brown/gold fleet look;
+// `light` matches the redesigned charger-setup theme.
+const MAP_VARIANTS = {
+  legacy: {
+    gpsBg: '#ffb500',
+    gpsInk: '#351c15',
+    findBg: '#351c15',
+    findInk: '#ffffff',
+    inputBorder: '#ded9d3',
+    inputBg: '#fff',
+    inputInk: '#453c36',
+    chipBg: '#f0ebe4',
+    chipInk: '#453c36',
+    chipBorder: '#dfd7cf',
+    chipActiveBg: '#351c15',
+    chipActiveInk: '#ffb500',
+    mapBorder: '#ded9d3',
+    mapBg: '#e8e4dc',
+    pillBg: '#faf7f2',
+    pillBorder: '#e8e1d9',
+    pillInk: '#574d46',
+    markerBg: '#351c15',
+    markerInk: '#ffb500',
+    markerBorder: '#ffb500',
+    hintInk: '#8c827a',
+    accent: '#0d9488',
+    feedbackOk: '#047857',
+    feedbackWarn: '#b45309',
+  },
+  light: {
+    gpsBg: '#5cfd80',
+    gpsInk: '#006e2a',
+    findBg: '#141d23',
+    findInk: '#ffffff',
+    inputBorder: '#dbe6f2',
+    inputBg: '#ecf5fe',
+    inputInk: '#141d23',
+    chipBg: '#e6eff8',
+    chipInk: '#47464a',
+    chipBorder: '#dbe6f2',
+    chipActiveBg: '#141d23',
+    chipActiveInk: '#5cfd80',
+    mapBorder: '#dbe6f2',
+    mapBg: '#e6eff8',
+    pillBg: '#ecf5fe',
+    pillBorder: '#dbe6f2',
+    pillInk: '#141d23',
+    markerBg: '#141d23',
+    markerInk: '#5cfd80',
+    markerBorder: '#5cfd80',
+    hintInk: '#47464a',
+    accent: '#006e2a',
+    feedbackOk: '#00732c',
+    feedbackWarn: '#9a5b00',
+  },
+}
+
 export default function LocationPickerMap({
   initialLat = 12.9958,
   initialLng = 80.0973,
   onLocationChange,
+  variant = 'legacy',
 }) {
+  const theme = MAP_VARIANTS[variant] || MAP_VARIANTS.legacy
   const containerRef = useRef(null)
   const mapInstanceRef = useRef(null)
   const markerRef = useRef(null)
@@ -142,9 +201,9 @@ export default function LocationPickerMap({
         html: `
           <div style="
             position: relative;
-            background-color: #351c15;
-            color: #ffb500;
-            border: 2px solid #ffb500;
+            background-color: ${theme.markerBg};
+            color: ${theme.markerInk};
+            border: 2px solid ${theme.markerBorder};
             padding: 4px 8px;
             border-radius: 8px;
             font-weight: 800;
@@ -167,7 +226,7 @@ export default function LocationPickerMap({
               height: 0;
               border-left: 6px solid transparent;
               border-right: 6px solid transparent;
-              border-top: 6px solid #351c15;
+              border-top: 6px solid ${theme.markerBg};
             "></div>
           </div>
         `,
@@ -216,7 +275,7 @@ export default function LocationPickerMap({
         mapInstanceRef.current = null
       }
     }
-  }, [])
+  }, [theme])
 
   // 1-Click Live GPS Detection
   const handleUseLiveLocation = (e) => {
@@ -323,8 +382,8 @@ export default function LocationPickerMap({
             display: 'flex',
             alignItems: 'center',
             gap: '6px',
-            background: '#ffb500',
-            color: '#351c15',
+            background: theme.gpsBg,
+            color: theme.gpsInk,
             border: 'none',
             padding: '7px 12px',
             borderRadius: '8px',
@@ -366,10 +425,11 @@ export default function LocationPickerMap({
               flex: 1,
               padding: '7px 10px',
               borderRadius: '6px',
-              border: '1.2px solid #ded9d3',
+              border: `1.2px solid ${theme.inputBorder}`,
               fontSize: '12px',
               outline: 'none',
-              background: '#fff',
+              background: theme.inputBg,
+              color: theme.inputInk,
             }}
           />
           <button
@@ -381,8 +441,8 @@ export default function LocationPickerMap({
             }}
             disabled={searching}
             style={{
-              background: '#351c15',
-              color: '#fff',
+              background: theme.findBg,
+              color: theme.findInk,
               border: 'none',
               padding: '7px 12px',
               borderRadius: '6px',
@@ -403,7 +463,7 @@ export default function LocationPickerMap({
 
       {/* Quick Clickable Area Chips for 1-Click Instant Center */}
       <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '3px' }}>
-        <span style={{ fontSize: '10.5px', color: '#8c827a', alignSelf: 'center', whiteSpace: 'nowrap' }}>
+        <span style={{ fontSize: '10.5px', color: theme.hintInk, alignSelf: 'center', whiteSpace: 'nowrap' }}>
           Popular:
         </span>
         {POPULAR_AREAS.slice(0, 6).map((area) => (
@@ -418,9 +478,9 @@ export default function LocationPickerMap({
               updateMapPosition(area.lat, area.lng, 15, area.address)
             }}
             style={{
-              background: coords.lat === area.lat ? '#351c15' : '#f0ebe4',
-              color: coords.lat === area.lat ? '#ffb500' : '#453c36',
-              border: '1px solid #dfd7cf',
+              background: coords.lat === area.lat ? theme.chipActiveBg : theme.chipBg,
+              color: coords.lat === area.lat ? theme.chipActiveInk : theme.chipInk,
+              border: `1px solid ${theme.chipBorder}`,
               padding: '2px 8px',
               borderRadius: '12px',
               fontSize: '10.5px',
@@ -437,7 +497,7 @@ export default function LocationPickerMap({
 
       {/* Search status feedback message */}
       {searchFeedback && (
-        <div style={{ fontSize: '11px', color: searchFeedback.startsWith('✓') ? '#047857' : '#b45309', fontWeight: '500' }}>
+        <div style={{ fontSize: '11px', color: searchFeedback.startsWith('✓') ? theme.feedbackOk : theme.feedbackWarn, fontWeight: '500' }}>
           {searchFeedback}
         </div>
       )}
@@ -449,9 +509,9 @@ export default function LocationPickerMap({
           width: '100%',
           height: '240px',
           borderRadius: '10px',
-          border: '1.5px solid #ded9d3',
+          border: `1.5px solid ${theme.mapBorder}`,
           overflow: 'hidden',
-          background: '#e8e4dc',
+          background: theme.mapBg,
           position: 'relative',
         }}
       />
@@ -462,28 +522,28 @@ export default function LocationPickerMap({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          background: '#faf7f2',
-          border: '1px solid #e8e1d9',
+          background: theme.pillBg,
+          border: `1px solid ${theme.pillBorder}`,
           padding: '6px 10px',
           borderRadius: '8px',
           fontSize: '11.5px',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: '#574d46' }}>
-          <MapPin size={13} color="#0d9488" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: '5px', color: theme.pillInk }}>
+          <MapPin size={13} color={theme.accent} />
           <span>
             <strong>Lat:</strong> {coords.lat.toFixed(5)} · <strong>Lng:</strong> {coords.lng.toFixed(5)}
           </span>
         </div>
         {geocoding && (
-          <span style={{ color: '#0d9488', display: 'flex', alignItems: 'center', gap: '4px' }}>
+          <span style={{ color: theme.accent, display: 'flex', alignItems: 'center', gap: '4px' }}>
             <Loader2 size={11} className="cb-spin" />
             <span>Resolving address…</span>
           </span>
         )}
       </div>
 
-      <small style={{ color: '#8c827a', fontSize: '11px' }}>
+      <small style={{ color: theme.hintInk, fontSize: '11px' }}>
         💡 <em>Click anywhere on the map or drag the pin to set your exact charger installation spot.</em>
       </small>
     </div>
