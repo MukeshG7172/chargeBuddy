@@ -28,6 +28,8 @@ import {
 import { driverSections } from '@/data/mockDriverSections'
 import DriverBookingFlow from '@/components/driver/DriverBookingFlow'
 import LiveSessionDashboard from '@/components/driver/LiveSessionDashboard'
+import DriverPaymentView from '@/components/driver/DriverPaymentView'
+import TripPlannerView from '@/components/driver/TripPlannerView'
 
 export const DRIVER_FLOW_STEPS = [
   { id: 'charger-details', path: '/driver/charger-details', label: '1. Details', step: 1 },
@@ -204,107 +206,11 @@ export default function DriverSectionView({ section }) {
       )}
 
       {section === 'payment' && (
-        <div className="section-cards-grid">
-          <div className="detail-card payment-card">
-            <div className="payment-head">
-              <QrCode size={48} className="qr-preview-icon" />
-              <div>
-                <h3>Scan & Pay via UPI</h3>
-                <p className="text-muted">Direct Host Settlement · Instant Verification</p>
-              </div>
-            </div>
-
-            <div className="upi-box">
-              <span>UPI VPA:</span>
-              <code>{data.upiId}</code>
-            </div>
-
-            <div className="breakdown-table">
-              <div className="breakdown-row">
-                <span>Energy Consumed ({queryKwh || '14.50'} kWh)</span>
-                <strong>{queryAmount ? `₹${(finalAmountNumber * 0.95).toFixed(2)}` : '₹210.00'}</strong>
-              </div>
-              <div className="breakdown-row">
-                <span>Platform Relay & Security Fee (5%)</span>
-                <strong>{queryAmount ? `₹${(finalAmountNumber * 0.05).toFixed(2)}` : '₹15.00'}</strong>
-              </div>
-              <div className="breakdown-row total">
-                <span>Total Amount Due</span>
-                <strong>{finalAmountString}</strong>
-              </div>
-            </div>
-
-            <div className="card-actions-row">
-              <button
-                className="btn-primary-action"
-                onClick={() => {
-                  alert(`Payment of ${finalAmountString} confirmed via UPI. Host wallet credited!`)
-                  router.push('/driver/trip-planner')
-                }}
-              >
-                <CreditCard size={15} />
-                <span>Simulate UPI Payment ({finalAmountString}) ➔ Step 6: Trip Route</span>
-              </button>
-              <button
-                className="btn-secondary-action"
-                onClick={() => router.push(queryBookingId ? `/driver/live-session?bookingId=${queryBookingId}` : '/driver/live-session')}
-              >
-                ← Step 4: Live Session
-              </button>
-            </div>
-          </div>
-        </div>
+        <DriverPaymentView />
       )}
 
       {section === 'trip-planner' && (
-        <div className="section-cards-grid">
-          {data.corridors.map((c) => (
-            <div key={c.name} className="detail-card corridor-card">
-              <div className="corridor-head">
-                <Navigation size={20} className="text-green" />
-                <div>
-                  <h3>{c.name}</h3>
-                  <span className="text-muted">{c.distance} · {c.stops}</span>
-                </div>
-              </div>
-
-              <div className="stops-timeline">
-                {c.stopsList.map((stop, i) => (
-                  <div key={stop} className="timeline-node">
-                    <span className="step-num">{i + 1}</span>
-                    <span>{stop}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="corridor-footer">
-                <span>Estimated Arrival SoC: <strong className="text-green">{c.estArrivalSoC}</strong></span>
-                <button
-                  className="btn-small-gold"
-                  onClick={() => router.push('/driver/impact')}
-                >
-                  Proceed to Step 7: Reviews & Impact →
-                </button>
-              </div>
-            </div>
-          ))}
-
-          <div className="card-actions-row">
-            <button
-              className="btn-primary-action"
-              onClick={() => router.push('/driver/impact')}
-            >
-              <span>Continue to Step 7: Impact & Reviews</span>
-              <ArrowRight size={15} />
-            </button>
-            <button
-              className="btn-secondary-action"
-              onClick={() => router.push('/driver/payment')}
-            >
-              ← Step 5: UPI Payment
-            </button>
-          </div>
-        </div>
+        <TripPlannerView />
       )}
 
       {section === 'impact' && (

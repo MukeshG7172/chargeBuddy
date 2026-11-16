@@ -37,7 +37,12 @@ public class Review {
 
     private String comment;
 
-    @Column(name = "\"createdAt\"", insertable = false, updatable = false)
+    @Column(name = "\"createdAt\"")
     private LocalDateTime createdAt;
+
+    @PrePersist
+    protected void onCreate() {
+        if (createdAt == null) createdAt = LocalDateTime.now();
+    }
 }
 

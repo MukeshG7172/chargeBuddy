@@ -30,7 +30,13 @@ public class GreenImpactMetric {
     @Column(name = "\"stationsAvoidedCount\"", nullable = false)
     private Integer stationsAvoidedCount;
 
-    @Column(name = "\"updatedAt\"", insertable = false, updatable = false)
+    @Column(name = "\"updatedAt\"")
     private LocalDateTime updatedAt;
+
+    @PrePersist
+    @PreUpdate
+    protected void onPersistOrUpdate() {
+        updatedAt = LocalDateTime.now();
+    }
 }
 
