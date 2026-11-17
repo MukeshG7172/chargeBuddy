@@ -19,6 +19,7 @@ import com.chargeshare.user.repository.UserRepository;
 import com.chargeshare.vehicle.entity.Vehicle;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +44,9 @@ public class PaymentService {
     private final SessionRepository sessionRepository;
     private final BookingRepository bookingRepository;
     private final UserRepository userRepository;
+
+    @Value("${app.razorpay.key-id:rzp_test_U16DZlrvkHw05A}")
+    private String razorpayKeyId;
 
     /**
      * Initiate payment order for a charging session.
@@ -287,6 +291,7 @@ public class PaymentService {
         return PaymentOrderResponseDTO.builder()
                 .paymentId(payment.getId())
                 .orderId(payment.getRazorpayOrderId())
+                .razorpayKeyId(razorpayKeyId)
                 .sessionId(session.getId())
                 .bookingId(booking.getId())
                 .amount(payment.getAmount())

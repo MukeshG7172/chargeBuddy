@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 public class PaymentOrderResponseDTO implements Serializable {
     private String paymentId;
     private String orderId;
+    private String razorpayKeyId;
     private String sessionId;
     private String bookingId;
     private BigDecimal amount;
