@@ -14,6 +14,7 @@ import java.time.LocalDateTime;
 public class VerifyOtpResponseDTO {
     private boolean success;
     private String bookingId;
+    private String sessionId;
     private String driverName;
     private String vehicleModel;
     private String chargerTitle;

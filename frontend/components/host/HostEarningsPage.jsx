@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   TrendingUp,
   DollarSign,
@@ -17,6 +17,7 @@ import {
   AlertCircle,
 } from 'lucide-react'
 import { mockHostEarnings, mockHostBookings, USE_MOCKS } from '@/src/mocks/host'
+import { apiGet } from '@/lib/api'
 
 export default function HostEarningsPage({ onShowToast }) {
   const [period, setPeriod] = useState('THIS_MONTH') // 'THIS_MONTH' | 'LAST_MONTH'
@@ -26,8 +27,37 @@ export default function HostEarningsPage({ onShowToast }) {
   const [tempUpiId, setTempUpiId] = useState(mockHostEarnings.payoutUpiId)
   const [upiError, setUpiError] = useState('')
   const [savingUpi, setSavingUpi] = useState(false)
+  const [walletData, setWalletData] = useState(null)
+
+  // Fetch host wallet and settlement ledger
+  useEffect(() => {
+    let isMounted = true
+    async function loadWallet() {
+      try {
+        const res = await apiGet('/payments/wallet')
+        const data = res?.data || res
+        if (isMounted && data && data.walletBalance != null) {
+          setWalletData(data)
+          if (data.upiVpa) {
+            setUpiId(data.upiVpa)
+            setTempUpiId(data.upiVpa)
+          }
+        }
+      } catch (err) {
+        console.warn('HostEarningsPage: Failed to load host wallet:', err)
+      }
+    }
+    loadWallet()
+    return () => {
+      isMounted = false
+    }
+  }, [])
 
   const summary = period === 'THIS_MONTH' ? mockHostEarnings.summary.thisMonth : mockHostEarnings.summary.lastMonth
+  const netEarnings = walletData?.walletBalance != null ? Number(walletData.walletBalance) : summary.netEarnings
+  const grossEarnings = walletData?.lifetimeEarnings != null ? Number(walletData.lifetimeEarnings) : summary.grossEarnings
+  const platformFee = +(grossEarnings * 0.05).toFixed(2)
+  const sessionsCount = walletData?.totalSettledSessions != null ? walletData.totalSettledSessions : summary.sessionsCount
 
   // Save UPI handler
   const handleSaveUpi = (e) => {
@@ -106,22 +136,22 @@ export default function HostEarningsPage({ onShowToast }) {
       {/* KPI Strip */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
         <div style={{ background: '#ffffff', padding: '18px 20px', borderRadius: '8px', border: '1px solid #E4DED5' }}>
-          <div style={{ fontSize: '12px', color: '#6F665D', fontWeight: 500 }}>Net Take-Home</div>
+          <div style={{ fontSize: '12px', color: '#6F665D', fontWeight: 500 }}>Net Take-Home (Wallet)</div>
           <div style={{ fontSize: '26px', fontWeight: 600, color: '#1E1915', marginTop: '6px', fontVariantNumeric: 'tabular-nums' }}>
-            ₹{summary.netEarnings.toFixed(2)}
+            ₹{netEarnings.toFixed(2)}
           </div>
           <div style={{ fontSize: '12px', color: '#2E7D4F', marginTop: '4px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <TrendingUp size={13} /> +18.7% vs previous cycle
+            <TrendingUp size={13} /> Direct UPI Host Settlement
           </div>
         </div>
 
         <div style={{ background: '#ffffff', padding: '18px 20px', borderRadius: '8px', border: '1px solid #E4DED5' }}>
           <div style={{ fontSize: '12px', color: '#6F665D', fontWeight: 500 }}>Gross EV Energy Sales</div>
           <div style={{ fontSize: '26px', fontWeight: 600, color: '#1E1915', marginTop: '6px', fontVariantNumeric: 'tabular-nums' }}>
-            ₹{summary.grossEarnings.toFixed(2)}
+            ₹{grossEarnings.toFixed(2)}
           </div>
           <div style={{ fontSize: '12px', color: '#6F665D', marginTop: '4px' }}>
-            Platform fee (8%): -₹{summary.platformFee.toFixed(2)}
+            Platform fee (5%): -₹{platformFee.toFixed(2)}
           </div>
         </div>
 
@@ -131,7 +161,7 @@ export default function HostEarningsPage({ onShowToast }) {
             {summary.kwhDelivered} <span style={{ fontSize: '14px', fontWeight: 500 }}>kWh</span>
           </div>
           <div style={{ fontSize: '12px', color: '#6F665D', marginTop: '4px' }}>
-            Across {summary.sessionsCount} charging sessions
+            Across {sessionsCount} charging sessions
           </div>
         </div>
 
