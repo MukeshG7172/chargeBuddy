@@ -50,8 +50,10 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         // Public Endpoints
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/google/**", "/api/v1/verification/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/v1/chargers/nearby", "/api/v1/chargers/{id:[a-fA-F0-9\\-]+}").permitAll()
+                        .requestMatchers("/api/health", "/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/verification/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/chargers/my-listings", "/api/v1/chargers/host-dashboard").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/chargers/**").permitAll()
+                        .requestMatchers("/api/v1/trips/**").permitAll()
                         .requestMatchers("/api/v1/auth/logout", "/api/v1/auth/me").authenticated()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
 
