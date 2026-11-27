@@ -3,10 +3,8 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
   Zap,
-  MapPin,
   Clock,
   QrCode,
-  ShieldCheck,
   CheckCircle2,
   Navigation,
   ArrowRight,
@@ -17,19 +15,21 @@ import {
   Leaf,
   Calendar,
   Star,
-  Info,
-  Wifi,
-  Video,
-  Lock,
-  Coffee,
   Check,
   ChevronRight,
 } from 'lucide-react'
 import { driverSections } from '@/data/mockDriverSections'
 import DriverBookingFlow from '@/components/driver/DriverBookingFlow'
+import ChargerDetailsView from '@/components/driver/ChargerDetailsView'
 import LiveSessionDashboard from '@/components/driver/LiveSessionDashboard'
 import DriverPaymentView from '@/components/driver/DriverPaymentView'
 import TripPlannerView from '@/components/driver/TripPlannerView'
+
+const CHARGER_DETAILS_HERO = {
+  title: 'Charger details',
+  eyebrow: 'COMMUNITY CHARGER',
+  description: 'Specifications, host instructions and operating schedule.',
+}
 
 export const DRIVER_FLOW_STEPS = [
   { id: 'charger-details', path: '/driver/charger-details', label: '1. Details', step: 1 },
@@ -41,20 +41,17 @@ export const DRIVER_FLOW_STEPS = [
   { id: 'impact', path: '/driver/impact', label: '7. Reviews & Impact', step: 7 },
 ]
 
-// Icon mapper for common EV charging amenities
-const getAmenityIcon = (name) => {
-  const lower = name.toLowerCase()
-  if (lower.includes('cctv')) return <Video size={15} className="amenity-type-icon" />
-  if (lower.includes('wi-fi') || lower.includes('wifi')) return <Wifi size={15} className="amenity-type-icon" />
-  if (lower.includes('restroom')) return <Coffee size={15} className="amenity-type-icon" />
-  if (lower.includes('gate') || lower.includes('security')) return <Lock size={15} className="amenity-type-icon" />
-  return <ShieldCheck size={15} className="amenity-type-icon" />
-}
-
 export default function DriverSectionView({ section }) {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const data = driverSections[section] || driverSections['charger-details']
+  const data = driverSections[section] || CHARGER_DETAILS_HERO
+
+  // Details and booking share the selected charger, so keep it when stepping between them.
+  const chargerId = searchParams?.get('chargerId')
+  const stepHref = (step) =>
+    chargerId && (step.id === 'charger-details' || step.id === 'book')
+      ? `${step.path}?chargerId=${encodeURIComponent(chargerId)}`
+      : step.path
 
   const currentStepIndex = DRIVER_FLOW_STEPS.findIndex((s) => s.id === section)
   const currentStepNum = currentStepIndex >= 0 ? currentStepIndex + 1 : 1
@@ -88,7 +85,7 @@ export default function DriverSectionView({ section }) {
               <div
                 key={s.id}
                 className={`stepper-node ${isCurrent ? 'active' : isCompleted ? 'completed' : ''}`}
-                onClick={() => router.push(s.path)}
+                onClick={() => router.push(stepHref(s))}
                 role="button"
                 tabIndex={0}
               >
@@ -118,84 +115,7 @@ export default function DriverSectionView({ section }) {
       </div>
 
       {/* Dynamic Content based on section */}
-      {section === 'charger-details' && (
-        <div className="section-cards-grid">
-          <div className="detail-card main-info">
-            {/* Header info */}
-            <div className="card-header-with-icon">
-              <div className="icon-badge green">
-                <MapPin size={22} />
-              </div>
-              <div className="header-info-text">
-                <h2>{data.chargerName}</h2>
-                <p className="sub-text">{data.address}</p>
-              </div>
-            </div>
-
-            {/* Metrics pills */}
-            <div className="stat-pills-row">
-              {data.metrics.map(([val, label]) => (
-                <div key={label} className="stat-pill highlight">
-                  <strong>{val}</strong>
-                  <span>{label}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Host Instructions Card */}
-            <div className="host-instructions-card">
-              <div className="instructions-header">
-                <div className="instructions-icon-wrap">
-                  <Info size={18} />
-                </div>
-                <div>
-                  <h4>Host Access & Instructions</h4>
-                  <span className="instructions-sub">Private Residential Node Guidelines</span>
-                </div>
-              </div>
-              <p className="instructions-body">{data.hostNotes}</p>
-            </div>
-
-            {/* Available Amenities Component */}
-            <div className="amenities-section">
-              <h4>Available Amenities & Site Facilities</h4>
-              <div className="amenities-grid">
-                {data.amenities.map((item) => (
-                  <div key={item} className="amenity-card">
-                    <div className="amenity-icon-bubble">
-                      {getAmenityIcon(item)}
-                    </div>
-                    <div className="amenity-info">
-                      <span className="amenity-name">{item}</span>
-                      <span className="amenity-verified">
-                        <Check size={11} strokeWidth={3} />
-                        Verified Active
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Step Navigation Actions */}
-            <div className="card-actions-row">
-              <button
-                className="btn-primary-action"
-                onClick={() => router.push('/driver/book')}
-              >
-                <span>Continue to Step 2: Book Slot</span>
-                <ArrowRight size={15} />
-              </button>
-              <button
-                className="btn-secondary-action"
-                onClick={() => router.push('/driver')}
-              >
-                ← Back to Live Map
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {section === 'charger-details' && <ChargerDetailsView />}
 
       {section === 'book' && (
         <DriverBookingFlow />

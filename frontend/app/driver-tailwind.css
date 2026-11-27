@@ -1,0 +1,113 @@
+/*
+ * Tailwind v4 utilities for the driver map screen only.
+ * globals.css still uses v3 `@tailwind` directives, which do not load the v4
+ * theme, so most utilities are never generated there. Preflight is left out and
+ * sources are listed explicitly to avoid restyling other screens.
+ */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" source(none);
+
+@source "../views/DriverView.jsx";
+@source "../components/driver/DriverSheet.jsx";
+@source "../components/driver/FilterBar.jsx";
+@source "../components/driver/ChargerCard.jsx";
+@source "../components/map/DriverMapCanvas.jsx";
+
+/* Minimal reset. :where() keeps specificity low so utilities still win. */
+:where(.driver-ui) {
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+:where(.driver-ui) button {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+:where(.driver-ui) input {
+  font-family: inherit;
+}
+:where(.driver-ui) h2,
+:where(.driver-ui) p {
+  margin: 0;
+}
+
+/* Keep Leaflet's internal z-indexes below the search bar and panel. */
+.driver-map {
+  isolation: isolate;
+  z-index: 0;
+}
+/* Mobile: pinch to zoom, and keep the OSM attribution above the sheet. */
+@media (max-width: 767px) {
+  .driver-map .leaflet-control-zoom {
+    display: none;
+  }
+  .driver-map .leaflet-bottom {
+    bottom: 58%;
+  }
+}
+
+/* Desaturated monochrome map canvas */
+.driver-map .leaflet-tile-pane {
+  filter: grayscale(100%) contrast(0.9) brightness(1.05);
+  opacity: 0.85;
+}
+/* Above tiles and pins, below the zoom control and attribution (z 1000). */
+.driver-map__fade {
+  position: absolute;
+  inset: 0;
+  z-index: 450;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    #f6faff 0%,
+    rgba(246, 250, 255, 0) 50%,
+    rgba(246, 250, 255, 0.4) 100%
+  );
+}
+
+/* Charger pins */
+.driver-pin__dot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  color: #fff;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+.driver-pin__halo {
+  position: absolute;
+  top: -52px;
+  left: -52px;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: rgba(0, 110, 42, 0.1);
+  pointer-events: none;
+}
+.driver-pin__halo ~ .driver-pin__dot {
+  box-shadow: 0 0 15px #006e2a;
+}
+.driver-pin__tip {
+  position: absolute;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid rgba(0, 110, 42, 0.3);
+  border-radius: 13px;
+  background: #1b1b1d;
+  color: #fff;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.driver-pin__tip b {
+  display: flex;
+  color: #006e2a;
+}

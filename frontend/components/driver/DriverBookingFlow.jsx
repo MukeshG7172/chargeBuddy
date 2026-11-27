@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useMemo } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
   Zap,
   Calendar,
@@ -20,8 +20,8 @@ import {
   KeyRound,
 } from 'lucide-react'
 import { apiGet, apiPost } from '@/lib/api'
-import { mockChargers } from '@/data/mockChargers'
-import { useAuth } from '@/context/AuthContext'
+import { CONNECTOR_LABELS } from '@/components/driver/ChargerCard'
+import useCharger from '@/components/driver/useCharger'
 
 const DURATION_OPTIONS = [
   { label: '30 mins', minutes: 30, hours: 0.5 },
@@ -34,13 +34,21 @@ const DURATION_OPTIONS = [
 
 export default function DriverBookingFlow({ initialChargerId }) {
   const router = useRouter()
-  const { user } = useAuth()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
 
-  // 1. Charger Selection & Loading
-  const [chargerId, setChargerId] = useState(initialChargerId || '')
-  const [availableChargers, setAvailableChargers] = useState(mockChargers)
-  const [selectedCharger, setSelectedCharger] = useState(null)
-  const [isLoadingCharger, setIsLoadingCharger] = useState(true)
+  // 1. Charger Selection & Loading. The URL wins over the prop.
+  const chargerId =
+    searchParams.get('chargerId') || searchParams.get('id') || initialChargerId || ''
+  const [nearbyChargers, setNearbyChargers] = useState([])
+  const [nearbyError, setNearbyError] = useState('')
+  // Bumped to reload the nearby list.
+  const [attempt, setAttempt] = useState(0)
+  const {
+    charger: selectedCharger,
+    error: chargerError,
+    retry: retryCharger,
+  } = useCharger(chargerId)
 
   // 2. Reservation Parameters
   const [selectedDateMode, setSelectedDateMode] = useState('TODAY') // 'TODAY' | 'TOMORROW' | 'CUSTOM'
@@ -50,25 +58,12 @@ export default function DriverBookingFlow({ initialChargerId }) {
   })
   const [selectedStartTime, setSelectedStartTime] = useState('10:00')
   const [selectedDuration, setSelectedDuration] = useState(120) // in minutes
-  const [vehicleNote, setVehicleNote] = useState('Tata Nexon EV (TN-09 EV-2041)')
+  const [vehicleNote, setVehicleNote] = useState('')
 
   // 3. Status, Errors & Submission
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [bookingError, setBookingError] = useState('')
   const [createdBooking, setCreatedBooking] = useState(null)
-
-  // Detect chargerId from URL search params on mount
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search)
-      const qId = params.get('chargerId') || params.get('id')
-      if (qId) {
-        setChargerId(qId)
-      } else if (!chargerId && mockChargers.length > 0) {
-        setChargerId(mockChargers[0].id)
-      }
-    }
-  }, [])
 
   // Fetch list of nearby chargers for switcher dropdown
   useEffect(() => {
@@ -76,82 +71,25 @@ export default function DriverBookingFlow({ initialChargerId }) {
     async function fetchChargers() {
       try {
         const res = await apiGet('/chargers/nearby?lat=13.0850&lng=80.2101&radiusKm=25')
-        const list = res?.data || res
-        if (isMounted && Array.isArray(list) && list.length > 0) {
-          setAvailableChargers(list)
-          if (!chargerId) {
-            setChargerId(list[0].id)
-          }
+        if (!Array.isArray(res?.data)) throw new Error('Unexpected response from the charger service.')
+        if (isMounted) {
+          setNearbyChargers(res.data)
+          setNearbyError('')
         }
       } catch (err) {
-        console.warn('Using local chargers fallback:', err)
+        if (isMounted) setNearbyError(err.message)
       }
     }
     fetchChargers()
     return () => {
       isMounted = false
     }
-  }, [])
+  }, [attempt])
 
-  // Fetch selected charger details
+  // A booking error belongs to the charger it was raised for.
   useEffect(() => {
-    if (!chargerId) return
-    let isMounted = true
-    setIsLoadingCharger(true)
     setBookingError('')
-
-    async function loadChargerDetails() {
-      try {
-        const res = await apiGet(`/chargers/${chargerId}`)
-        const data = res?.data || res
-        if (isMounted && data && data.id) {
-          setSelectedCharger(data)
-          setIsLoadingCharger(false)
-          return
-        }
-      } catch (err) {
-        console.warn('API get charger failed, falling back to local mock:', err)
-      }
-
-      // Local fallback
-      const fallback = availableChargers.find((c) => c.id === chargerId) || mockChargers[0]
-      if (isMounted) {
-        setSelectedCharger({
-          id: fallback.id,
-          title: fallback.name || fallback.title || 'Private EV Charger',
-          address: fallback.place || fallback.address || 'Chennai, Tamil Nadu',
-          connectorType: fallback.type?.includes('CCS') ? 'CCS_2' : 'TYPE_2',
-          powerOutputKw: parseFloat(fallback.power) || 7.4,
-          pricePerKwh: parseFloat(fallback.price?.replace(/[^\d.]/g, '')) || 12.50,
-          pricePerHour: 40.00,
-          pricingModel: 'PER_KWH',
-          status: 'AVAILABLE',
-          host: {
-            fullName: 'Ravi Kumar',
-            phoneNumber: '+91 98401 23456',
-          },
-          availabilitySlots: [
-            { dayOfWeek: 1, startTime: '06:00', endTime: '22:00' },
-            { dayOfWeek: 2, startTime: '06:00', endTime: '22:00' },
-            { dayOfWeek: 3, startTime: '06:00', endTime: '22:00' },
-            { dayOfWeek: 4, startTime: '06:00', endTime: '22:00' },
-            { dayOfWeek: 5, startTime: '06:00', endTime: '22:00' },
-            { dayOfWeek: 6, startTime: '06:00', endTime: '22:00' },
-            { dayOfWeek: 7, startTime: '06:00', endTime: '22:00' },
-          ],
-          quietHours: [
-            { dayOfWeek: 1, quietStart: '22:00', quietEnd: '06:00', reason: 'Residential quiet hours' },
-          ],
-        })
-        setIsLoadingCharger(false)
-      }
-    }
-
-    loadChargerDetails()
-    return () => {
-      isMounted = false
-    }
-  }, [chargerId, availableChargers])
+  }, [chargerId])
 
   // Resolve target booking Date
   const targetDateStr = useMemo(() => {
@@ -190,27 +128,31 @@ export default function DriverBookingFlow({ initialChargerId }) {
     return null
   }, [selectedCharger, selectedStartTime])
 
-  // Compute Estimated Cost
+  // Compute Estimated Cost. Anything the backend does not provide stays null.
   const costEstimate = useMemo(() => {
-    if (!selectedCharger) return { total: 0, kwh: 0, rate: 0, model: 'PER_KWH' }
+    const model = selectedCharger?.pricingModel === 'PER_HOUR' ? 'PER_HOUR' : 'PER_KWH'
+    const rate =
+      (model === 'PER_HOUR' ? selectedCharger?.pricePerHour : selectedCharger?.pricePerKwh) ?? null
+    const powerKw = selectedCharger?.powerOutputKw ?? null
     const durationHours = selectedDuration / 60
-    const powerKw = selectedCharger.powerOutputKw || 7.4
-
-    if (selectedCharger.pricingModel === 'PER_HOUR') {
-      const rate = selectedCharger.pricePerHour || 40.00
-      const total = rate * durationHours
-      return { total: total.toFixed(2), kwh: (powerKw * durationHours * 0.9).toFixed(1), rate, model: 'PER_HOUR' }
-    } else {
-      const rate = selectedCharger.pricePerKwh || 12.50
-      const estimatedKwh = powerKw * durationHours * 0.9 // 90% real delivery efficiency
-      const total = estimatedKwh * rate
-      return { total: total.toFixed(2), kwh: estimatedKwh.toFixed(1), rate, model: 'PER_KWH' }
-    }
+    // 90% real delivery efficiency
+    const kwh = powerKw != null ? powerKw * durationHours * 0.9 : null
+    const units = model === 'PER_HOUR' ? durationHours : kwh
+    const total = rate != null && units != null ? rate * units : null
+    return { total: total?.toFixed(2) ?? null, kwh: kwh?.toFixed(1) ?? null, rate, model }
   }, [selectedCharger, selectedDuration])
+
+  const rateLabel =
+    costEstimate.rate != null
+      ? `₹${costEstimate.rate}/${costEstimate.model === 'PER_HOUR' ? 'hr' : 'kWh'}`
+      : '—'
+
+  const isUnbookable = ['OFFLINE', 'MAINTENANCE'].includes(selectedCharger?.status)
 
   // Handle Booking Submission
   const handleConfirmBooking = async (e) => {
     e?.preventDefault()
+    if (!selectedCharger || isUnbookable) return
     setBookingError('')
     setIsSubmitting(true)
 
@@ -228,7 +170,7 @@ export default function DriverBookingFlow({ initialChargerId }) {
     }
 
     const payload = {
-      chargerId: selectedCharger?.id || chargerId,
+      chargerId: selectedCharger.id,
       startTime: startDateTimeStr,
       endTime: endDateTimeStr,
     }
@@ -268,12 +210,84 @@ export default function DriverBookingFlow({ initialChargerId }) {
     return slots
   }, [])
 
-  if (isLoadingCharger && !selectedCharger) {
+  const switcherOptions =
+    selectedCharger && !nearbyChargers.some((c) => c.id === selectedCharger.id)
+      ? [selectedCharger, ...nearbyChargers]
+      : nearbyChargers
+
+  const chargerSwitcher = (
+    <div style={{ minWidth: '220px' }}>
+      <label htmlFor="booking-charger" style={{ fontSize: '11px', fontWeight: 700, color: '#6F665D', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>
+        Switch Charger
+      </label>
+      <select
+        id="booking-charger"
+        value={switcherOptions.some((c) => c.id === chargerId) ? chargerId : ''}
+        onChange={(e) => router.replace(`${pathname}?chargerId=${encodeURIComponent(e.target.value)}`)}
+        disabled={switcherOptions.length === 0 || isSubmitting || createdBooking != null}
+        style={{
+          width: '100%',
+          padding: '7px 10px',
+          borderRadius: '6px',
+          border: '1px solid #E4DED5',
+          background: '#FDFBF7',
+          fontSize: '12.5px',
+          color: '#1E1915',
+          outline: 'none',
+        }}
+      >
+        <option value="" disabled>
+          {nearbyError ? 'Charger list unavailable' : 'Select a charger'}
+        </option>
+        {switcherOptions.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.title || 'Unnamed charger'}
+            {c.powerOutputKw != null ? ` (${c.powerOutputKw} kW)` : ''}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+
+  // Loading, not-found, API failure and nothing-selected states
+  if (!selectedCharger) {
+    const isLoading = Boolean(chargerId) && !chargerError
     return (
-      <div style={{ background: '#FFFFFF', border: '1px solid #E4DED5', borderRadius: '8px', padding: '60px 20px', textAlign: 'center', color: '#6F665D' }}>
-        <Loader2 size={28} className="cb-spin" style={{ margin: '0 auto 12px', color: '#F0A500' }} />
-        <h3 style={{ fontSize: '15px', color: '#1E1915', margin: '0 0 6px' }}>Loading Charger Availability…</h3>
-        <p style={{ fontSize: '12.5px', margin: 0 }}>Connecting to host power wallbox schedule.</p>
+      <div
+        role={chargerError ? 'alert' : 'status'}
+        style={{ maxWidth: '820px', margin: '0 auto', background: '#FFFFFF', border: '1px solid #E4DED5', borderRadius: '8px', padding: '48px 20px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', textAlign: 'center', color: '#6F665D' }}
+      >
+        {isLoading ? (
+          <Loader2 size={28} className="cb-spin" style={{ color: '#F0A500' }} />
+        ) : (
+          <AlertTriangle size={28} color={chargerError ? '#B42323' : '#F0A500'} />
+        )}
+        <h3 style={{ fontSize: '15px', color: '#1E1915', margin: 0 }}>
+          {isLoading ? 'Loading Charger Availability…' : chargerError ? 'Could not load this charger' : 'No charger selected'}
+        </h3>
+        <p style={{ fontSize: '12.5px', margin: 0 }}>
+          {isLoading
+            ? 'Connecting to host power wallbox schedule.'
+            : chargerError || 'Pick a charger from the list or the live map.'}
+        </p>
+        {!isLoading && (
+          <>
+            {chargerSwitcher}
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {(chargerError || nearbyError) && (
+                <button type="button" onClick={() => {
+                  setAttempt((n) => n + 1)
+                  retryCharger()
+                }} style={{ padding: '9px 16px', borderRadius: '6px', border: 'none', background: '#F0A500', color: '#3A271C', fontSize: '13px', fontWeight: 700, cursor: 'pointer' }}>
+                  Try again
+                </button>
+              )}
+              <button type="button" onClick={() => router.push('/driver')} style={{ padding: '9px 16px', borderRadius: '6px', border: '1px solid #E4DED5', background: '#FFFFFF', color: '#6F665D', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+                Back to Live Map
+              </button>
+            </div>
+          </>
+        )}
       </div>
     )
   }
@@ -301,9 +315,11 @@ export default function DriverBookingFlow({ initialChargerId }) {
             <h3 style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: 700, color: '#2E7D4F' }}>
               Charging Slot Reserved Successfully!
             </h3>
+            {createdBooking.checkinOtp && (
             <p style={{ margin: '0 0 6px', fontSize: '13px', color: '#1E1915' }}>
-              Your 6-digit Handshake PIN is: <strong style={{ fontSize: '16px', letterSpacing: '2px', color: '#3A271C', background: '#FFFFFF', padding: '2px 8px', borderRadius: '4px', border: '1px solid #C2E2CC' }}>{createdBooking.checkinOtp || '482917'}</strong>
+              Your 6-digit Handshake PIN is: <strong style={{ fontSize: '16px', letterSpacing: '2px', color: '#3A271C', background: '#FFFFFF', padding: '2px 8px', borderRadius: '4px', border: '1px solid #C2E2CC' }}>{createdBooking.checkinOtp}</strong>
             </p>
+            )}
             <span style={{ fontSize: '12px', color: '#2E7D4F' }}>Opening your live Booking Pass ticket now…</span>
           </div>
         </div>
@@ -318,44 +334,20 @@ export default function DriverBookingFlow({ initialChargerId }) {
                 Peer-to-Peer EV Station
               </span>
               <span style={{ background: '#EBF5EE', color: '#2E7D4F', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
-                {selectedCharger?.status || 'AVAILABLE'}
+                {selectedCharger.status}
               </span>
             </div>
             <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#1E1915', margin: '0 0 6px' }}>
-              {selectedCharger?.title || selectedCharger?.name || 'Anna Nagar Community Charger'}
+              {selectedCharger.title || 'Unnamed charger'}
             </h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#6F665D', fontSize: '13px' }}>
               <MapPin size={14} color="#F0A500" />
-              <span>{selectedCharger?.address || selectedCharger?.place || 'Anna Nagar, Chennai'}</span>
+              <span>{selectedCharger.address || 'Address not provided'}</span>
             </div>
           </div>
 
           {/* Switch Charger Dropdown */}
-          <div style={{ minWidth: '220px' }}>
-            <label style={{ fontSize: '11px', fontWeight: 700, color: '#6F665D', textTransform: 'uppercase', display: 'block', marginBottom: '4px' }}>
-              Switch Charger
-            </label>
-            <select
-              value={chargerId}
-              onChange={(e) => setChargerId(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '7px 10px',
-                borderRadius: '6px',
-                border: '1px solid #E4DED5',
-                background: '#FDFBF7',
-                fontSize: '12.5px',
-                color: '#1E1915',
-                outline: 'none',
-              }}
-            >
-              {availableChargers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title || c.name || 'EV Charger'} ({c.powerOutputKw || c.power || '7.4 kW'})
-                </option>
-              ))}
-            </select>
-          </div>
+          {chargerSwitcher}
         </div>
 
         {/* Hardware & Pricing Badges */}
@@ -363,26 +355,26 @@ export default function DriverBookingFlow({ initialChargerId }) {
           <div style={{ background: '#FDFBF7', padding: '10px', borderRadius: '6px', border: '1px solid #E4DED5' }}>
             <span style={{ fontSize: '11px', color: '#6F665D', display: 'block' }}>Connector Socket</span>
             <strong style={{ fontSize: '13px', color: '#1E1915' }}>
-              {selectedCharger?.connectorType === 'CCS_2' ? 'CCS2 Fast DC' : 'Type 2 AC'}
+              {CONNECTOR_LABELS[selectedCharger.connectorType] ?? selectedCharger.connectorType ?? '—'}
             </strong>
           </div>
           <div style={{ background: '#FDFBF7', padding: '10px', borderRadius: '6px', border: '1px solid #E4DED5' }}>
             <span style={{ fontSize: '11px', color: '#6F665D', display: 'block' }}>Power Output</span>
             <strong style={{ fontSize: '13px', color: '#1E1915' }}>
-              {selectedCharger?.powerOutputKw || 7.4} kW
+              {selectedCharger.powerOutputKw ?? '—'} kW
             </strong>
           </div>
           <div style={{ background: '#FDFBF7', padding: '10px', borderRadius: '6px', border: '1px solid #E4DED5' }}>
             <span style={{ fontSize: '11px', color: '#6F665D', display: 'block' }}>Base Rate</span>
             <strong style={{ fontSize: '13px', color: '#2E7D4F' }}>
-              ₹{selectedCharger?.pricePerKwh || 12.50}/kWh
+              {rateLabel}
             </strong>
           </div>
           <div style={{ background: '#FDFBF7', padding: '10px', borderRadius: '6px', border: '1px solid #E4DED5' }}>
-            <span style={{ fontSize: '11px', color: '#6F665D', display: 'block' }}>Verified Host</span>
+            <span style={{ fontSize: '11px', color: '#6F665D', display: 'block' }}>Host</span>
             <strong style={{ fontSize: '13px', color: '#1E1915', display: 'flex', alignItems: 'center', gap: '4px' }}>
               <ShieldCheck size={14} color="#2E7D4F" />
-              <span>{selectedCharger?.host?.fullName || 'Superhost'}</span>
+              <span>{selectedCharger.hostName || '—'}</span>
             </strong>
           </div>
         </div>
@@ -535,16 +527,18 @@ export default function DriverBookingFlow({ initialChargerId }) {
 
         {/* Vehicle Information */}
         <div style={{ marginBottom: '20px' }}>
-          <label style={{ fontSize: '12px', fontWeight: 700, color: '#1E1915', display: 'block', marginBottom: '6px' }}>
-            4. Electric Vehicle
+          <label htmlFor="booking-vehicle" style={{ fontSize: '12px', fontWeight: 700, color: '#1E1915', display: 'block', marginBottom: '6px' }}>
+            4. Electric Vehicle (optional)
           </label>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: '#FDFBF7', border: '1px solid #E4DED5', borderRadius: '6px', padding: '8px 12px' }}>
             <Car size={16} color="#6F665D" />
             <input
+              id="booking-vehicle"
+              aria-describedby="booking-vehicle-hint"
               type="text"
               value={vehicleNote}
               onChange={(e) => setVehicleNote(e.target.value)}
-              placeholder="e.g. Tata Nexon EV, MG ZS EV (Reg number)"
+              placeholder="Vehicle model and registration number"
               style={{
                 flex: 1,
                 border: 'none',
@@ -555,6 +549,9 @@ export default function DriverBookingFlow({ initialChargerId }) {
               }}
             />
           </div>
+          <small id="booking-vehicle-hint" style={{ display: 'block', marginTop: '6px', fontSize: '11px', color: '#6F665D' }}>
+            Not saved with the booking yet.
+          </small>
         </div>
 
         {/* ── PRICE ESTIMATE SUMMARY ────────────────────────────────────── */}
@@ -568,13 +565,13 @@ export default function DriverBookingFlow({ initialChargerId }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
             <span style={{ fontSize: '12px', color: '#6F665D' }}>Estimated Energy Delivered:</span>
             <strong style={{ fontSize: '13px', color: '#3A271C' }}>
-              ~{costEstimate.kwh} kWh (@ {selectedCharger?.powerOutputKw || 7.4} kW)
+              {costEstimate.kwh != null ? `~${costEstimate.kwh} kWh (@ ${selectedCharger.powerOutputKw} kW)` : '—'}
             </strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
             <span style={{ fontSize: '12px', color: '#6F665D' }}>Base Tariff Rate:</span>
             <strong style={{ fontSize: '13px', color: '#3A271C' }}>
-              ₹{costEstimate.rate}/{costEstimate.model === 'PER_HOUR' ? 'hr' : 'kWh'}
+              {rateLabel}
             </strong>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '10px', borderTop: '1px solid #D8C3BB' }}>
@@ -585,7 +582,7 @@ export default function DriverBookingFlow({ initialChargerId }) {
               <small style={{ fontSize: '11px', color: '#8C7E74' }}>Settled on check-in handover</small>
             </div>
             <strong style={{ fontSize: '22px', fontWeight: 800, color: '#351c15' }}>
-              ₹{costEstimate.total}
+              {costEstimate.total != null ? `₹${costEstimate.total}` : '—'}
             </strong>
           </div>
         </div>
@@ -611,11 +608,17 @@ export default function DriverBookingFlow({ initialChargerId }) {
           </div>
         )}
 
+        {isUnbookable && (
+          <p role="status" style={{ margin: '0 0 12px', fontSize: '12.5px', color: '#B42323' }}>
+            This charger is {selectedCharger.status.toLowerCase()} and cannot be booked right now.
+          </p>
+        )}
+
         {/* CTA Buttons */}
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
           <button
             type="submit"
-            disabled={isSubmitting || createdBooking != null}
+            disabled={isSubmitting || createdBooking != null || isUnbookable}
             style={{
               flex: 1,
               padding: '12px 20px',
@@ -625,7 +628,8 @@ export default function DriverBookingFlow({ initialChargerId }) {
               border: 'none',
               fontSize: '14px',
               fontWeight: 800,
-              cursor: isSubmitting ? 'not-allowed' : 'pointer',
+              cursor: isSubmitting || isUnbookable ? 'not-allowed' : 'pointer',
+              opacity: isUnbookable ? 0.5 : 1,
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',

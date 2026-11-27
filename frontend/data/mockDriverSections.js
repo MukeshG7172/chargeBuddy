@@ -1,18 +1,4 @@
 export const driverSections = {
-  'charger-details': {
-    title: 'Charger details',
-    eyebrow: 'VERIFIED COMMUNITY NODE',
-    description: 'Detailed specifications, connector compatibility, and real-time host availability.',
-    chargerName: 'Anna Nagar Residential Hub #1',
-    address: 'Plot 42, 2nd Avenue, Anna Nagar East, Chennai - 600102',
-    metrics: [
-      ['7.4 kW', 'AC Fast Speed'],
-      ['Type 2', 'Connector Plug'],
-      ['₹12.50', 'Tariff per kWh'],
-    ],
-    amenities: ['CCTV Monitored', 'Covered Porch', 'Wi-Fi Available', 'Restroom Access', 'Security Gate'],
-    hostNotes: 'Gate is unlocked from 06:00 to 22:00. Enter 6-digit PIN on the wallbox touchscreen to activate power.',
-  },
   book: {
     title: 'Book, reschedule',
     eyebrow: 'CHARGING RESERVATION',

@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
-import { mockChargers } from '@/data/mockChargers'
 
 // Mock fleet vans and depot for Fleet Logistics view
 const fleetVehicles = [
@@ -44,11 +43,14 @@ const depotLocation = {
   name: 'Central Depot Guindy',
 }
 
+// Stable default so the map effect does not re-run on every render.
+const NO_CHARGERS = []
+
 export default function OpenStreetMap({
   fleet = false,
-  selectedId = 'c1',
+  selectedId = null,
   onSelectCharger = null,
-  chargers = null,
+  chargers = NO_CHARGERS,
 }) {
   const containerRef = useRef(null)
   const mapInstanceRef = useRef(null)
@@ -202,10 +204,9 @@ export default function OpenStreetMap({
         L.marker([13.0825, 80.211], { icon: userIcon }).addTo(map)
 
         // 3. Charger Price Pins (matching screenshot bubble style)
-        const activeChargers = (chargers && chargers.length > 0) ? chargers : mockChargers
-        activeChargers.forEach((charger) => {
+        ;(chargers ?? NO_CHARGERS).forEach((charger) => {
           const cId = String(charger.id)
-          const isSelected = cId === String(selectedId || 'c1')
+          const isSelected = cId === String(selectedId)
           const rawStatus = (charger.status || '').toLowerCase()
           const isBusy = rawStatus === 'busy' || rawStatus === 'in use' || rawStatus === 'offline' || rawStatus === 'maintenance'
           const cLat = Number(charger.lat ?? charger.latitude ?? 13.0825)
