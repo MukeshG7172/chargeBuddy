@@ -11,6 +11,10 @@
 @source "../components/driver/DriverSheet.jsx";
 @source "../components/driver/FilterBar.jsx";
 @source "../components/driver/ChargerCard.jsx";
+@source "../components/driver/DriverHeader.jsx";
+@source "../components/driver/DriverFooter.jsx";
+@source "../components/driver/BookingModal.jsx";
+@source "../components/driver/booking/BookingPanels.jsx";
 @source "../components/map/DriverMapCanvas.jsx";
 
 /* Minimal reset. :where() keeps specificity low so utilities still win. */
@@ -27,6 +31,7 @@
 :where(.driver-ui) input {
   font-family: inherit;
 }
+:where(.driver-ui) h1,
 :where(.driver-ui) h2,
 :where(.driver-ui) p {
   margin: 0;

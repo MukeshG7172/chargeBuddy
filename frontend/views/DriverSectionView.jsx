@@ -19,7 +19,6 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { driverSections } from '@/data/mockDriverSections'
-import DriverBookingFlow from '@/components/driver/DriverBookingFlow'
 import ChargerDetailsView from '@/components/driver/ChargerDetailsView'
 import LiveSessionDashboard from '@/components/driver/LiveSessionDashboard'
 import DriverPaymentView from '@/components/driver/DriverPaymentView'
@@ -116,10 +115,6 @@ export default function DriverSectionView({ section }) {
 
       {/* Dynamic Content based on section */}
       {section === 'charger-details' && <ChargerDetailsView />}
-
-      {section === 'book' && (
-        <DriverBookingFlow />
-      )}
 
       {section === 'live-session' && (
         <LiveSessionDashboard bookingId={queryBookingId} />

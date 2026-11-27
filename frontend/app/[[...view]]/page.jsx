@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext'
 import Topbar from '@/components/common/Topbar'
 import PageNav from '@/components/common/PageNav'
 import DriverView from '@/views/DriverView'
+import BookingModal from '@/components/driver/BookingModal'
 import TicketView from '@/views/TicketView'
 import FleetView from '@/views/FleetView'
 import FleetSectionView from '@/views/FleetSectionView'
@@ -106,6 +107,19 @@ export default function Page() {
     return (
       <main className="app-shell driver-standalone-shell">
         <DriverView />
+      </main>
+    )
+  }
+
+  // Standalone booking screen (own header and footer, like the driver map)
+  const isDriverBooking =
+    (view === 'driver' && (subSection === 'book' || subSection === 'reschedule')) ||
+    (view === 'booking' && subSection === 'reschedule')
+
+  if (isDriverBooking) {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <BookingModal />
       </main>
     )
   }
