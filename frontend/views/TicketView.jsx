@@ -1,560 +1,393 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-import {
-  Calendar,
-  Share2,
-  Printer,
-  ChevronRight,
-  ShieldCheck,
-  CheckCircle2,
-  Clock3,
-  HelpCircle,
-  ArrowRight,
-  ArrowLeft,
-  Check,
-  Zap,
-  AlertTriangle,
-  Loader2,
-  X,
-  Phone,
-  RotateCcw,
-} from 'lucide-react'
-import WebTicketCard from '@/components/ticket/WebTicketCard'
-import WebStatusTracker from '@/components/ticket/WebStatusTracker'
-import WebBookingSummary from '@/components/ticket/WebBookingSummary'
-import { DRIVER_FLOW_STEPS } from '@/views/DriverSectionView'
+import { useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { AlertTriangle, ArrowLeft, Calendar, Loader2, MapPin, Printer, Share2, X, Zap } from 'lucide-react'
+import { useAuth } from '@/context/AuthContext'
 import { apiGet, apiPost } from '@/lib/api'
+import DriverHeader from '@/components/driver/DriverHeader'
+import DriverFooter from '@/components/driver/DriverFooter'
+import useTicketBooking, { passStage } from '@/components/ticket/useTicketBooking'
+import {
+  BookingDetailsCard,
+  HandoverCard,
+  StatusPill,
+  StatusSteps,
+  TelemetryCard,
+  UpiPaymentCard,
+} from '@/components/ticket/PassPanels'
+import '@/app/driver-tailwind.css'
+
+const CANCEL_REASONS = [
+  'Change of plans',
+  'Found alternative charger',
+  'Vehicle delayed or rerouted',
+  'Host requested cancellation',
+  'Other',
+]
+
+// Same charging-taper factor the backend uses to estimate energy for a slot.
+const EXPECTED_EFFICIENCY = 0.85
+
+const actionClass =
+  'flex items-center gap-2 rounded-[8px] bg-[#E6EFF8] px-3 py-2 text-[13px] font-semibold text-[#141D23]'
+const primaryClass = 'rounded-[8px] bg-[#0F0F11] px-4 py-2.5 text-[13px] font-semibold text-white'
+
+function formatSlot(booking) {
+  const start = new Date(booking.startTime)
+  const end = new Date(booking.endTime)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return '—'
+  const time = (d) => d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }).toUpperCase()
+  const day = start.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+  return `${day}, ${time(start)} – ${time(end)}`
+}
+
+function formatMinutes(minutes) {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return h ? `${h}h ${m}m` : `${m}m`
+}
+
+function telemetryFor(booking, session, stage) {
+  const hours = (new Date(booking.endTime) - new Date(booking.startTime)) / 3600000
+  const minutesLeft = Math.max(0, Math.ceil((new Date(booking.endTime) - Date.now()) / 60000))
+  const finalCost = booking.finalCost ?? session?.currentCost
+  const started = stage === 'IN_PROGRESS' || stage === 'COMPLETED'
+  return {
+    deliveredKwh: started ? session?.energyDeliveredKwh ?? null : null,
+    targetKwh: booking.powerOutputKw && hours > 0 ? booking.powerOutputKw * hours * EXPECTED_EFFICIENCY : null,
+    timeLeft: stage === 'IN_PROGRESS' ? formatMinutes(minutesLeft) : stage === 'COMPLETED' ? '0m' : '—',
+    speedKw: started ? session?.currentPowerKw ?? null : null,
+    costLabel: started ? 'Cost' : 'Est. Cost',
+    cost: stage === 'COMPLETED' ? finalCost : stage === 'IN_PROGRESS' ? session?.currentCost : booking.estimatedCost,
+  }
+}
+
+/**
+ * Settle the booking's charging session through the simulated UPI gateway:
+ * stop the session if it is still running, create the order, then capture it.
+ */
+async function settleBooking(bookingId) {
+  const encoded = encodeURIComponent(bookingId)
+  const session = (await apiGet(`/sessions/active?bookingId=${encoded}`))?.data
+  // These endpoints fall back to the driver's latest session, so never pay without this check.
+  if (!session?.id || session.bookingId !== bookingId) {
+    throw new Error('No charging session is recorded for this booking.')
+  }
+  if (session.sessionStatus !== 'TERMINATED') {
+    await apiPost(`/sessions/${encodeURIComponent(session.id)}/stop`, {})
+  }
+
+  const order = (
+    await apiPost('/payments/initiate', { sessionId: session.id, bookingId, paymentMethod: 'UPI_QR' })
+  )?.data
+  if (!order?.paymentId || order.bookingId !== bookingId) {
+    throw new Error('The payment service returned no order for this booking.')
+  }
+  if (order.status !== 'CAPTURED') {
+    const receipt = (
+      await apiPost('/payments/verify', {
+        paymentId: order.paymentId,
+        orderId: order.orderId,
+        simulateSuccess: true,
+      })
+    )?.data
+    if (receipt?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
+    return receipt
+  }
+  return (await apiGet(`/payments/session/${encodeURIComponent(session.id)}`))?.data
+}
+
+function CancelDialog({ title, busy, error, onClose, onConfirm }) {
+  const [reason, setReason] = useState(CANCEL_REASONS[0])
+  return (
+    <div className="fixed inset-0 z-[1100] grid place-items-center bg-[#0F0F11]/50 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cancel-title"
+        className="w-full max-w-[420px] rounded-[16px] bg-white p-6"
+      >
+        <h2 id="cancel-title" className="flex items-center gap-2 text-[16px] font-semibold text-[#BA1A1A]">
+          <AlertTriangle size={20} aria-hidden="true" />
+          Cancel Charging Reservation?
+        </h2>
+        <p className="mt-3 text-[13px] text-[#47464A]">
+          Are you sure you want to cancel your reserved slot at <strong>{title}</strong>? The host will be notified and
+          the slot will be released back to the community.
+        </p>
+        <label className="mt-4 block text-[12px] font-semibold">
+          Cancellation Reason
+          <select
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className="mt-1.5 box-border w-full rounded-[8px] border border-solid border-[#DBE4ED] bg-white p-2 text-[13px]"
+          >
+            {CANCEL_REASONS.map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </select>
+        </label>
+        {error && (
+          <p role="alert" className="mt-3 text-[13px] text-[#BA1A1A]">
+            {error}
+          </p>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className={actionClass}>
+            Keep Reservation
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onConfirm(reason)}
+            className="flex items-center gap-2 rounded-[8px] bg-[#BA1A1A] px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-60"
+          >
+            {busy && <Loader2 size={13} className="cb-spin" aria-hidden="true" />}
+            Confirm Cancellation
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export default function TicketView() {
   const router = useRouter()
-  const [booking, setBooking] = useState(null)
-  const [isLoading, setIsLoading] = useState(true)
-  const [showCancelModal, setShowCancelModal] = useState(false)
-  const [cancelReason, setCancelReason] = useState('Change of plans')
-  const [isCancelling, setIsCancelling] = useState(false)
-  const [toastMessage, setToastMessage] = useState('')
+  const params = useSearchParams()
+  const { user, logout } = useAuth()
+  const requestedId = params.get('id') || params.get('bookingId') || ''
+  const { booking, session, receipt, loading, error, refresh } = useTicketBooking(requestedId)
 
-  // Load live booking
-  useEffect(() => {
-    let isMounted = true
-    async function loadBooking() {
-      setIsLoading(true)
+  // Results are tagged with their booking ID so they never show on another pass.
+  const [payment, setPayment] = useState({ id: '', busy: false, error: '', receipt: null })
+  const [cancel, setCancel] = useState({ open: false, busy: false, error: '' })
+  const [notice, setNotice] = useState('')
 
-      let targetId = null
-      if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search)
-        targetId = params.get('id') || params.get('bookingId')
-      }
-
-      // If ID provided in URL, fetch it
-      if (targetId) {
-        try {
-          const res = await apiGet(`/bookings/${targetId}`)
-          const data = res?.data || res
-          if (isMounted && data && data.id) {
-            setBooking(data)
-            setIsLoading(false)
-            return
-          }
-        } catch (err) {
-          console.warn('Failed to load booking by ID, trying fallbacks:', err)
-        }
-      }
-
-      // Check localStorage for latest booking
-      if (typeof window !== 'undefined') {
-        try {
-          const stored = localStorage.getItem('chargebuddy_latest_booking')
-          if (stored) {
-            const parsed = JSON.parse(stored)
-            if (parsed && parsed.id) {
-              // Try to refresh from server
-              try {
-                const refreshed = await apiGet(`/bookings/${parsed.id}`)
-                if (isMounted && refreshed?.data?.id) {
-                  setBooking(refreshed.data)
-                  setIsLoading(false)
-                  return
-                }
-              } catch {}
-              if (isMounted) {
-                setBooking(parsed)
-                setIsLoading(false)
-                return
-              }
-            }
-          }
-        } catch {}
-      }
-
-      // Try fetching driver's latest booking from /bookings/my-bookings
-      try {
-        const res = await apiGet('/bookings/my-bookings')
-        const list = res?.data || res
-        if (isMounted && Array.isArray(list) && list.length > 0) {
-          setBooking(list[0])
-          setIsLoading(false)
-          return
-        }
-      } catch (err) {
-        console.warn('Driver has no live bookings or endpoint offline:', err)
-      }
-
-      // Fallback sample data if none found
-      if (isMounted) {
-        setBooking({
-          id: 'BK-482917',
-          chargerTitle: 'Anna Nagar Home Charger',
-          chargerAddress: '12, 4th Cross Street, Anna Nagar West, Chennai - 600040',
-          checkinOtp: '482917',
-          vehicleMakeModel: 'Tata Nexon EV (TN-09 EV-2041)',
-          connectorType: 'TYPE_2',
-          powerOutputKw: 7.4,
-          startTime: '2026-11-11T10:00:00',
-          endTime: '2026-11-11T12:00:00',
-          estimatedCost: '187.50',
-          hostName: 'Ravi Kumar',
-          hostPhone: '+91 98401 23456',
-          status: 'CONFIRMED',
-        })
-        setIsLoading(false)
-      }
-    }
-
-    loadBooking()
-    return () => {
-      isMounted = false
-    }
-  }, [])
-
-  const handlePrint = () => {
-    if (typeof window !== 'undefined') {
-      window.print()
-    }
-  }
-
-  const handleShare = async () => {
-    const code = booking?.checkinOtp || '482917'
-    const name = booking?.chargerTitle || 'Charge Buddy Charger'
-    if (navigator?.share) {
-      try {
-        await navigator.share({
-          title: 'Charge Buddy Booking Pass',
-          text: `Here is my EV charging pass for ${name} (PIN: ${code})`,
-          url: window.location.href,
-        })
-      } catch {}
-    } else {
-      navigator?.clipboard?.writeText?.(window.location.href)
-      setToastMessage('Booking pass link copied to clipboard!')
-      setTimeout(() => setToastMessage(''), 3000)
-    }
-  }
-
-  // Cancel reservation handler
-  const handleConfirmCancel = async () => {
-    if (!booking?.id) return
-    setIsCancelling(true)
+  async function handlePay() {
+    const id = booking.id
+    setPayment({ id, busy: true, error: '', receipt: null })
     try {
-      await apiPost(`/bookings/${booking.id}/cancel`, { reason: cancelReason })
-      setBooking((prev) => (prev ? { ...prev, status: 'CANCELLED' } : null))
-      setShowCancelModal(false)
-      setToastMessage('Booking has been cancelled.')
-      setTimeout(() => setToastMessage(''), 3500)
+      const paid = await settleBooking(id)
+      setPayment({ id, busy: false, error: '', receipt: paid })
+      if (paid?.status === 'CAPTURED' && paid.bookingId === id) {
+        router.push(
+          `/driver/impact?bookingId=${encodeURIComponent(id)}&sessionId=${encodeURIComponent(paid.sessionId)}`,
+        )
+        return
+      }
     } catch (err) {
-      console.error('Cancel booking failed:', err)
-      alert(err.message || 'Failed to cancel booking')
-    } finally {
-      setIsCancelling(false)
+      setPayment({ id, busy: false, error: err.message || 'Payment failed.', receipt: null })
     }
+    refresh()
   }
 
-  // Format date window
-  const formattedTimeWindow = () => {
-    if (!booking?.startTime || !booking?.endTime) {
-      return 'Today · 10:00 AM – 12:00 PM'
-    }
+  async function handleCancel(reason) {
+    setCancel({ open: true, busy: true, error: '' })
     try {
-      const s = new Date(booking.startTime)
-      const e = new Date(booking.endTime)
-      const dateStr = s.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' })
-      const startStr = s.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-      const endStr = e.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-      return `${dateStr} · ${startStr} – ${endStr}`
-    } catch {
-      return `${booking.startTime} – ${booking.endTime}`
+      await apiPost(`/bookings/${encodeURIComponent(booking.id)}/cancel`, { reason })
+      setCancel({ open: false, busy: false, error: '' })
+      refresh()
+    } catch (err) {
+      setCancel({ open: true, busy: false, error: err.message || 'Failed to cancel booking.' })
     }
   }
 
-  if (isLoading) {
+  async function handleShare() {
+    const url = `${window.location.origin}/booking?id=${encodeURIComponent(booking.id)}`
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: 'ChargeBuddy Booking Pass',
+          text: `Here is my EV charging pass for ${booking.chargerTitle} (PIN: ${booking.checkinOtp})`,
+          url,
+        })
+      } else {
+        await navigator.clipboard.writeText(url)
+        setNotice('Booking pass link copied to clipboard.')
+        setTimeout(() => setNotice(''), 3000)
+      }
+    } catch {
+      // Share sheet dismissed or clipboard blocked.
+    }
+  }
+
+  function renderPass() {
+    const stage = passStage(booking.status)
+    const slot = formatSlot(booking)
+    const own = payment.id === booking.id
+    const settled = (own && payment.receipt) || (receipt?.bookingId === booking.id ? receipt : null)
+    const paid = settled?.status === 'CAPTURED'
+    const awaiting = stage === 'AWAITING_CHECKIN'
+    const liveSession = session?.bookingId === booking.id ? session : null
+    const lockedReason = awaiting
+      ? 'Payment unlocks after the host verifies your PIN.'
+      : stage === 'CANCELLED'
+        ? 'This booking was cancelled.'
+        : ''
+
     return (
-      <div className="booking-web-container" style={{ textAlign: 'center', padding: '80px 20px' }}>
-        <Loader2 size={32} className="cb-spin" style={{ margin: '0 auto 12px', color: '#F0A500' }} />
-        <h3 style={{ fontSize: '16px', color: '#1E1915' }}>Loading Booking Pass…</h3>
+      <>
+        <StatusSteps stage={stage} />
+
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,559fr)_minmax(0,393fr)]">
+          <HandoverCard title={booking.chargerTitle} otp={booking.checkinOtp} slot={slot} stage={stage} />
+          <TelemetryCard {...telemetryFor(booking, liveSession, stage)} />
+        </div>
+
+        <div className="mt-10 flex flex-col gap-6">
+          <UpiPaymentCard
+            upiId={settled?.hostVpa}
+            amount={settled?.totalAmount}
+            paid={paid}
+            reference={settled?.transactionReference}
+            busy={own && payment.busy}
+            error={own ? payment.error : ''}
+            lockedReason={lockedReason}
+            onPay={handlePay}
+          />
+          {stage === 'IN_PROGRESS' && !paid && (
+            <p className="-mt-4 text-center text-[12px] text-[#8B5000] print:hidden">
+              Paying now stops the charging session and bills the energy delivered so far.
+            </p>
+          )}
+
+          <BookingDetailsCard booking={booking} slot={slot}>
+            {stage === 'IN_PROGRESS' && (
+              <button
+                type="button"
+                className={actionClass}
+                onClick={() => router.push(`/driver/live-session?bookingId=${encodeURIComponent(booking.id)}`)}
+              >
+                <Zap size={14} aria-hidden="true" />
+                Open Live Telemetry
+              </button>
+            )}
+            {booking.chargerAddress && (
+              <a
+                className={`${actionClass} no-underline`}
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(booking.chargerAddress)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <MapPin size={14} aria-hidden="true" />
+                Directions
+              </a>
+            )}
+            <button type="button" className={actionClass} onClick={handleShare}>
+              <Share2 size={14} aria-hidden="true" />
+              Share Pass
+            </button>
+            <button type="button" className={actionClass} onClick={() => window.print()}>
+              <Printer size={14} aria-hidden="true" />
+              Print Pass
+            </button>
+            {awaiting && (
+              <button
+                type="button"
+                className={actionClass}
+                onClick={() => router.push(`/driver/reschedule?bookingId=${encodeURIComponent(booking.id)}`)}
+              >
+                <Calendar size={14} aria-hidden="true" />
+                Reschedule
+              </button>
+            )}
+            <button
+              type="button"
+              className={actionClass}
+              onClick={() => router.push(`/driver/book?chargerId=${encodeURIComponent(booking.chargerId || '')}`)}
+            >
+              <Calendar size={14} aria-hidden="true" />
+              Book Another Slot
+            </button>
+            {(awaiting || stage === 'IN_PROGRESS') && (
+              <button
+                type="button"
+                className={`${actionClass} !text-[#BA1A1A]`}
+                onClick={() => setCancel({ open: true, busy: false, error: '' })}
+              >
+                <X size={14} aria-hidden="true" />
+                Cancel Reservation
+              </button>
+            )}
+          </BookingDetailsCard>
+        </div>
+      </>
+    )
+  }
+
+  function renderEmpty() {
+    return (
+      <div
+        role={loading ? 'status' : 'alert'}
+        className="mx-auto mt-8 flex max-w-[560px] flex-col items-center gap-3 rounded-[12px] bg-[#ECF5FE] px-5 py-12 text-center"
+      >
+        {loading && <Loader2 size={28} className="cb-spin text-[#006E2A]" aria-hidden="true" />}
+        <h2 className="text-[18px] font-semibold">
+          {loading ? 'Loading Booking Pass…' : error ? 'Could not load this booking' : 'No bookings yet'}
+        </h2>
+        {!loading && <p className="text-[13px] text-[#47464A]">{error || 'Reserve a charger to get a handover pass.'}</p>}
+        {!loading && (
+          <div className="flex gap-2">
+            {error && (
+              <button type="button" className={primaryClass} onClick={refresh}>
+                Try again
+              </button>
+            )}
+            <button type="button" className={primaryClass} onClick={() => router.push('/driver')}>
+              Back to Live Map
+            </button>
+          </div>
+        )}
       </div>
     )
   }
 
-  const isConfirmed = booking?.status === 'CONFIRMED' || booking?.status === 'RESCHEDULED'
-  const isInProgress = booking?.status === 'IN_PROGRESS' || booking?.status === 'CHARGING'
-  const isCancelled = booking?.status === 'CANCELLED'
-
   return (
-    <div className="booking-web-container">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '20px',
-            right: '20px',
-            zIndex: 999,
-            background: '#3A271C',
-            color: '#FFFFFF',
-            padding: '10px 18px',
-            borderRadius: '6px',
-            fontSize: '13px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-          }}
-        >
-          {toastMessage}
-        </div>
-      )}
+    <div className="driver-ui flex min-h-screen w-full flex-col bg-[#F6FAFF] text-[#141D23]">
+      <DriverHeader user={user} onLogout={logout} active="/driver/bookings" />
 
-      {/* ── Top Sequential Flow Stepper (Step 3: Ticket Pass) ── */}
-      <div className="sequential-flow-bar" style={{ marginBottom: '22px' }}>
-        <button
-          className="btn-back-to-map"
-          onClick={() => router.push('/driver')}
-          type="button"
-        >
-          <ArrowLeft size={14} />
-          <span>Back to Live Map</span>
-        </button>
-
-        <div className="stepper-progress-track">
-          {DRIVER_FLOW_STEPS.map((s, idx) => {
-            const isCurrent = s.id === 'ticket'
-            const isCompleted = idx < 2 || isInProgress
-            return (
-              <div
-                key={s.id}
-                className={`stepper-node ${isCurrent ? 'active' : isCompleted ? 'completed' : ''}`}
-                onClick={() => router.push(s.path)}
-                role="button"
-                tabIndex={0}
-              >
-                <div className="node-circle">
-                  {isCompleted ? <Check size={12} strokeWidth={3} /> : s.step}
-                </div>
-                <span className="node-label">{s.label}</span>
-                {idx < DRIVER_FLOW_STEPS.length - 1 && (
-                  <ChevronRight size={13} className="node-arrow" />
-                )}
-              </div>
-            )
-          })}
-        </div>
-      </div>
-
-      {/* Main Web Page Header */}
-      <div className="booking-web-header">
-        <div className="header-titles">
-          <div className="eyebrow-row">
-            <span className="eyebrow-tag">
-              {isInProgress ? '⚡ CHARGING IN PROGRESS' : isCancelled ? 'CANCELLED' : 'CONFIRMED RESERVATION · STEP 3 OF 7'}
-            </span>
-            <span className="slot-id">PASS #{booking?.id || 'CB-PASS'}</span>
+      <main className="mx-auto box-border w-full max-w-[1008px] flex-1 px-4 py-6 md:pt-[38px] md:pb-[64px]">
+        <div className="flex flex-wrap items-center gap-4">
+          <button
+            type="button"
+            aria-label="Back to Live Map"
+            onClick={() => router.push('/driver')}
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#E6EFF8] print:hidden"
+          >
+            <ArrowLeft size={18} aria-hidden="true" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="text-[12px] font-semibold tracking-[0.04em] text-[#47464A] uppercase">Session Pass</p>
+            <h1 className="text-[24px] leading-tight font-semibold md:text-[28px]">Active Handover Pass</h1>
           </div>
-          <h1>Booking Details & Charging Pass</h1>
-          <p>
-            Your private EV charging slot is reserved at <strong>{booking?.chargerTitle || 'Community EV Station'}</strong>.
-            Show the 6-digit handshake PIN upon arrival to unlock the charging bay.
+          {booking && <StatusPill stage={passStage(booking.status)} />}
+        </div>
+
+        {booking && error && (
+          <p role="status" className="mt-4 text-[13px] text-[#8B5000]">
+            Live updates are interrupted: {error}
           </p>
-        </div>
+        )}
+        {notice && (
+          <p role="status" className="mt-4 text-[13px] text-[#006E2A]">
+            {notice}
+          </p>
+        )}
 
-        {/* Desktop Header Actions */}
-        <div className="header-actions-bar">
-          <button
-            className="web-action-btn"
-            onClick={handleShare}
-            type="button"
-            title="Share charging pass"
-          >
-            <Share2 size={15} />
-            <span>Share Pass</span>
-          </button>
-          <button
-            className="web-action-btn"
-            onClick={handlePrint}
-            type="button"
-            title="Print charging receipt"
-          >
-            <Printer size={15} />
-            <span>Print Pass</span>
-          </button>
-          {isInProgress ? (
-            <button
-              className="web-action-btn primary"
-              onClick={() => router.push('/driver/live-session')}
-              type="button"
-              style={{ background: '#2E7D4F', color: '#FFFFFF' }}
-            >
-              <Zap size={15} />
-              <span>View Active Session →</span>
-            </button>
-          ) : (
-            <button
-              className="web-action-btn primary"
-              onClick={() => router.push('/driver/live-session')}
-              type="button"
-              title="Proceed to Step 4"
-            >
-              <Zap size={15} />
-              <span>Simulate Session →</span>
-            </button>
-          )}
-        </div>
-      </div>
+        {booking ? renderPass() : renderEmpty()}
+      </main>
 
-      {/* Handshake Verified Alert */}
-      {isInProgress && (
-        <div
-          style={{
-            background: '#EBF5EE',
-            border: '1.5px solid #2E7D4F',
-            borderRadius: '8px',
-            padding: '16px 20px',
-            marginBottom: '20px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '14px',
-          }}
-        >
-          <CheckCircle2 size={24} color="#2E7D4F" flexShrink={0} />
-          <div style={{ flex: 1 }}>
-            <strong style={{ color: '#2E7D4F', fontSize: '14px', display: 'block', marginBottom: '2px' }}>
-              ✓ Handshake OTP Verified by Host!
-            </strong>
-            <span style={{ fontSize: '12.5px', color: '#1E1915' }}>
-              The charger relay is unlocked. Electricity is actively flowing into your EV.
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => router.push(booking?.id ? `/driver/live-session?bookingId=${booking.id}` : '/driver/live-session')}
-            style={{
-              padding: '8px 16px',
-              borderRadius: '6px',
-              background: '#2E7D4F',
-              color: '#FFFFFF',
-              border: 'none',
-              fontSize: '12.5px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            Open Live Telemetry
-          </button>
-        </div>
-      )}
+      <DriverFooter />
 
-      {/* 2-Column Responsive Web Grid */}
-      <div className="booking-web-grid">
-        {/* Main Column */}
-        <div className="booking-main-col">
-          {/* Boarding Pass / Ticket Card */}
-          <WebTicketCard
-            title={booking?.chargerTitle || 'Anna Nagar Community Charger'}
-            address={booking?.chargerAddress || 'Anna Nagar West, Chennai'}
-            code={booking?.checkinOtp || '482917'}
-            vehicle={booking?.vehicleMakeModel || 'Tata Nexon EV (TN-09 EV-2041)'}
-            connector={`${booking?.connectorType === 'CCS_2' ? 'CCS2 Fast DC' : 'Type 2 AC'} · ${booking?.powerOutputKw || 7.4} kW`}
-            time={formattedTimeWindow()}
-            estimate={`₹${booking?.estimatedCost || '187.50'} (Est. reservation)`}
-            host={booking?.hostName ? `${booking.hostName} (Host)` : 'Ravi Kumar (Superhost ★ 4.8)'}
-            status={booking?.status || 'CONFIRMED'}
-          />
-
-          {/* Action Row for Reschedule / Cancel */}
-          {!isCancelled && (
-            <div style={{ display: 'flex', gap: '10px', marginTop: '16px', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                onClick={() => router.push(`/driver/book?chargerId=${booking?.chargerId || ''}`)}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '6px',
-                  border: '1px solid #E4DED5',
-                  background: '#FFFFFF',
-                  color: '#1E1915',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <Calendar size={14} />
-                <span>Book Another Slot</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowCancelModal(true)}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '6px',
-                  border: '1px solid #F4BDBA',
-                  background: '#FFF5F5',
-                  color: '#B42323',
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <X size={14} />
-                <span>Cancel Reservation</span>
-              </button>
-            </div>
-          )}
-
-          {/* Stepper Status Tracker */}
-          <WebStatusTracker activeStep={isInProgress ? 3 : 2} />
-
-          {/* Guidelines & Safety Card */}
-          <div className="web-guidelines-card">
-            <h4>
-              <ShieldCheck size={18} />
-              <span>Charging Station Community Guidelines</span>
-            </h4>
-            <div className="guidelines-grid">
-              <div>
-                <b>Arrival & Parking</b>
-                <p>Park strictly inside the host parking bay. Do not block the driveway or gate.</p>
-              </div>
-              <div>
-                <b>6-Digit Handshake PIN</b>
-                <p>Present your 6-digit PIN <strong>{booking?.checkinOtp || '482917'}</strong> to the host on arrival to unlock charging.</p>
-              </div>
-              <div>
-                <b>Cable Safety</b>
-                <p>Plug in firmly until you hear the mechanical lock click. The unit will verify handshake in 15 seconds.</p>
-              </div>
-              <div>
-                <b>Host Support</b>
-                <p>Need assistance with the gate or passcode? Call host directly at {booking?.hostPhone || '+91 98401 23456'}.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Sidebar Column */}
-        <div className="booking-side-col">
-          <WebBookingSummary />
-        </div>
-      </div>
-
-      {/* ── CANCEL MODAL ─────────────────────────────────────────────────── */}
-      {showCancelModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(30, 25, 21, 0.5)',
-            zIndex: 999,
-            display: 'grid',
-            placeItems: 'center',
-            padding: '16px',
-          }}
-        >
-          <div
-            style={{
-              width: '420px',
-              maxWidth: '100%',
-              background: '#FFFFFF',
-              borderRadius: '8px',
-              padding: '24px',
-              border: '1px solid #E4DED5',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-              <AlertTriangle size={20} color="#B42323" />
-              <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#B42323', margin: 0 }}>
-                Cancel Charging Reservation?
-              </h3>
-            </div>
-            <p style={{ fontSize: '13px', color: '#6F665D', margin: '0 0 16px', lineHeight: 1.4 }}>
-              Are you sure you want to cancel your reserved slot at <strong>{booking?.chargerTitle}</strong>?
-              The host will be notified and the slot will be released back to the community.
-            </p>
-            <label style={{ fontSize: '12px', fontWeight: 700, color: '#1E1915', display: 'block', marginBottom: '6px' }}>
-              Cancellation Reason
-            </label>
-            <select
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '8px 10px',
-                borderRadius: '6px',
-                border: '1px solid #E4DED5',
-                fontSize: '13px',
-                marginBottom: '20px',
-                outline: 'none',
-              }}
-            >
-              <option value="Change of plans">Change of plans</option>
-              <option value="Found alternative charger">Found alternative charger</option>
-              <option value="Vehicle delayed or rerouted">Vehicle delayed or rerouted</option>
-              <option value="Host requested cancellation">Host requested cancellation</option>
-              <option value="Other">Other</option>
-            </select>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => setShowCancelModal(false)}
-                style={{
-                  padding: '8px 14px',
-                  borderRadius: '6px',
-                  border: '1px solid #E4DED5',
-                  background: '#FFFFFF',
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                }}
-              >
-                Keep Reservation
-              </button>
-              <button
-                type="button"
-                disabled={isCancelling}
-                onClick={handleConfirmCancel}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '6px',
-                  background: '#B42323',
-                  color: '#FFFFFF',
-                  border: 'none',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  cursor: isCancelling ? 'not-allowed' : 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                {isCancelling && <Loader2 size={13} className="cb-spin" />}
-                <span>Confirm Cancellation</span>
-              </button>
-            </div>
-          </div>
-        </div>
+      {cancel.open && booking && (
+        <CancelDialog
+          title={booking.chargerTitle}
+          busy={cancel.busy}
+          error={cancel.error}
+          onClose={() => setCancel({ open: false, busy: false, error: '' })}
+          onConfirm={handleCancel}
+        />
       )}
     </div>
   )

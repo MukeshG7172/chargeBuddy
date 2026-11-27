@@ -1,33 +1,33 @@
 'use client'
 
 import { useRouter, useSearchParams } from 'next/navigation'
-import {
-  Zap,
-  Clock,
-  QrCode,
-  CheckCircle2,
-  Navigation,
-  ArrowRight,
-  ArrowLeft,
-  Sparkles,
-  CreditCard,
-  BatteryCharging,
-  Leaf,
-  Calendar,
-  Star,
-  Check,
-  ChevronRight,
-} from 'lucide-react'
-import { driverSections } from '@/data/mockDriverSections'
+import { ArrowLeft, Check, ChevronRight } from 'lucide-react'
 import ChargerDetailsView from '@/components/driver/ChargerDetailsView'
 import LiveSessionDashboard from '@/components/driver/LiveSessionDashboard'
 import DriverPaymentView from '@/components/driver/DriverPaymentView'
 import TripPlannerView from '@/components/driver/TripPlannerView'
 
-const CHARGER_DETAILS_HERO = {
-  title: 'Charger details',
-  eyebrow: 'COMMUNITY CHARGER',
-  description: 'Specifications, host instructions and operating schedule.',
+const SECTION_HEADINGS = {
+  'charger-details': {
+    title: 'Charger details',
+    eyebrow: 'COMMUNITY CHARGER',
+    description: 'Specifications, host instructions and operating schedule.',
+  },
+  'live-session': {
+    title: 'Live session',
+    eyebrow: 'REAL-TIME TELEMETRY',
+    description: 'Charging session metrics, energy transfer rate and battery percentage.',
+  },
+  payment: {
+    title: 'UPI payment',
+    eyebrow: 'DIGITAL SETTLEMENT',
+    description: 'Scan the UPI QR code or pay with any UPI app.',
+  },
+  'trip-planner': {
+    title: 'Trip planner',
+    eyebrow: 'ROUTE CHARGING',
+    description: 'Plan multi-stop routes with charging stops and arrival battery estimates.',
+  },
 }
 
 export const DRIVER_FLOW_STEPS = [
@@ -43,7 +43,7 @@ export const DRIVER_FLOW_STEPS = [
 export default function DriverSectionView({ section }) {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const data = driverSections[section] || CHARGER_DETAILS_HERO
+  const data = SECTION_HEADINGS[section] || SECTION_HEADINGS['charger-details']
 
   // Details and booking share the selected charger, so keep it when stepping between them.
   const chargerId = searchParams?.get('chargerId')
@@ -55,13 +55,7 @@ export default function DriverSectionView({ section }) {
   const currentStepIndex = DRIVER_FLOW_STEPS.findIndex((s) => s.id === section)
   const currentStepNum = currentStepIndex >= 0 ? currentStepIndex + 1 : 1
 
-  const queryAmount = searchParams?.get('amount')
-  const queryKwh = searchParams?.get('kwh')
-  const querySessionId = searchParams?.get('sessionId')
   const queryBookingId = searchParams?.get('bookingId')
-
-  const finalAmountNumber = queryAmount ? Number(queryAmount) : 225.0
-  const finalAmountString = `₹${finalAmountNumber.toFixed(2)}`
 
   return (
     <div className="section-container">
@@ -126,75 +120,6 @@ export default function DriverSectionView({ section }) {
 
       {section === 'trip-planner' && (
         <TripPlannerView />
-      )}
-
-      {section === 'impact' && (
-        <div className="section-cards-grid">
-          <div className="detail-card impact-card">
-            <div className="stat-pills-row">
-              {data.metrics.map(([val, label]) => (
-                <div key={label} className="stat-pill green">
-                  <Leaf size={16} />
-                  <strong>{val}</strong>
-                  <span>{label}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="badges-section">
-              <h4>Achieved Eco Badges</h4>
-              <div className="tags-row">
-                {data.badges.map((b) => (
-                  <span key={b} className="tag-badge gold">
-                    <Sparkles size={12} />
-                    {b}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="review-box">
-              <h4>{data.hostReviewPrompt}</h4>
-              <div className="stars-row">
-                {[1, 2, 3, 4, 5].map((s) => (
-                  <Star key={s} size={22} className="star-filled" />
-                ))}
-              </div>
-              <textarea
-                placeholder="Share your feedback about socket condition, ease of access, and host communication…"
-                rows={3}
-                className="review-textarea"
-                defaultValue="Excellent charging speed and clean parking area. Plug-and-charge code worked without issues."
-              />
-              <button
-                className="btn-primary-action"
-                style={{ marginTop: '10px' }}
-                onClick={() => {
-                  alert('Thank you! Your verified review has been published.')
-                  router.push('/driver')
-                }}
-              >
-                Submit Review & Finish Journey ↺
-              </button>
-            </div>
-
-            <div className="card-actions-row">
-              <button
-                className="btn-primary-action"
-                onClick={() => router.push('/driver')}
-              >
-                <span>Return to Grid Map Search</span>
-                <ArrowRight size={15} />
-              </button>
-              <button
-                className="btn-secondary-action"
-                onClick={() => router.push('/driver/trip-planner')}
-              >
-                ← Step 6: Trip Route
-              </button>
-            </div>
-          </div>
-        </div>
       )}
     </div>
   )

@@ -23,6 +23,8 @@ import {
   User,
 } from 'lucide-react'
 import { apiGet, apiPost } from '@/lib/api'
+import { useAuth } from '@/context/AuthContext'
+import useTicketBooking from '@/components/ticket/useTicketBooking'
 
 export default function DriverPaymentView() {
   const router = useRouter()
@@ -30,8 +32,6 @@ export default function DriverPaymentView() {
 
   const querySessionId = searchParams?.get('sessionId') || ''
   const queryBookingId = searchParams?.get('bookingId') || ''
-  const queryAmount = searchParams?.get('amount') || ''
-  const queryKwh = searchParams?.get('kwh') || ''
 
   const [order, setOrder] = useState(null)
   const [receipt, setReceipt] = useState(null)
@@ -39,7 +39,14 @@ export default function DriverPaymentView() {
   const [isVerifying, setIsVerifying] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
   const [copiedVpa, setCopiedVpa] = useState(false)
-  const [isDemoMode, setIsDemoMode] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const { user } = useAuth()
+  const { booking: liveBooking } = useTicketBooking(order?.bookingId || null)
+  // Never show another booking's vehicle on this order.
+  const booking = liveBooking?.id === order?.bookingId ? liveBooking : null
+  const vehicleLabel = booking
+    ? [booking.vehicleMakeModel, booking.vehicleRegNumber].filter(Boolean).join(' · ') || 'No vehicle on this booking'
+    : 'Loading vehicle…'
 
   // 1. Initiate or Load Payment Order from Backend
   useEffect(() => {
@@ -49,55 +56,29 @@ export default function DriverPaymentView() {
       setIsLoadingOrder(true)
       setErrorMessage('')
 
+      setOrder(null)
+      setReceipt(null)
+
       try {
         const payload = {
           sessionId: querySessionId || undefined,
           bookingId: queryBookingId || undefined,
           paymentMethod: 'UPI_QR',
         }
-        const res = await apiPost('/payments/initiate', payload)
-        const data = res?.data || res
-        if (isMounted && data && (data.paymentId || data.orderId)) {
-          setOrder(data)
-          if (data.status === 'CAPTURED') {
-            // Already paid, load receipt
-            fetchReceipt(data.paymentId || data.sessionId)
-          }
-          setIsLoadingOrder(false)
-          return
+        const data = (await apiPost('/payments/initiate', payload))?.data
+        if (!data?.paymentId) throw new Error('The payment service returned no order.')
+        // The backend falls back to the latest session, so check the order is the one asked for.
+        if (queryBookingId && data.bookingId !== queryBookingId) {
+          throw new Error('No charging session is recorded for this booking.')
         }
+        if (!isMounted) return
+        setOrder(data)
+        // Already paid, load receipt
+        if (data.status === 'CAPTURED') fetchReceipt(data.sessionId)
       } catch (err) {
-        console.warn('Backend payment initiate failed, falling back to simulated order:', err)
-      }
-
-      // Fallback Demo Order
-      if (isMounted) {
-        setIsDemoMode(true)
-        const amountNum = queryAmount ? Number(queryAmount) : 224.75
-        const kwhNum = queryKwh ? Number(queryKwh) : 14.5
-        const demoVpa = 'host.settle@chargebuddy.in'
-        const demoUri = `upi://pay?pa=${demoVpa}&pn=Charge%20Buddy%20EV&mc=5541&am=${amountNum.toFixed(2)}&cu=INR&tn=EV%20Charging%20Session`
-
-        setOrder({
-          paymentId: 'PAY-DEMO-' + Date.now().toString().slice(-6),
-          orderId: 'order_CB_demo_9920',
-          sessionId: querySessionId || 'SES-DEMO',
-          bookingId: queryBookingId || 'BK-482917',
-          amount: amountNum,
-          currency: 'INR',
-          status: 'CREATED',
-          method: 'UPI_QR',
-          upiId: demoVpa,
-          upiUri: demoUri,
-          payeeName: 'Anna Nagar Community EV Charger',
-          chargerTitle: 'Anna Nagar Community EV Charger',
-          chargerAddress: '12, 4th Cross Street, Anna Nagar West, Chennai',
-          energyDeliveredKwh: kwhNum,
-          energyCharges: +(amountNum * 0.95).toFixed(2),
-          platformFee: +(amountNum * 0.042).toFixed(2),
-          taxAmount: +(amountNum * 0.008).toFixed(2),
-        })
-        setIsLoadingOrder(false)
+        if (isMounted) setErrorMessage(err.message || 'Could not start the payment.')
+      } finally {
+        if (isMounted) setIsLoadingOrder(false)
       }
     }
 
@@ -105,7 +86,7 @@ export default function DriverPaymentView() {
     return () => {
       isMounted = false
     }
-  }, [querySessionId, queryBookingId, queryAmount, queryKwh])
+  }, [querySessionId, queryBookingId, attempt])
 
   // Fetch full receipt
   const fetchReceipt = async (refId) => {
@@ -122,10 +103,22 @@ export default function DriverPaymentView() {
 
   // Copy Host VPA
   const handleCopyVpa = () => {
-    const vpa = order?.upiId || 'host.settle@chargebuddy.in'
-    navigator.clipboard?.writeText(vpa)
+    if (!order?.upiId) return
+    navigator.clipboard?.writeText(order.upiId)
     setCopiedVpa(true)
     setTimeout(() => setCopiedVpa(false), 2500)
+  }
+
+  const impactHref = (paid) =>
+    `/driver/impact?bookingId=${encodeURIComponent(paid.bookingId)}&sessionId=${encodeURIComponent(paid.sessionId)}`
+
+  // Capture on the backend, then move on only if it confirms the payment.
+  const verifyAndFinish = async (proof) => {
+    const paid = (
+      await apiPost('/payments/verify', { paymentId: order.paymentId, orderId: order.orderId, ...proof })
+    )?.data
+    if (paid?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
+    router.push(impactHref(paid))
   }
 
   // Load Razorpay Standard Checkout SDK
@@ -158,7 +151,7 @@ export default function DriverPaymentView() {
     }
 
     const keyId = order.razorpayKeyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_U16DZlrvkHw05A'
-    const finalAmt = Number(order.amount || 224.75)
+    const finalAmt = Number(order.amount)
 
     const options = {
       key: keyId,
@@ -168,9 +161,8 @@ export default function DriverPaymentView() {
       description: `EV Charging Session - ${order.chargerTitle || 'Station'}`,
       image: 'https://images.unsplash.com/photo-1558441719-8b489c63f79b?w=128&auto=format&fit=crop&q=80',
       prefill: {
-        name: 'EV Driver',
-        email: 'driver@chargebuddy.in',
-        contact: '+919840122891',
+        name: user?.fullName || '',
+        email: user?.email || '',
       },
       notes: {
         bookingId: order.bookingId || '',
@@ -182,50 +174,17 @@ export default function DriverPaymentView() {
       handler: async function (response) {
         setIsVerifying(true)
         try {
-          if (!isDemoMode && order.paymentId) {
-            const res = await apiPost('/payments/verify', {
-              paymentId: order.paymentId,
-              orderId: order.orderId,
-              razorpayPaymentId: response.razorpay_payment_id,
-              razorpaySignature: response.razorpay_signature,
-              simulateSuccess: false,
-            })
-            const data = res?.data || res
-            if (data && data.paymentId) {
-              setReceipt(data)
-              setIsVerifying(false)
-              return
-            }
-          }
+          await verifyAndFinish({
+            razorpayPaymentId: response.razorpay_payment_id,
+            razorpaySignature: response.razorpay_signature,
+            simulateSuccess: false,
+          })
         } catch (err) {
-          console.warn('Backend payment capture error:', err)
+          setErrorMessage(
+            `${err.message || 'Could not confirm the payment.'} Reference: ${response.razorpay_payment_id}. Do not pay again before checking it.`,
+          )
+          setIsVerifying(false)
         }
-
-        // Verified capture fallback receipt
-        setReceipt({
-          paymentId: order.paymentId || 'PAY-RZP-' + Date.now().toString().slice(-6),
-          transactionReference: response.razorpay_payment_id || ('pay_' + Math.random().toString(36).substring(2, 10)),
-          bookingId: order.bookingId || 'BK-482917',
-          sessionId: order.sessionId || 'SES-DEMO',
-          status: 'CAPTURED',
-          method: 'RAZORPAY_GATEWAY',
-          totalAmount: finalAmt,
-          energyCharges: +(finalAmt * 0.95).toFixed(2),
-          platformFee: +(finalAmt * 0.042).toFixed(2),
-          taxes: +(finalAmt * 0.008).toFixed(2),
-          hostEarnings: +(finalAmt * 0.95).toFixed(2),
-          energyDeliveredKwh: order.energyDeliveredKwh || 14.5,
-          durationMinutes: 48,
-          chargerTitle: order.chargerTitle || 'Anna Nagar Community Charger',
-          chargerAddress: order.chargerAddress || 'Anna Nagar West, Chennai',
-          vehicleModel: 'Tata Nexon EV Max',
-          vehicleRegNumber: 'TN-09 EV-2041',
-          driverName: 'EV Driver',
-          hostName: 'Ravi Kumar',
-          hostVpa: order.upiId || 'host.settle@chargebuddy.in',
-          completedAt: new Date().toISOString(),
-        })
-        setIsVerifying(false)
       },
       modal: {
         ondismiss: function () {
@@ -255,49 +214,11 @@ export default function DriverPaymentView() {
     setErrorMessage('')
 
     try {
-      if (!isDemoMode && order.paymentId) {
-        const res = await apiPost('/payments/verify', {
-          paymentId: order.paymentId,
-          orderId: order.orderId,
-          simulateSuccess: true,
-        })
-        const data = res?.data || res
-        if (data && data.paymentId) {
-          setReceipt(data)
-          setIsVerifying(false)
-          return
-        }
-      }
+      await verifyAndFinish({ simulateSuccess: true })
     } catch (err) {
-      console.warn('Backend payment verify error, using simulated receipt:', err)
+      setErrorMessage(err.message || 'Could not confirm the payment.')
+      setIsVerifying(false)
     }
-
-    // Fallback: build verified simulated receipt
-    const finalAmt = Number(order.amount || 224.75)
-    setReceipt({
-      paymentId: order.paymentId || 'PAY-DEMO-001',
-      transactionReference: 'pay_UPI_' + Math.random().toString(36).substring(2, 10).toUpperCase(),
-      bookingId: order.bookingId || 'BK-482917',
-      sessionId: order.sessionId || 'SES-DEMO',
-      status: 'CAPTURED',
-      method: 'UPI_QR',
-      totalAmount: finalAmt,
-      energyCharges: +(finalAmt * 0.95).toFixed(2),
-      platformFee: +(finalAmt * 0.042).toFixed(2),
-      taxes: +(finalAmt * 0.008).toFixed(2),
-      hostEarnings: +(finalAmt * 0.95).toFixed(2),
-      energyDeliveredKwh: order.energyDeliveredKwh || 14.5,
-      durationMinutes: 48,
-      chargerTitle: order.chargerTitle || 'Anna Nagar Community Charger',
-      chargerAddress: order.chargerAddress || 'Anna Nagar West, Chennai',
-      vehicleModel: 'Tata Nexon EV Max',
-      vehicleRegNumber: 'TN-09 EV-2041',
-      driverName: 'EV Driver',
-      hostName: 'Ravi Kumar',
-      hostVpa: order.upiId || 'host.settle@chargebuddy.in',
-      completedAt: new Date().toISOString(),
-    })
-    setIsVerifying(false)
   }
 
   const handlePrint = () => {
@@ -322,6 +243,21 @@ export default function DriverPaymentView() {
         <p style={{ color: '#6F665D', fontSize: '14px', fontWeight: 500 }}>
           Generating dynamic UPI BharatQR order…
         </p>
+      </div>
+    )
+  }
+
+  if (!order) {
+    return (
+      <div role="alert" style={{ maxWidth: '640px', margin: '0 auto', padding: '40px 8px', textAlign: 'center' }}>
+        <AlertTriangle size={28} style={{ color: '#B42323' }} />
+        <p style={{ color: '#1E1915', fontSize: '14px' }}>{errorMessage || 'Could not start the payment.'}</p>
+        <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+          Try again
+        </button>{' '}
+        <button type="button" onClick={() => router.push('/driver/bookings')}>
+          My Bookings
+        </button>
       </div>
     )
   }
@@ -415,7 +351,7 @@ export default function DriverPaymentView() {
             <div style={{ textAlign: 'right' }}>
               <span style={{ fontSize: '11px', color: '#877D73', display: 'block' }}>TXN REF</span>
               <strong style={{ fontFamily: 'monospace', fontSize: '13px', color: '#1E1915' }}>
-                {receipt.transactionReference || 'pay_UPI_99201'}
+                {receipt.transactionReference || '—'}
               </strong>
               <span style={{ fontSize: '11.5px', color: '#6F665D', display: 'block', marginTop: '2px' }}>
                 {new Date(receipt.completedAt || Date.now()).toLocaleDateString('en-IN', {
@@ -458,7 +394,7 @@ export default function DriverPaymentView() {
               <strong style={{ color: '#1E1915', display: 'block', marginTop: '2px' }}>
                 {receipt.driverName}
               </strong>
-              <span style={{ color: '#6F665D' }}>{receipt.vehicleModel} ({receipt.vehicleRegNumber})</span>
+              <span style={{ color: '#6F665D' }}>{vehicleLabel}</span>
             </div>
           </div>
 
@@ -497,7 +433,7 @@ export default function DriverPaymentView() {
               </span>
             </div>
             <div style={{ fontSize: '24px', fontWeight: 800, color: '#2E7D4F' }}>
-              ₹{Number(receipt.totalAmount || 224.75).toFixed(2)}
+              ₹{Number(receipt.totalAmount).toFixed(2)}
             </div>
           </div>
         </div>
@@ -527,7 +463,7 @@ export default function DriverPaymentView() {
 
           <button
             type="button"
-            onClick={() => router.push('/driver/trip-planner')}
+            onClick={() => router.push(impactHref(receipt))}
             style={{
               padding: '11px 24px',
               borderRadius: '8px',
@@ -543,7 +479,7 @@ export default function DriverPaymentView() {
               boxShadow: '0 4px 14px rgba(46,125,79,0.25)',
             }}
           >
-            <span>Proceed to Step 6: Trip Route Planner</span>
+            <span>View Session Impact</span>
             <ArrowRight size={16} />
           </button>
         </div>
@@ -552,7 +488,7 @@ export default function DriverPaymentView() {
   }
 
   // ─── VIEW 1: ACTIVE PAYMENT & QR SCANNER ───
-  const amountFormatted = Number(order.amount || 224.75).toFixed(2)
+  const amountFormatted = Number(order.amount).toFixed(2)
 
   return (
     <div style={{ maxWidth: '640px', margin: '0 auto', padding: '0 8px 40px' }}>
@@ -612,6 +548,7 @@ export default function DriverPaymentView() {
           <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#6F665D' }}>
             Funds transfer directly to host wallet upon authorization.
           </p>
+          <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#6F665D' }}>Vehicle: {vehicleLabel}</p>
         </div>
 
         {/* Visual BharatQR & Crosshair Frame */}
@@ -724,7 +661,7 @@ export default function DriverPaymentView() {
               BENEFICIARY UPI ID (VPA)
             </span>
             <code style={{ fontSize: '13.5px', fontWeight: 700, color: '#1E1915', letterSpacing: '0.02em' }}>
-              {order.upiId || 'host.settle@chargebuddy.in'}
+              {order.upiId || '—'}
             </code>
           </div>
 
@@ -835,7 +772,7 @@ export default function DriverPaymentView() {
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
             <span style={{ color: '#6F665D' }}>
-              Electricity Delivered ({order.energyDeliveredKwh || 14.5} kWh)
+              Electricity Delivered ({order.energyDeliveredKwh ?? '—'} kWh)
             </span>
             <strong>₹{Number(order.energyCharges || order.amount * 0.95).toFixed(2)}</strong>
           </div>

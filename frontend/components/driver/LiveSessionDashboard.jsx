@@ -18,7 +18,6 @@ import {
   ArrowRight,
   ArrowLeft,
   Loader2,
-  Sparkles,
   Info,
   Phone,
   RotateCw,
@@ -27,6 +26,7 @@ import {
   CreditCard,
 } from 'lucide-react'
 import { apiGet, apiPost } from '@/lib/api'
+import useTicketBooking from '@/components/ticket/useTicketBooking'
 
 export default function LiveSessionDashboard({ bookingId: propBookingId }) {
   const router = useRouter()
@@ -52,12 +52,11 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
 
   // Local simulated ticks between backend polling
   const [localElapsed, setLocalElapsed] = useState(0)
-  const [localSoc, setLocalSoc] = useState(24.0)
+  const [localSoc, setLocalSoc] = useState(0)
   const [localEnergy, setLocalEnergy] = useState(0.0)
   const [localCost, setLocalCost] = useState(0.0)
 
-  // Demo fallback state if no live backend session is found
-  const [isDemoMode, setIsDemoMode] = useState(false)
+  // A booking that can be started when no session is running
   const [pendingBooking, setPendingBooking] = useState(null)
 
   // Show transient toast
@@ -66,102 +65,61 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
     setTimeout(() => setSuccessToast(''), 4000)
   }
 
+  const { booking: liveBooking } = useTicketBooking(session?.bookingId || null)
+
+  const applySession = (data) => {
+    setSession(data)
+    setLocalElapsed(data.elapsedSeconds ?? 0)
+    setLocalSoc(data.currentSocPercent ?? 0)
+    setLocalEnergy(data.energyDeliveredKwh ?? 0)
+    setLocalCost(Number(data.currentCost ?? 0))
+  }
+
   // Load Active Session
   const fetchActiveSession = async (isInitial = false) => {
-    if (isInitial) setIsLoading(true)
+    if (isInitial) {
+      setIsLoading(true)
+      setSession(null)
+      setPendingBooking(null)
+    }
     setErrorMessage('')
 
     try {
       const query = bookingId ? `/sessions/active?bookingId=${encodeURIComponent(bookingId)}` : '/sessions/active'
-      const res = await apiGet(query)
-      const data = res?.data || res
-
-      if (data && data.id) {
-        setSession(data)
-        setLocalElapsed(data.elapsedSeconds || 120)
-        setLocalSoc(data.currentSocPercent || 24.0)
-        setLocalEnergy(data.energyDeliveredKwh || 0.15)
-        setLocalCost(Number(data.currentCost || 2.50))
-        setIsDemoMode(false)
+      const data = (await apiGet(query))?.data
+      // The backend falls back to the latest session, so check it belongs to this booking.
+      if (data?.id && (!bookingId || data.bookingId === bookingId)) {
+        applySession(data)
         setIsLoading(false)
         return
       }
     } catch (err) {
       console.warn('LiveSessionDashboard: No active backend session found:', err)
+      if (!isInitial) {
+        // Keep the last good telemetry on screen.
+        setErrorMessage(err.message || 'Live updates are interrupted.')
+        return
+      }
     }
+    if (!isInitial) return
 
     // Check if user has an in-progress or confirmed booking we can start
     try {
-      const myBookingsRes = await apiGet('/bookings/my-bookings')
-      const bookingsList = myBookingsRes?.data || myBookingsRes
-      if (Array.isArray(bookingsList) && bookingsList.length > 0) {
-        const found = bookingId
-          ? bookingsList.find((b) => b.id === bookingId)
-          : bookingsList[0]
+      const list = (await apiGet('/bookings/my-bookings'))?.data
+      const open = Array.isArray(list) ? list.filter((b) => !['COMPLETED', 'CANCELLED'].includes(b.status)) : []
+      const found = bookingId ? open.find((b) => b.id === bookingId) : open[0]
 
-        if (found) {
-          setPendingBooking(found)
-          if (found.status === 'IN_PROGRESS') {
-            // Auto start session if booking is IN_PROGRESS but session wasn't fetched
-            try {
-              const startRes = await apiPost(`/sessions/start/${found.id}`, {})
-              const startedData = startRes?.data || startRes
-              if (startedData && startedData.id) {
-                setSession(startedData)
-                setLocalElapsed(startedData.elapsedSeconds || 60)
-                setLocalSoc(startedData.currentSocPercent || 24.0)
-                setLocalEnergy(startedData.energyDeliveredKwh || 0.10)
-                setLocalCost(Number(startedData.currentCost || 1.80))
-                setIsLoading(false)
-                return
-              }
-            } catch (startErr) {
-              console.warn('Auto start session error:', startErr)
-            }
-          }
+      if (found) {
+        setPendingBooking(found)
+        if (found.status === 'IN_PROGRESS') {
+          // Auto start session if booking is IN_PROGRESS but session wasn't fetched
+          const started = (await apiPost(`/sessions/start/${found.id}`, {}))?.data
+          if (started?.id) applySession(started)
         }
       }
     } catch (bookErr) {
-      console.warn('Failed to load my-bookings:', bookErr)
+      setErrorMessage(bookErr.message || 'Failed to load your bookings.')
     }
-
-    // Fallback: Initialize simulated Demo Session
-    setIsDemoMode(true)
-    setSession({
-      id: 'SES-DEMO-2026',
-      bookingId: bookingId || 'BK-482917',
-      sessionStatus: 'STARTED',
-      actualStartTime: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
-      elapsedSeconds: 42 * 60,
-      remainingMinutes: 38,
-      initialSocPercent: 22.0,
-      currentSocPercent: 54.8,
-      targetSocPercent: 80.0,
-      energyDeliveredKwh: 13.25,
-      currentPowerKw: 7.3,
-      voltageV: 230.0,
-      currentAmps: 31.8,
-      temperatureCelsius: 32.8,
-      currentCost: 205.38,
-      pricePerKwh: 15.50,
-      pricePerHour: 75.00,
-      chargerId: 'ch-demo',
-      chargerTitle: 'Anna Nagar Community EV Charger',
-      chargerAddress: '12, 4th Cross Street, Anna Nagar West, Chennai',
-      chargerRatedKw: 7.4,
-      connectorType: 'TYPE_2',
-      driverName: 'EV Driver',
-      vehicleModel: 'Tata Nexon EV Max',
-      vehicleRegNumber: 'TN-09 EV-2041',
-      batteryCapacityKwh: 40.5,
-      hostName: 'Ravi Kumar',
-      hostPhone: '+91 98401 23456',
-      checkinOtp: '482917',
-    })
-    setLocalElapsed(42 * 60)
-    setLocalSoc(54.8)
-    setLocalEnergy(13.25)
-    setLocalCost(205.38)
     setIsLoading(false)
   }
 
@@ -170,14 +128,15 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
     fetchActiveSession(true)
   }, [bookingId])
 
-  // Periodic polling from server every 6 seconds (if real backend session exists)
+  // Periodic polling from server every 6 seconds while a session is shown
+  const hasSession = Boolean(session)
   useEffect(() => {
-    if (isDemoMode) return
+    if (!hasSession) return
     const pollInterval = setInterval(() => {
       fetchActiveSession(false)
     }, 6000)
     return () => clearInterval(pollInterval)
-  }, [isDemoMode, bookingId])
+  }, [hasSession, bookingId])
 
   // Local fluid timer tick (updates every 1000ms for smooth UI feedback)
   useEffect(() => {
@@ -187,7 +146,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
       setLocalElapsed((prev) => prev + 1)
 
       // Advance energy by (powerKw / 3600) kWh per second
-      const kw = session.currentPowerKw || 7.4
+      const kw = session.currentPowerKw ?? 0
       const energyStep = kw / 3600.0
       setLocalEnergy((prev) => +(prev + energyStep).toFixed(3))
 
@@ -197,7 +156,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
       setLocalSoc((prev) => Math.min(100.0, +(prev + socStep).toFixed(2)))
 
       // Cost calculation
-      const rate = Number(session.pricePerKwh || 15.50)
+      const rate = Number(session.pricePerKwh ?? 0)
       setLocalCost((prev) => +(prev + energyStep * rate).toFixed(2))
     }, 1000)
 
@@ -212,8 +171,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
       const res = await apiPost(`/sessions/start/${pendingBooking.id}`, {})
       const data = res?.data || res
       if (data && data.id) {
-        setSession(data)
-        setIsDemoMode(false)
+        applySession(data)
         showToast('✓ Charging relay engaged! Power is actively flowing.')
       }
     } catch (err) {
@@ -230,18 +188,9 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
     const isCurrentlyPaused = session.sessionStatus === 'PAUSED'
 
     try {
-      if (!isDemoMode && session.id) {
-        const endpoint = isCurrentlyPaused ? `/sessions/${session.id}/resume` : `/sessions/${session.id}/pause`
-        const res = await apiPost(endpoint, {})
-        const updated = res?.data || res
-        setSession(updated)
-      } else {
-        // Demo mode state toggle
-        setSession((prev) => ({
-          ...prev,
-          sessionStatus: isCurrentlyPaused ? 'STARTED' : 'PAUSED',
-        }))
-      }
+      const endpoint = isCurrentlyPaused ? `/sessions/${session.id}/resume` : `/sessions/${session.id}/pause`
+      const res = await apiPost(endpoint, {})
+      setSession(res?.data || res)
 
       showToast(
         isCurrentlyPaused
@@ -264,13 +213,11 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
       let finalAmount = localCost
       let totalKwh = localEnergy
 
-      if (!isDemoMode && session.id) {
-        const res = await apiPost(`/sessions/${session.id}/stop`, {})
-        const data = res?.data || res
-        if (data && data.finalAmount != null) {
-          finalAmount = Number(data.finalAmount)
-          totalKwh = data.totalEnergyKwh || localEnergy
-        }
+      const res = await apiPost(`/sessions/${session.id}/stop`, {})
+      const data = res?.data || res
+      if (data && data.finalAmount != null) {
+        finalAmount = Number(data.finalAmount)
+        totalKwh = data.totalEnergyKwh ?? localEnergy
       }
 
       setShowStopModal(false)
@@ -279,7 +226,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
       // Navigate smoothly to Step 5: UPI Payment
       setTimeout(() => {
         router.push(
-          `/driver/payment?sessionId=${encodeURIComponent(session.id || 'SES-DONE')}&amount=${encodeURIComponent(finalAmount.toFixed(2))}&kwh=${encodeURIComponent(totalKwh.toFixed(2))}&bookingId=${encodeURIComponent(session.bookingId || '')}`
+          `/driver/payment?sessionId=${encodeURIComponent(session.id)}&amount=${encodeURIComponent(finalAmount.toFixed(2))}&kwh=${encodeURIComponent(totalKwh.toFixed(2))}&bookingId=${encodeURIComponent(session.bookingId || '')}`
         )
       }, 600)
     } catch (err) {
@@ -322,6 +269,39 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
       </div>
     )
   }
+
+  if (!session) {
+    return (
+      <div style={{ maxWidth: '560px', margin: '0 auto', padding: '40px 8px', textAlign: 'center' }}>
+        <h3 style={{ color: '#1E1915', fontSize: '17px' }}>No active charging session</h3>
+        {errorMessage && (
+          <p role="alert" style={{ color: '#B42323', fontSize: '13px' }}>
+            {errorMessage}
+          </p>
+        )}
+        {pendingBooking ? (
+          <button type="button" onClick={handleStartSession} disabled={isActionLoading}>
+            Start charging at {pendingBooking.chargerTitle || 'your booked charger'}
+          </button>
+        ) : (
+          <button type="button" onClick={() => router.push('/driver/bookings')}>
+            My Bookings
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  // Booking record first; telemetry only fills names the booking does not carry yet.
+  const booking = liveBooking?.id === session.bookingId ? liveBooking : null
+  const chargerTitle = booking?.chargerTitle || session.chargerTitle
+  const chargerAddress = booking?.chargerAddress || session.chargerAddress
+  const hostName = booking?.hostName || session.hostName
+  const hostPhone = booking?.hostPhone || session.hostPhone
+  const checkinOtp = booking?.checkinOtp || '—'
+  // No telemetry fallback: the backend substitutes a sample vehicle when none is linked.
+  const vehicleModel = booking ? booking.vehicleMakeModel || 'Not linked' : '—'
+  const vehicleRegNumber = booking?.vehicleRegNumber
 
   const isPaused = session?.sessionStatus === 'PAUSED'
   const isTerminated = session?.sessionStatus === 'TERMINATED'
@@ -374,50 +354,6 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
         </div>
       )}
 
-      {/* Demo Mode Notice */}
-      {isDemoMode && (
-        <div
-          style={{
-            marginBottom: '16px',
-            padding: '10px 14px',
-            borderRadius: '8px',
-            background: '#FFF8E6',
-            border: '1px solid #FFE082',
-            color: '#8A5800',
-            fontSize: '12.5px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Sparkles size={16} />
-            <span>
-              <strong>Simulated Live Telemetry</strong> — Demonstrating active 7.4 kW charging curve and SoC progression.
-            </span>
-          </div>
-          {pendingBooking && (
-            <button
-              type="button"
-              onClick={handleStartSession}
-              disabled={isActionLoading}
-              style={{
-                padding: '5px 12px',
-                borderRadius: '6px',
-                background: '#2E7D4F',
-                color: '#FFF',
-                border: 'none',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Start Real Session for {pendingBooking.id}
-            </button>
-          )}
-        </div>
-      )}
-
       {/* ─── HERO LIVE TELEMETRY CARD ─── */}
       <div
         style={{
@@ -466,7 +402,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
             </span>
             <span style={{ color: '#A09689' }}>·</span>
             <span style={{ fontSize: '13px', color: '#6F665D', fontWeight: 500 }}>
-              {session.chargerTitle}
+              {chargerTitle}
             </span>
           </div>
 
@@ -606,7 +542,8 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
 
             <div style={{ marginTop: '16px', textAlign: 'center' }}>
               <span style={{ fontSize: '12px', color: '#6F665D' }}>
-                Vehicle: <strong>{session.vehicleModel}</strong> ({session.vehicleRegNumber})
+                Vehicle: <strong>{vehicleModel}</strong>
+                {vehicleRegNumber ? ` (${vehicleRegNumber})` : ''}
               </span>
             </div>
           </div>
@@ -659,11 +596,11 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
                 </span>
               </div>
               <div style={{ fontSize: '24px', fontWeight: 800, color: '#1E1915', letterSpacing: '-0.02em' }}>
-                {isPaused ? '0.0' : session.currentPowerKw?.toFixed(1) || '7.4'}
+                {isPaused ? '0.0' : (session.currentPowerKw ?? 0).toFixed(1)}
                 <span style={{ fontSize: '13px', fontWeight: 600, color: '#6F665D', marginLeft: '4px' }}>kW</span>
               </div>
               <span style={{ fontSize: '11px', color: '#877D73', marginTop: '2px', display: 'block' }}>
-                {session.voltageV || 230}V · {isPaused ? '0.0' : session.currentAmps || 32}A
+                {session.voltageV ?? '—'}V · {isPaused ? '0.0' : (session.currentAmps ?? '—')}A
               </span>
             </div>
 
@@ -686,7 +623,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
                 ₹{localCost.toFixed(2)}
               </div>
               <span style={{ fontSize: '11px', color: '#877D73', marginTop: '2px', display: 'block' }}>
-                @ ₹{Number(session.pricePerKwh || 15.5).toFixed(2)}/kWh
+                @ ₹{Number(session.pricePerKwh ?? 0).toFixed(2)}/kWh
               </span>
             </div>
 
@@ -709,7 +646,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
                 {formatDuration(localElapsed)}
               </div>
               <span style={{ fontSize: '11px', color: '#877D73', marginTop: '2px', display: 'block' }}>
-                ~{session.remainingMinutes || 35}m to {session.targetSocPercent || 80}%
+                ~{session.remainingMinutes ?? '—'}m to {session.targetSocPercent || 80}%
               </span>
             </div>
           </div>
@@ -731,7 +668,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', fontSize: '12.5px', color: '#6F665D' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
               <Thermometer size={14} color="#2E7D4F" />
-              Battery: <strong>{session.temperatureCelsius || 32.5}°C</strong> (Nominal)
+              Battery: <strong>{session.temperatureCelsius ?? '—'}°C</strong> (Nominal)
             </span>
             <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
               <ShieldCheck size={14} color="#2E7D4F" />
@@ -825,9 +762,9 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
             </div>
             <div>
               <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#1E1915' }}>
-                {session.chargerTitle}
+                {chargerTitle}
               </h4>
-              <span style={{ fontSize: '12px', color: '#6F665D' }}>{session.chargerAddress}</span>
+              <span style={{ fontSize: '12px', color: '#6F665D' }}>{chargerAddress}</span>
             </div>
           </div>
 
@@ -835,7 +772,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
               <span>Handshake Passcode:</span>
               <strong style={{ color: '#2E7D4F', fontFamily: 'monospace', letterSpacing: '0.1em' }}>
-                {session.checkinOtp || '482917'}
+                {checkinOtp}
               </strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -870,7 +807,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
             </div>
             <div>
               <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 700, color: '#1E1915' }}>
-                Host: {session.hostName}
+                Host: {hostName}
               </h4>
               <span style={{ fontSize: '12px', color: '#6F665D' }}>Verified Peer-to-Peer Host</span>
             </div>
@@ -878,21 +815,25 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
 
           <div style={{ borderTop: '1px solid #F0ECE6', paddingTop: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ fontSize: '12.5px', color: '#6F665D' }}>Contact Host:</span>
-            <a
-              href={`tel:${session.hostPhone || '+919840123456'}`}
-              style={{
-                fontSize: '12.5px',
-                fontWeight: 600,
-                color: '#2E7D4F',
-                textDecoration: 'none',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-              }}
-            >
-              <Phone size={13} />
-              <span>{session.hostPhone || '+91 98401 23456'}</span>
-            </a>
+            {hostPhone ? (
+              <a
+                href={`tel:${hostPhone}`}
+                style={{
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  color: '#2E7D4F',
+                  textDecoration: 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                <Phone size={13} />
+                <span>{hostPhone}</span>
+              </a>
+            ) : (
+              <span style={{ fontSize: '12.5px', color: '#877D73' }}>Not available</span>
+            )}
           </div>
         </div>
       </div>

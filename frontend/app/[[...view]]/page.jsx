@@ -8,6 +8,7 @@ import PageNav from '@/components/common/PageNav'
 import DriverView from '@/views/DriverView'
 import BookingModal from '@/components/driver/BookingModal'
 import TicketView from '@/views/TicketView'
+import SessionCompleteView from '@/views/SessionCompleteView'
 import FleetView from '@/views/FleetView'
 import FleetSectionView from '@/views/FleetSectionView'
 import DriverSectionView from '@/views/DriverSectionView'
@@ -124,6 +125,28 @@ export default function Page() {
     )
   }
 
+  // Standalone booking pass (/booking/reschedule is handled above)
+  const isDriverTicket =
+    view === 'booking' ||
+    (view === 'driver' && ['ticket', 'ticket-qr', 'bookings'].includes(subSection))
+
+  if (isDriverTicket) {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <TicketView />
+      </main>
+    )
+  }
+
+  // Standalone session complete screen (impact summary and host review)
+  if (view === 'driver' && (subSection === 'impact' || subSection === 'impact-reviews')) {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <SessionCompleteView />
+      </main>
+    )
+  }
+
   // Standalone Host Portal View (Desktop-first top bar + 240px sidebar layout)
   if (view === 'host') {
     return <HostView section={subSection || 'overview'} segments={segments} />
@@ -158,19 +181,8 @@ export default function Page() {
       return <AdminView section={subSection || 'host-approvals'} />
     }
 
-    // 4. BOOKING TICKET VIEW (/booking)
-    if (view === 'booking') {
-      if (subSection === 'reschedule') {
-        return <DriverSectionView section="book" />
-      }
-      return <TicketView />
-    }
-
-    // 5. DRIVER PORTAL SUB-SECTIONS (/driver/...)
+    // 4. DRIVER PORTAL SUB-SECTIONS (/driver/...)
     if (view === 'driver') {
-      if (subSection === 'ticket' || subSection === 'ticket-qr' || subSection === 'bookings') {
-        return <TicketView />
-      }
       if (
         subSection === 'charger-details' ||
         subSection === 'book' ||
@@ -178,15 +190,11 @@ export default function Page() {
         subSection === 'live-session' ||
         subSection === 'payment' ||
         subSection === 'upi-payment' ||
-        subSection === 'trip-planner' ||
-        subSection === 'impact' ||
-        subSection === 'impact-reviews'
+        subSection === 'trip-planner'
       ) {
         const normalized =
           subSection === 'upi-payment'
             ? 'payment'
-            : subSection === 'impact-reviews'
-            ? 'impact'
             : subSection === 'reschedule'
             ? 'book'
             : subSection

@@ -16,6 +16,10 @@
 @source "../components/driver/BookingModal.jsx";
 @source "../components/driver/booking/BookingPanels.jsx";
 @source "../components/map/DriverMapCanvas.jsx";
+@source "../views/TicketView.jsx";
+@source "../components/ticket/PassPanels.jsx";
+@source "../views/SessionCompleteView.jsx";
+@source "../components/session/SessionPanels.jsx";
 
 /* Minimal reset. :where() keeps specificity low so utilities still win. */
 :where(.driver-ui) {
