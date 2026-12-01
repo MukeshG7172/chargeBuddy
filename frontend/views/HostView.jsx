@@ -1,10 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import HostLayout from '@/components/host/HostLayout'
 import HostVerificationPage from '@/components/host/HostVerificationPage'
-import HostOverviewPage from '@/components/host/HostOverviewPage'
+import HostDashboard from '@/components/host/dashboard/HostDashboard'
 import HostChargersPage from '@/components/host/HostChargersPage'
 import HostAddChargerPage from '@/components/host/HostAddChargerPage'
 import HostChargerSettingsPage from '@/components/host/HostChargerSettingsPage'
@@ -16,8 +16,6 @@ import HostEarningsPage from '@/components/host/HostEarningsPage'
 import HostReviewsPage from '@/components/host/HostReviewsPage'
 import HostDisputesPage from '@/components/host/HostDisputesPage'
 import HostProfilePage from '@/components/host/HostProfilePage'
-import { mockHostVerification, mockHostChargers, USE_MOCKS } from '@/src/mocks/host'
-import { apiGet } from '@/lib/api'
 
 export default function HostView({ section: propSection, segments: propSegments }) {
   const pathname = usePathname()
@@ -25,56 +23,9 @@ export default function HostView({ section: propSection, segments: propSegments 
   const searchParams = useSearchParams()
 
   // Track host-level KYC state across the portal
-  const [kycStatus, setKycStatus] = useState(mockHostVerification.status) // 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED'
-  const [hostChargers, setHostChargers] = useState([])
+  const [kycStatus, setKycStatus] = useState('APPROVED') // 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED'
   const [activeChargerId, setActiveChargerId] = useState(null)
-  const [activeCharger, setActiveCharger] = useState(null)
   const [toastNotification, setToastNotification] = useState(null)
-
-  // Fetch host's live chargers on mount
-  useEffect(() => {
-    let isMounted = true
-    async function loadHostChargers() {
-      try {
-        const res = await apiGet('/chargers/my-listings')
-        const list = res?.data || res
-        if (isMounted && Array.isArray(list) && list.length > 0) {
-          const mapped = list.map((c) => ({
-            id: c.id,
-            name: c.title || c.name || 'EV Charger',
-            title: c.title || c.name || 'EV Charger',
-            status: c.status === 'AVAILABLE' ? 'ACTIVE' : c.status || 'ACTIVE',
-            address: c.address,
-            pricePerKwh: c.pricePerKwh,
-            powerOutputKw: c.powerOutputKw,
-            ...c,
-          }))
-          setHostChargers(mapped)
-          setActiveChargerId((prev) => {
-            const matched = mapped.find((c) => c.id === prev)
-            const chosen = matched || mapped[0]
-            setActiveCharger(chosen)
-            return chosen.id
-          })
-        } else if (isMounted && USE_MOCKS) {
-          setHostChargers(mockHostChargers)
-          setActiveChargerId(mockHostChargers[0]?.id || 'ch-1')
-          setActiveCharger(mockHostChargers[0] || null)
-        }
-      } catch (err) {
-        console.warn('Failed to load host chargers in HostView:', err)
-        if (isMounted && USE_MOCKS) {
-          setHostChargers(mockHostChargers)
-          setActiveChargerId(mockHostChargers[0]?.id || 'ch-1')
-          setActiveCharger(mockHostChargers[0] || null)
-        }
-      }
-    }
-    loadHostChargers()
-    return () => {
-      isMounted = false
-    }
-  }, [])
 
   // Parse path segments: ['host', subSection, subId, subAction]
   const segments = (pathname || '').split('/').filter(Boolean)
@@ -95,13 +46,26 @@ export default function HostView({ section: propSection, segments: propSegments 
 
   // Accepts either (message, type) or ({ message, type }) so every child page
   // can raise a toast through the same channel.
-  const showToast = (toast, type) => {
+  const showToast = useCallback((toast, type) => {
     if (typeof toast === 'string') {
       setToastNotification({ message: toast, type: type || 'success' })
       return
     }
     setToastNotification(toast)
-  }
+  }, [])
+
+  const dismissToast = useCallback(() => setToastNotification(null), [])
+
+  // The overview has its own header and footer; every other page uses HostLayout.
+  const isOverview = ![
+    'verification', 'chargers', 'bookings', 'earnings', 'reviews', 'disputes', 'profile',
+  ].includes(subSection)
+
+  // Same verification gate HostLayout applies to the other host pages.
+  const isGated = isOverview && kycStatus !== 'APPROVED'
+  useEffect(() => {
+    if (isGated) router.replace('/host/verification')
+  }, [isGated, router])
 
   // Render the matching sub-page
   const renderSubPage = () => {
@@ -183,31 +147,32 @@ export default function HostView({ section: propSection, segments: propSegments 
       return <HostProfilePage onShowToast={showToast} />
     }
 
-    // H1: Overview (/host or /host/overview)
-    return (
-      <HostOverviewPage
-        activeCharger={activeCharger}
-        activeChargerId={activeChargerId}
-        onShowToast={showToast}
-      />
-    )
+    return null
   }
 
-  const handleSelectCharger = (id) => {
-    setActiveChargerId(id)
-    const found = hostChargers.find((c) => c.id === id)
-    if (found) setActiveCharger(found)
+  if (isOverview) {
+    if (isGated) return null
+    return (
+      <HostDashboard
+        activeChargerId={activeChargerId}
+        onChangeCharger={setActiveChargerId}
+        kycStatus={kycStatus}
+        toast={toastNotification}
+        onShowToast={showToast}
+        onDismissToast={dismissToast}
+      />
+    )
   }
 
   return (
     <HostLayout
       currentSection={currentSidebarKey}
       activeChargerId={activeChargerId}
-      onChangeCharger={handleSelectCharger}
+      onChangeCharger={setActiveChargerId}
       kycStatus={kycStatus}
       onKycStatusChange={(status) => setKycStatus(status)}
       externalToast={toastNotification}
-      onDismissExternalToast={() => setToastNotification(null)}
+      onDismissExternalToast={dismissToast}
     >
       {renderSubPage()}
     </HostLayout>

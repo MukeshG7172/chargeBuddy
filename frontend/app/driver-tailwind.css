@@ -20,6 +20,7 @@
 @source "../components/ticket/PassPanels.jsx";
 @source "../views/SessionCompleteView.jsx";
 @source "../components/session/SessionPanels.jsx";
+@source "../components/host/dashboard";
 
 /* Minimal reset. :where() keeps specificity low so utilities still win. */
 :where(.driver-ui) {
