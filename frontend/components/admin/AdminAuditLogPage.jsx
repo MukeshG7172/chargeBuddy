@@ -1,367 +1,234 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import { Download, History, Search } from 'lucide-react'
+import { apiGet } from '@/lib/api'
 import {
-  History,
-  Search,
-  Filter,
-  Download,
-  ShieldCheck,
-  ChevronRight,
-  X,
-  FileText,
-} from 'lucide-react'
-import { mockAdminAuditLog } from '@/src/mocks/admin'
+  AdminCard,
+  AdminPageHeader,
+  DEFAULT_PAGE_SIZE,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  ModalShell,
+  Pagination,
+  StatusPill,
+  formatDateTime,
+  useDebouncedValue,
+} from '@/components/admin/adminShared'
 
 export default function AdminAuditLogPage() {
-  const [logs, setLogs] = useState(mockAdminAuditLog)
+  const [logs, setLogs] = useState([])
+  const [pagination, setPagination] = useState(null)
+  const [availableActions, setAvailableActions] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 280)
   const [actionFilter, setActionFilter] = useState('ALL')
-  const [selectedAudit, setSelectedAudit] = useState(null)
+  const [page, setPage] = useState(1)
+  const [selected, setSelected] = useState(null)
 
-  const filtered = logs.filter((log) => {
-    const q = search.toLowerCase()
-    const matchesSearch =
-      log.id.toLowerCase().includes(q) ||
-      log.adminName.toLowerCase().includes(q) ||
-      log.targetEntity.toLowerCase().includes(q) ||
-      log.reason.toLowerCase().includes(q)
+  useEffect(() => {
+    setPage(1)
+  }, [actionFilter, debouncedSearch])
 
-    const matchesAction = actionFilter === 'ALL' || log.action === actionFilter
+  const loadLogs = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const qs = new URLSearchParams({
+        action: actionFilter,
+        page: String(page),
+        limit: String(DEFAULT_PAGE_SIZE),
+      })
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim())
+      const res = await apiGet(`/admin/audit-logs?${qs.toString()}`)
+      setLogs(Array.isArray(res?.data) ? res.data : [])
+      setPagination(res?.pagination || null)
+      if (Array.isArray(res?.meta?.actions)) setAvailableActions(res.meta.actions)
+    } catch (err) {
+      setError(err.message || 'Unable to load audit ledger')
+    } finally {
+      setLoading(false)
+    }
+  }, [actionFilter, debouncedSearch, page])
 
-    return matchesSearch && matchesAction
-  })
+  useEffect(() => {
+    loadLogs()
+  }, [loadLogs])
 
-  // Export CSV
   const handleExportCsv = () => {
-    const headers = ['Audit ID', 'Timestamp', 'Admin', 'Action', 'Target Entity', 'Reason']
-    const rows = filtered.map((l) => [
+    const headers = ['Audit ID', 'Timestamp', 'Admin', 'Action', 'Target', 'Reason']
+    const rows = logs.map((l) => [
       l.id,
       l.timestamp,
-      `"${l.adminName}"`,
+      `"${l.adminName || ''}"`,
       l.action,
-      `"${l.targetEntity}"`,
-      `"${l.reason.replace(/"/g, '""')}"`,
+      `"${l.targetEntity || ''}"`,
+      `"${String(l.reason || '').replace(/"/g, '""')}"`,
     ])
-
-    const csvContent =
-      'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n')
-    const encodedUri = encodeURI(csvContent)
+    const csv = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
     const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
-    link.setAttribute('download', `chargebuddy-audit-trail-${new Date().toISOString().slice(0, 10)}.csv`)
+    link.href = encodeURI(csv)
+    link.download = `chargebuddy-audit-page-${page}-${new Date().toISOString().slice(0, 10)}.csv`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
   }
 
   return (
-    <div style={{ maxWidth: '1240px', margin: '0 auto' }}>
-      {/* Title & Export */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <h1 style={{ fontSize: '24px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-              Immutable Audit Ledger
-            </h1>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                background: '#EBF5EE',
-                color: '#2E7D4F',
-                padding: '2px 8px',
-                borderRadius: '4px',
-              }}
-            >
-              Tamper-evident
-            </span>
-          </div>
-          <p style={{ fontSize: '13px', color: '#6F665D', margin: '4px 0 0 0' }}>
-            Every administrative mutation, approval, suspension, refund, and settings change is recorded with mandatory justification.
-          </p>
-        </div>
-
-        <button
-          onClick={handleExportCsv}
-          style={{
-            height: '36px',
-            padding: '0 16px',
-            borderRadius: '6px',
-            border: '1px solid #E4DED5',
-            background: '#ffffff',
-            color: '#1E1915',
-            fontWeight: 600,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-          }}
-        >
-          <Download size={15} /> Export Ledger CSV
-        </button>
-      </div>
-
-      {/* Filter toolbar */}
-      <div
-        style={{
-          background: '#ffffff',
-          border: '1px solid #E4DED5',
-          borderRadius: '8px',
-          padding: '16px',
-          marginBottom: '20px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '12px',
-          alignItems: 'center',
-        }}
-      >
-        <div style={{ position: 'relative', flex: '1 1 280px', minWidth: '240px' }}>
-          <Search
-            size={16}
-            color="#6F665D"
-            style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }}
-          />
-          <input
-            type="text"
-            placeholder="Search audit ID, operator, target entity, or reason..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{
-              width: '100%',
-              height: '38px',
-              borderRadius: '6px',
-              border: '1px solid #E4DED5',
-              paddingLeft: '36px',
-              paddingRight: '12px',
-              fontSize: '13px',
-              background: '#F6F3EE',
-            }}
-          />
-        </div>
-
-        <select
-          value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
-          style={{
-            height: '38px',
-            borderRadius: '6px',
-            border: '1px solid #E4DED5',
-            padding: '0 12px',
-            fontSize: '13px',
-            background: '#ffffff',
-            color: '#1E1915',
-          }}
-        >
-          <option value="ALL">All Mutation Events</option>
-          <option value="VERIFICATION_APPROVED">VERIFICATION_APPROVED</option>
-          <option value="USER_SUSPENDED">USER_SUSPENDED</option>
-          <option value="CHARGER_BLOCKED">CHARGER_BLOCKED</option>
-          <option value="BOOKING_FORCE_CANCELLED">BOOKING_FORCE_CANCELLED</option>
-          <option value="DISPUTE_RESOLVED">DISPUTE_RESOLVED</option>
-          <option value="REFUND_ISSUED">REFUND_ISSUED</option>
-          <option value="PLATFORM_SETTINGS_UPDATED">PLATFORM_SETTINGS_UPDATED</option>
-        </select>
-      </div>
-
-      {/* Audit Table */}
-      <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-          <thead>
-            <tr style={{ background: '#F6F3EE', borderBottom: '1px solid #E4DED5', color: '#6F665D' }}>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Audit ID & Time</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Administrator</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Action Event</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Target Entity</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Mandatory Justification</th>
-              <th style={{ padding: '12px 16px', width: '36px' }}></th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 ? (
-              <tr>
-                <td colSpan={6} style={{ padding: '36px', textAlign: 'center', color: '#6F665D' }}>
-                  No audit log entries matching criteria.
-                </td>
-              </tr>
-            ) : (
-              filtered.map((log) => (
-                <tr
-                  key={log.id}
-                  onClick={() => setSelectedAudit(log)}
-                  style={{
-                    borderBottom: '1px solid #E4DED5',
-                    cursor: 'pointer',
-                    transition: 'background 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = '#FAF8F5')}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = '#ffffff')}
-                >
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 600, color: '#3A271C', fontFamily: 'monospace' }}>{log.id}</div>
-                    <div style={{ fontSize: '11px', color: '#6F665D' }}>
-                      {new Date(log.timestamp).toLocaleString('en-IN', {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </div>
-                  </td>
-                  <td style={{ padding: '12px 16px', fontWeight: 500 }}>{log.adminName}</td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        padding: '2px 8px',
-                        borderRadius: '4px',
-                        fontFamily: 'monospace',
-                        background:
-                          log.action.includes('SUSPEND') || log.action.includes('BLOCK') || log.action.includes('CANCEL')
-                            ? '#FDE8E8'
-                            : log.action.includes('APPROVE') || log.action.includes('RESOLVE')
-                            ? '#EBF5EE'
-                            : '#F0EFEA',
-                        color:
-                          log.action.includes('SUSPEND') || log.action.includes('BLOCK') || log.action.includes('CANCEL')
-                            ? '#9B2C1F'
-                            : log.action.includes('APPROVE') || log.action.includes('RESOLVE')
-                            ? '#2E7D4F'
-                            : '#1E1915',
-                      }}
-                    >
-                      {log.action}
-                    </span>
-                  </td>
-                  <td style={{ padding: '12px 16px', fontWeight: 500 }}>{log.targetEntity}</td>
-                  <td style={{ padding: '12px 16px', color: '#6F665D', maxWidth: '320px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {log.reason}
-                  </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', color: '#6F665D' }}>
-                    <ChevronRight size={16} />
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Inspect Audit Detail Drawer */}
-      {selectedAudit && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(30, 25, 21, 0.5)',
-            display: 'flex',
-            justifyContent: 'flex-end',
-            zIndex: 1000,
-          }}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              width: '100%',
-              maxWidth: '480px',
-              height: '100%',
-              padding: '24px',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '-4px 0 20px rgba(0,0,0,0.1)',
-            }}
+    <div className="flex flex-col gap-5">
+      <AdminPageHeader
+        eyebrow="IMMUTABLE GOVERNANCE LEDGER"
+        title="Audit Trail"
+        subtitle="Every administrative approval, suspension, refund, and configuration change recorded in PostgreSQL."
+        badge={<StatusPill status="AVAILABLE" label="Tamper-evident" />}
+        actions={
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={logs.length === 0}
+            className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-[#DBE4ED] bg-white px-4 text-[13px] font-semibold text-[#141D23] hover:bg-[#ECF5FE] disabled:opacity-50"
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <div>
-                <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 4px 0', color: '#1E1915' }}>
-                  Audit Record {selectedAudit.id}
-                </h2>
-                <div style={{ fontSize: '12px', color: '#6F665D' }}>Signed SHA-256 Ledger Entry</div>
-              </div>
-              <button
-                onClick={() => setSelectedAudit(null)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#6F665D' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
+            <Download size={15} /> Export Page CSV
+          </button>
+        }
+      />
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px', marginBottom: '20px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #F6F3EE', paddingBottom: '8px' }}>
-                <span style={{ color: '#6F665D' }}>Action Event</span>
-                <span style={{ fontWeight: 600, fontFamily: 'monospace' }}>{selectedAudit.action}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #F6F3EE', paddingBottom: '8px' }}>
-                <span style={{ color: '#6F665D' }}>Operator</span>
-                <span style={{ fontWeight: 600 }}>{selectedAudit.adminName}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #F6F3EE', paddingBottom: '8px' }}>
-                <span style={{ color: '#6F665D' }}>Target Entity</span>
-                <span style={{ fontWeight: 600 }}>{selectedAudit.targetEntity}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #F6F3EE', paddingBottom: '8px' }}>
-                <span style={{ color: '#6F665D' }}>Exact Timestamp</span>
-                <span style={{ fontFamily: 'monospace', fontSize: '12px' }}>{selectedAudit.timestamp}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #F6F3EE', paddingBottom: '8px' }}>
-                <span style={{ color: '#6F665D' }}>Operator IP</span>
-                <span style={{ fontFamily: 'monospace', fontSize: '12px' }}>{selectedAudit.ipAddress || '192.168.1.42 (Internal VPC)'}</span>
-              </div>
-            </div>
-
-            <div style={{ marginBottom: '20px' }}>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#6F665D', marginBottom: '6px' }}>
-                Mandatory Admin Justification:
-              </label>
-              <div
-                style={{
-                  background: '#F6F3EE',
-                  padding: '12px',
-                  borderRadius: '6px',
-                  fontSize: '13px',
-                  lineHeight: 1.5,
-                  color: '#1E1915',
-                }}
-              >
-                {selectedAudit.reason}
-              </div>
-            </div>
-
-            <div style={{ flex: 1 }}>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#6F665D', marginBottom: '6px' }}>
-                State Snapshot Diff:
-              </label>
-              <pre
-                style={{
-                  background: '#1E1915',
-                  color: '#ded9d3',
-                  padding: '12px',
-                  borderRadius: '6px',
-                  fontSize: '11px',
-                  fontFamily: 'monospace',
-                  overflow: 'auto',
-                  height: '160px',
-                }}
-              >
-{JSON.stringify(
-  {
-    auditId: selectedAudit.id,
-    mutation: selectedAudit.action,
-    entity: selectedAudit.targetEntity,
-    prev_state: { status: 'PREVIOUS_STATE' },
-    next_state: { status: 'COMMITTED', modifiedBy: selectedAudit.adminName },
-  },
-  null,
-  2
-)}
-              </pre>
-            </div>
+      <AdminCard className="p-3.5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search size={16} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#47464A]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search audit ID, admin, target entity, or reason…"
+              className="box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] pr-4 pl-10 text-[13px] text-[#141D23] outline-none"
+            />
           </div>
+
+          <select
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            className="h-10 rounded-[10px] border border-[#DBE4ED] bg-white px-3 text-[13px] font-medium text-[#141D23]"
+          >
+            <option value="ALL">All Actions</option>
+            {availableActions.map((act) => (
+              <option key={act} value={act}>
+                {act}
+              </option>
+            ))}
+          </select>
+        </div>
+      </AdminCard>
+
+      {loading && logs.length === 0 ? (
+        <LoadingState label="Loading immutable audit ledger…" />
+      ) : error && logs.length === 0 ? (
+        <ErrorState message={error} onRetry={loadLogs} />
+      ) : logs.length === 0 ? (
+        <AdminCard>
+          <EmptyState icon={History} title="No audit events found" subtitle="Administrative mutations will appear here as they happen." />
+        </AdminCard>
+      ) : (
+        <div className={`flex flex-col gap-4 transition-opacity ${loading ? 'opacity-60' : 'opacity-100'}`}>
+          <AdminCard className="overflow-hidden">
+            <div className="admin-scroll overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#E6EFF8] bg-[#ECF5FE]/70 text-[11px] font-semibold text-[#47464A] uppercase">
+                    <th className="px-4 py-3.5">Audit ID</th>
+                    <th className="px-4 py-3.5">Timestamp</th>
+                    <th className="px-4 py-3.5">Admin</th>
+                    <th className="px-4 py-3.5">Action</th>
+                    <th className="px-4 py-3.5">Target Entity</th>
+                    <th className="px-4 py-3.5">Reason</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6EFF8]">
+                  {logs.map((l) => (
+                    <tr
+                      key={l.id}
+                      onClick={() => setSelected(l)}
+                      className="cursor-pointer hover:bg-[#F6FAFF]"
+                    >
+                      <td className="px-4 py-3.5 font-mono text-[12px] font-bold text-[#006E2A]">
+                        {l.id}
+                      </td>
+                      <td className="px-4 py-3.5 text-[#47464A] whitespace-nowrap">
+                        {formatDateTime(l.timestamp)}
+                      </td>
+                      <td className="px-4 py-3.5 font-medium text-[#141D23]">{l.adminName}</td>
+                      <td className="px-4 py-3.5">
+                        <StatusPill status="INFO" tone="sky" label={l.action} />
+                      </td>
+                      <td className="px-4 py-3.5 font-semibold text-[#141D23]">{l.targetEntity}</td>
+                      <td className="px-4 py-3.5 max-w-xs truncate text-[#47464A]">{l.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </AdminCard>
+
+          <Pagination
+            pagination={pagination}
+            onPageChange={setPage}
+            loading={loading}
+            itemLabel="audit logs"
+          />
         </div>
       )}
+
+      <ModalShell
+        open={Boolean(selected)}
+        title={`Audit Entry ${selected?.id || ''}`}
+        subtitle={selected ? formatDateTime(selected.timestamp) : ''}
+        onClose={() => setSelected(null)}
+        footer={
+          <button
+            type="button"
+            onClick={() => setSelected(null)}
+            className="h-10 rounded-[10px] border-0 bg-[#1B1B1D] px-5 text-[13px] font-semibold text-white"
+          >
+            Close
+          </button>
+        }
+      >
+        {selected && (
+          <div className="flex flex-col gap-3 text-[13px]">
+            <div>
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Administrator</p>
+              <p className="mt-0.5 mb-0 font-semibold text-[#141D23]">{selected.adminName}</p>
+            </div>
+            <div>
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Action & Target</p>
+              <p className="mt-0.5 mb-0 font-semibold text-[#141D23]">
+                {selected.action} — {selected.targetEntity}
+              </p>
+            </div>
+            <div>
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Justification</p>
+              <p className="mt-0.5 mb-0 text-[#141D23]">{selected.reason}</p>
+            </div>
+            {(selected.beforeVal || selected.afterVal) && (
+              <div className="grid grid-cols-2 gap-2 rounded-[10px] bg-[#ECF5FE] p-3">
+                <div>
+                  <p className="m-0 text-[10px] font-semibold text-[#47464A] uppercase">Before</p>
+                  <p className="mt-0.5 mb-0 font-mono text-[12px]">{selected.beforeVal || '—'}</p>
+                </div>
+                <div>
+                  <p className="m-0 text-[10px] font-semibold text-[#47464A] uppercase">After</p>
+                  <p className="mt-0.5 mb-0 font-mono text-[12px] text-[#006E2A]">{selected.afterVal || '—'}</p>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </ModalShell>
     </div>
   )
 }
-

@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { usePathname } from 'next/navigation'
+import '@/app/admin-tailwind.css'
 import AdminLayout from '@/components/admin/AdminLayout'
 import AdminOverviewPage from '@/components/admin/AdminOverviewPage'
 import AdminVerificationsPage from '@/components/admin/AdminVerificationsPage'
@@ -16,10 +17,8 @@ import AdminDisputesPage from '@/components/admin/AdminDisputesPage'
 import AdminDisputeDetailPage from '@/components/admin/AdminDisputeDetailPage'
 import AdminPaymentsPage from '@/components/admin/AdminPaymentsPage'
 import AdminAnalyticsPage from '@/components/admin/AdminAnalyticsPage'
-import AdminFleetPage from '@/components/admin/AdminFleetPage'
 import AdminSettingsPage from '@/components/admin/AdminSettingsPage'
 import AdminAuditLogPage from '@/components/admin/AdminAuditLogPage'
-import AdminProfilePage from '@/components/admin/AdminProfilePage'
 
 export default function AdminView() {
   const pathname = usePathname() || '/admin'
@@ -42,10 +41,8 @@ export default function AdminView() {
   else if (subSection === 'disputes') activeSection = 'disputes'
   else if (subSection === 'payments') activeSection = 'payments'
   else if (subSection === 'analytics') activeSection = 'analytics'
-  else if (subSection === 'fleet') activeSection = 'fleet'
   else if (subSection === 'settings') activeSection = 'settings'
   else if (subSection === 'audit' || subSection === 'audit-log') activeSection = 'audit'
-  else if (subSection === 'profile') activeSection = 'profile'
 
   const renderContent = () => {
     // 1. Verifications
@@ -85,7 +82,7 @@ export default function AdminView() {
       return <AdminDisputeDetailPage disputeId={subId} onShowToast={handleShowToast} />
     }
     if (subSection === 'disputes') {
-      return <AdminDisputesPage />
+      return <AdminDisputesPage onShowToast={handleShowToast} />
     }
 
     // 6. Payments & Settlement
@@ -98,12 +95,7 @@ export default function AdminView() {
       return <AdminAnalyticsPage />
     }
 
-    // 8. Fleet Accounts
-    if (subSection === 'fleet') {
-      return <AdminFleetPage onShowToast={handleShowToast} />
-    }
-
-    // 9. Platform Settings
+    // 8. Platform Settings
     if (subSection === 'settings') {
       return <AdminSettingsPage onShowToast={handleShowToast} />
     }
@@ -111,11 +103,6 @@ export default function AdminView() {
     // 10. Immutable Audit Log
     if (subSection === 'audit' || subSection === 'audit-log') {
       return <AdminAuditLogPage />
-    }
-
-    // 12. Admin Security Profile
-    if (subSection === 'profile') {
-      return <AdminProfilePage onShowToast={handleShowToast} />
     }
 
     // Default: Overview (A0)

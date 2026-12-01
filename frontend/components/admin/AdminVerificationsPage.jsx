@@ -1,230 +1,241 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { FileCheck, Search, ChevronRight, Clock, Zap } from 'lucide-react'
+import { apiGet } from '@/lib/api'
 import {
-  FileCheck,
-  Search,
-  Clock,
-  AlertTriangle,
-  CheckCircle2,
-  ChevronRight,
-  Filter,
-} from 'lucide-react'
-import { mockAdminVerifications, USE_MOCKS } from '@/src/mocks/admin'
+  AdminCard,
+  AdminPageHeader,
+  DEFAULT_PAGE_SIZE,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Pagination,
+  StatusPill,
+  formatShortDate,
+  useDebouncedValue,
+} from '@/components/admin/adminShared'
+
+const TABS = [
+  { key: 'PENDING', label: 'Pending' },
+  { key: 'APPROVED', label: 'Approved' },
+  { key: 'REJECTED', label: 'Rejected' },
+  { key: 'ALL', label: 'All Hosts' },
+]
 
 export default function AdminVerificationsPage() {
   const router = useRouter()
-  const [tab, setTab] = useState('Pending') // 'Pending' | 'Approved' | 'Rejected'
+  const [tab, setTab] = useState('PENDING')
   const [searchQuery, setSearchQuery] = useState('')
+  const debouncedSearch = useDebouncedValue(searchQuery, 280)
+  const [page, setPage] = useState(1)
 
-  // Filter verifications
-  const filteredList = useMemo(() => {
-    return mockAdminVerifications.filter((v) => {
-      if (tab !== 'ALL' && v.status !== tab) return false
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase()
-        const matchName = v.hostName.toLowerCase().includes(q)
-        const matchEmail = v.hostEmail.toLowerCase().includes(q)
-        const matchPhone = v.hostPhone.toLowerCase().includes(q)
-        if (!matchName && !matchEmail && !matchPhone) return false
-      }
-      return true
-    })
-  }, [tab, searchQuery])
+  const [records, setRecords] = useState([])
+  const [pagination, setPagination] = useState(null)
+  const [counts, setCounts] = useState({ PENDING: 0, APPROVED: 0, REJECTED: 0, ALL: 0 })
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  // Calculate waiting time
-  const getWaitingTime = (submittedAt) => {
-    const hours = Math.round((Date.now() - new Date(submittedAt).getTime()) / (1000 * 60 * 60))
-    if (hours >= 48) {
-      return { text: `${hours}h (Overdue)`, color: '#9B2C1F', bg: '#fbeae8' }
-    }
-    if (hours >= 24) {
-      return { text: `${hours}h`, color: '#9A5B00', bg: '#fdf4e7' }
-    }
-    return { text: `${hours}h`, color: '#6F665D', bg: '#f3efea' }
+  const handleTabChange = (nextTab) => {
+    setTab(nextTab)
+    setPage(1)
   }
 
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Header */}
-      <div>
-        <h1 style={{ fontSize: '22px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-          Host KYC Verification Queue
-        </h1>
-        <p style={{ fontSize: '13px', color: '#6F665D', margin: '4px 0 0 0' }}>
-          Evaluate residential and commercial host identity proofs and electricity consumer numbers.
-        </p>
-      </div>
+  useEffect(() => {
+    setPage(1)
+  }, [debouncedSearch])
 
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid #E4DED5' }}>
-        {['Pending', 'Approved', 'Rejected'].map((t) => {
-          const isCurrent = tab === t
-          const count = mockAdminVerifications.filter((v) => v.status === t).length
+  const loadVerifications = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const qs = new URLSearchParams({
+        status: tab,
+        page: String(page),
+        limit: String(DEFAULT_PAGE_SIZE),
+      })
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim())
+      const res = await apiGet(`/admin/verifications?${qs.toString()}`)
+      setRecords(Array.isArray(res?.data) ? res.data : [])
+      setPagination(res?.pagination || null)
+      if (res?.meta?.counts) setCounts(res.meta.counts)
+    } catch (err) {
+      setError(err.message || 'Unable to load host verifications')
+    } finally {
+      setLoading(false)
+    }
+  }, [tab, debouncedSearch, page])
+
+  useEffect(() => {
+    loadVerifications()
+  }, [loadVerifications])
+
+  return (
+    <div className="flex flex-col gap-5">
+      <AdminPageHeader
+        eyebrow="HOST KYC COMPLIANCE"
+        title="Host Verification Queue"
+        subtitle="Inspect residential host identities, EB consumer numbers, and station listing readiness."
+      />
+
+      {/* Filter Tabs */}
+      <div className="flex flex-wrap items-center gap-2">
+        {TABS.map((t) => {
+          const isCurrent = tab === t.key
           return (
             <button
-              key={t}
-              onClick={() => setTab(t)}
-              style={{
-                padding: '10px 16px',
-                background: 'transparent',
-                border: 'none',
-                borderBottom: isCurrent ? '2px solid #3A271C' : '2px solid transparent',
-                color: isCurrent ? '#1E1915' : '#6F665D',
-                fontSize: '13px',
-                fontWeight: isCurrent ? 600 : 500,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '-1px',
-              }}
+              key={t.key}
+              type="button"
+              onClick={() => handleTabChange(t.key)}
+              className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[13px] font-semibold transition-colors ${
+                isCurrent
+                  ? 'border-[#1B1B1D] bg-[#1B1B1D] text-white'
+                  : 'border-[#DBE4ED] bg-white text-[#47464A] hover:bg-[#ECF5FE] hover:text-[#141D23]'
+              }`}
             >
-              <span>{t} Applications</span>
+              <span>{t.label}</span>
               <span
-                style={{
-                  background: isCurrent ? '#3A271C' : '#E4DED5',
-                  color: isCurrent ? '#ffffff' : '#6F665D',
-                  padding: '1px 6px',
-                  borderRadius: '10px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  fontVariantNumeric: 'tabular-nums',
-                }}
+                className={`rounded-full px-2 py-0.5 text-[11px] tabular-nums ${
+                  isCurrent ? 'bg-white/20 text-white' : 'bg-[#ECF5FE] text-[#141D23]'
+                }`}
               >
-                {count}
+                {counts[t.key] ?? 0}
               </span>
             </button>
           )
         })}
       </div>
 
-      {/* Search Input */}
-      <div style={{ background: '#ffffff', padding: '12px 16px', borderRadius: '8px', border: '1px solid #E4DED5', display: 'flex', gap: '12px' }}>
-        <div style={{ position: 'relative', flex: 1 }}>
-          <Search size={15} style={{ position: 'absolute', left: '10px', top: '10px', color: '#6F665D' }} />
+      {/* Search Box */}
+      <AdminCard className="p-3.5">
+        <div className="relative">
+          <Search size={16} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#47464A]" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search host by name, email, phone number…"
-            style={{
-              width: '100%',
-              height: '34px',
-              paddingLeft: '32px',
-              paddingRight: '12px',
-              background: '#F6F3EE',
-              border: '1px solid #E4DED5',
-              borderRadius: '6px',
-              fontSize: '12px',
-              outline: 'none',
-            }}
+            placeholder="Search host by name, email, phone, or verification ID…"
+            className="box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] pr-4 pl-10 text-[13px] text-[#141D23] outline-none focus:border-[#006E2A]"
           />
         </div>
-      </div>
+      </AdminCard>
 
-      {/* Verifications Table */}
-      <div style={{ background: '#ffffff', borderRadius: '8px', border: '1px solid #E4DED5', overflow: 'hidden' }}>
-        {filteredList.length === 0 ? (
-          <div style={{ padding: '50px 20px', textAlign: 'center' }}>
-            <FileCheck size={36} style={{ color: '#2E7D4F', margin: '0 auto 10px' }} />
-            <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-              Queue Clear
-            </h3>
-            <p style={{ fontSize: '13px', color: '#6F665D', margin: '4px 0 0 0' }}>
-              No {tab.toLowerCase()} verification records found.
-            </p>
+      {/* Content */}
+      {loading && records.length === 0 ? (
+        <LoadingState label="Loading host KYC verification records…" />
+      ) : error && records.length === 0 ? (
+        <ErrorState message={error} onRetry={loadVerifications} />
+      ) : records.length === 0 ? (
+        <AdminCard>
+          <EmptyState
+            icon={FileCheck}
+            title="Verification queue clear"
+            subtitle={`No ${tab === 'ALL' ? '' : tab.toLowerCase() + ' '}host verification applications match your search.`}
+          />
+        </AdminCard>
+      ) : (
+        <div className={`flex flex-col gap-4 transition-opacity ${loading ? 'opacity-60' : 'opacity-100'}`}>
+          {/* Mobile & Tablet Cards */}
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {records.map((v) => (
+              <AdminCard
+                key={v.id}
+                onClick={() => router.push(`/admin/verifications/${v.id}`)}
+                className="p-4"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="m-0 truncate text-[15px] font-bold text-[#141D23]">{v.hostName}</p>
+                    <p className="mt-0.5 mb-0 truncate text-[12px] text-[#47464A]">{v.hostEmail}</p>
+                  </div>
+                  <StatusPill status={v.status} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-3 text-[12px] text-[#47464A]">
+                  <span className="inline-flex items-center gap-1">
+                    <Clock size={13} /> {v.waitingHours}h wait
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <Zap size={13} className="text-[#006E2A]" /> {v.chargersListedCount} charger(s)
+                  </span>
+                  <span>{v.idType}</span>
+                </div>
+              </AdminCard>
+            ))}
           </div>
-        ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ background: '#FBF9F6', borderBottom: '1px solid #E4DED5', color: '#6F665D', fontSize: '12px', fontWeight: 600 }}>
-                <th style={{ padding: '12px 16px' }}>Host Name & Contact</th>
-                <th style={{ padding: '12px 16px' }}>Submitted Date</th>
-                <th style={{ padding: '12px 16px' }}>Document Type</th>
-                <th style={{ padding: '12px 16px' }}>Waiting Time</th>
-                <th style={{ padding: '12px 16px' }}>Chargers Listed</th>
-                <th style={{ padding: '12px 16px' }}>Risk / Duplicate Flag</th>
-                <th style={{ padding: '12px 16px', textAlign: 'right' }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredList.map((v) => {
-                const wait = getWaitingTime(v.submittedAt)
-                return (
-                  <tr
-                    key={v.id}
-                    onClick={() => router.push(`/admin/verifications/${v.id}`)}
-                    style={{ borderBottom: '1px solid #E4DED5', cursor: 'pointer', transition: 'background 0.15s ease' }}
-                    onMouseEnter={(e) => (e.currentTarget.style.background = '#F6F3EE')}
-                    onMouseLeave={(e) => (e.currentTarget.style.background = '#ffffff')}
-                  >
-                    <td style={{ padding: '14px 16px' }}>
-                      <div style={{ fontWeight: 600, color: '#1E1915' }}>{v.hostName}</div>
-                      <div style={{ fontSize: '11px', color: '#6F665D' }}>{v.hostEmail} • {v.hostPhone}</div>
-                    </td>
-                    <td style={{ padding: '14px 16px', color: '#1E1915' }}>
-                      {new Date(v.submittedAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <span style={{ fontWeight: 500 }}>{v.idType}</span>
-                      <div style={{ fontSize: '11px', color: '#6F665D', fontFamily: 'monospace' }}>{v.maskedIdNumber}</div>
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '2px 8px',
-                          borderRadius: '4px',
-                          background: wait.bg,
-                          color: wait.color,
-                        }}
-                      >
-                        {wait.text}
-                      </span>
-                    </td>
-                    <td style={{ padding: '14px 16px', fontVariantNumeric: 'tabular-nums' }}>
-                      {v.chargersListedCount} charger{v.chargersListedCount > 1 ? 's' : ''}
-                    </td>
-                    <td style={{ padding: '14px 16px' }}>
-                      {v.possibleDuplicate ? (
-                        <span style={{ color: '#9B2C1F', fontWeight: 600, fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <AlertTriangle size={13} /> Suspected Duplicate
-                        </span>
-                      ) : (
-                        <span style={{ color: '#2E7D4F', fontSize: '11px' }}>Clean</span>
-                      )}
-                    </td>
-                    <td style={{ padding: '14px 16px', textAlign: 'right' }}>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          router.push(`/admin/verifications/${v.id}`)
-                        }}
-                        style={{
-                          padding: '6px 12px',
-                          background: '#3A271C',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '4px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Review →
-                      </button>
-                    </td>
+
+          {/* Desktop Table */}
+          <AdminCard className="hidden overflow-hidden md:block">
+            <div className="admin-scroll overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#E6EFF8] bg-[#ECF5FE]/70 text-[11px] font-semibold tracking-[0.04em] text-[#47464A] uppercase">
+                    <th className="px-4 py-3.5">Host & Contact</th>
+                    <th className="px-4 py-3.5">Document & ID</th>
+                    <th className="px-4 py-3.5">Submitted</th>
+                    <th className="px-4 py-3.5">Wait Time</th>
+                    <th className="px-4 py-3.5">Chargers</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-4 py-3.5 text-right">Review</th>
                   </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+                </thead>
+                <tbody className="divide-y divide-[#E6EFF8]">
+                  {records.map((v) => (
+                    <tr
+                      key={v.id}
+                      onClick={() => router.push(`/admin/verifications/${v.id}`)}
+                      className="cursor-pointer transition-colors hover:bg-[#F6FAFF]"
+                    >
+                      <td className="px-4 py-3.5">
+                        <p className="m-0 font-semibold text-[#141D23]">{v.hostName}</p>
+                        <p className="mt-0.5 mb-0 text-[12px] text-[#47464A]">
+                          {v.hostEmail} • {v.hostPhone}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="m-0 font-medium text-[#141D23]">{v.idType}</p>
+                        <p className="mt-0.5 mb-0 font-mono text-[11px] text-[#47464A]">
+                          {v.maskedIdNumber}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5 text-[#47464A]">
+                        {formatShortDate(v.submittedAt)}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`font-semibold tabular-nums ${
+                            v.isOverdue ? 'text-[#BA1A1A]' : 'text-[#47464A]'
+                          }`}
+                        >
+                          {v.waitingHours}h {v.isOverdue ? '(Overdue)' : ''}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5 font-semibold text-[#141D23] tabular-nums">
+                        {v.chargersListedCount}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusPill status={v.status} />
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#006E2A]">
+                          Inspect <ChevronRight size={15} />
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </AdminCard>
+
+          <Pagination
+            pagination={pagination}
+            onPageChange={setPage}
+            loading={loading}
+            itemLabel="verifications"
+          />
+        </div>
+      )}
     </div>
   )
 }
-

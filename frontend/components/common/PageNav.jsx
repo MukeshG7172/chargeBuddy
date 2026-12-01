@@ -3,7 +3,6 @@
 import {
   driverNavItems,
   hostNavItems,
-  fleetNavItems,
   adminNavItems,
 } from '@/data/navItems'
 import { Star } from 'lucide-react'
@@ -18,10 +17,9 @@ export default function PageNav({ pathname, onNavigate }) {
 
   const isAdmin = pathname.startsWith('/admin')
   const isHost = pathname.startsWith('/host')
-  const isFleet = pathname.startsWith('/fleet')
 
-  let items = fleetNavItems
-  let roleClass = 'fleet'
+  let items = driverNavItems
+  let roleClass = 'driver'
 
   if (isAdmin) {
     items = adminNavItems
@@ -37,8 +35,7 @@ export default function PageNav({ pathname, onNavigate }) {
         {items.map((item) => {
           const isActive =
             pathname === item.path ||
-            (item.path !== '/fleet' &&
-              item.path !== '/driver' &&
+            (item.path !== '/driver' &&
               item.path !== '/host' &&
               item.path !== '/admin' &&
               pathname.startsWith(item.path + '/'))

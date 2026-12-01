@@ -1,0 +1,40 @@
+/*
+ * Tailwind v4 utilities for the Administrator Console only.
+ * Mirrors driver-tailwind.css so utilities work reliably without colliding
+ * with legacy globals.css rules.
+ */
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" source(none);
+
+@source "../views/AdminView.jsx";
+@source "../components/admin/";
+
+:where(.admin-ui) {
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #141D23;
+  background-color: #F6FAFF;
+}
+
+:where(.admin-ui) button {
+  font: inherit;
+  cursor: pointer;
+}
+
+:where(.admin-ui) input,
+:where(.admin-ui) select,
+:where(.admin-ui) textarea {
+  font-family: inherit;
+}
+
+/* Custom sleek scrollbars for horizontal responsive tables */
+.admin-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.admin-scroll::-webkit-scrollbar-track {
+  background: #F6FAFF;
+}
+.admin-scroll::-webkit-scrollbar-thumb {
+  background: #DBE4ED;
+  border-radius: 9999px;
+}

@@ -9,8 +9,6 @@ import DriverView from '@/views/DriverView'
 import BookingModal from '@/components/driver/BookingModal'
 import TicketView from '@/views/TicketView'
 import SessionCompleteView from '@/views/SessionCompleteView'
-import FleetView from '@/views/FleetView'
-import FleetSectionView from '@/views/FleetSectionView'
 import DriverSectionView from '@/views/DriverSectionView'
 import HostView from '@/views/HostView'
 import AdminView from '@/views/AdminView'
@@ -51,19 +49,16 @@ export default function Page() {
     if (!loading && isAuthenticated && user && !isLoginPage) {
       const userRole = (user.role || '').toUpperCase().replace('ROLE_', '')
 
-      // Driver route restrictions: Driver cannot access Admin, Host, or Fleet
-      if (userRole === 'DRIVER' && (view === 'admin' || view === 'host' || view === 'fleet')) {
+      // Driver route restrictions: Driver cannot access Admin or Host
+      if (userRole === 'DRIVER' && (view === 'admin' || view === 'host')) {
         router.replace('/driver')
       }
-      // Admin route restrictions: Admin cannot access Driver, Host, or Fleet portals
-      else if (userRole === 'ADMIN' && (view === 'driver' || view === 'host' || view === 'fleet')) {
+      // Admin route restrictions: Admin cannot access Driver or Host portals
+      else if (userRole === 'ADMIN' && (view === 'driver' || view === 'host')) {
         router.replace('/admin')
       }
-      else if (userRole === 'HOST' && (view === 'driver' || view === 'fleet' || view === 'admin')) {
+      else if (userRole === 'HOST' && (view === 'driver' || view === 'admin')) {
         router.replace('/host')
-      }
-      else if (userRole.includes('FLEET') && (view === 'driver' || view === 'host' || view === 'admin')) {
-        router.replace('/fleet')
       }
     }
   }, [loading, isAuthenticated, user, view, isLoginPage, router])
@@ -152,33 +147,20 @@ export default function Page() {
     return <HostView section={subSection || 'overview'} segments={segments} />
   }
 
-  // Standalone Fleet Manager Portal View (Desktop-first top bar + tabs layout)
-  if (view === 'fleet') {
-    return <FleetView />
-  }
-
-  // Standalone Admin Console View (Desktop-first top bar + 240px sidebar layout)
+  // Standalone Admin Console View
   if (view === 'admin') {
     return <AdminView />
   }
 
   const renderContent = () => {
-    // 1. FLEET MANAGER PORTAL (/fleet)
-    if (view === 'fleet') {
-      if (!subSection || subSection === 'live-ops') {
-        return <FleetView />
-      }
-      return <FleetSectionView section={subSection} />
-    }
-
-    // 2. HOST PORTAL (/host)
+    // 1. HOST PORTAL (/host)
     if (view === 'host') {
       return <HostView section={subSection || 'kyc'} />
     }
 
-    // 3. ADMIN CONSOLE (/admin)
+    // 2. ADMIN CONSOLE (/admin)
     if (view === 'admin') {
-      return <AdminView section={subSection || 'host-approvals'} />
+      return <AdminView section={subSection || 'overview'} />
     }
 
     // 4. DRIVER PORTAL SUB-SECTIONS (/driver/...)
@@ -209,7 +191,7 @@ export default function Page() {
         <InfoView
           title="Help center"
           eyebrow="SUPPORT"
-          description="Find answers about charging, bookings, payments and fleet operations."
+          description="Find answers about charging, bookings, payments and host operations."
           cards={['Getting started', 'Booking support', 'Contact ChargeBuddy']}
         />
       )

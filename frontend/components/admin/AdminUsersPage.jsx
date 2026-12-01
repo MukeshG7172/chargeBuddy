@@ -1,206 +1,246 @@
 'use client'
 
-import { useState, useMemo } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { Download, Search, Users, ChevronRight } from 'lucide-react'
+import { apiGet } from '@/lib/api'
 import {
-  Users,
-  Search,
-  Download,
-  Filter,
-  ShieldCheck,
-  ChevronRight,
-  AlertTriangle,
-} from 'lucide-react'
-import { mockAdminUsers, USE_MOCKS } from '@/src/mocks/admin'
+  AdminCard,
+  AdminPageHeader,
+  DEFAULT_PAGE_SIZE,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Pagination,
+  StatusPill,
+  formatRupees,
+  formatShortDate,
+  useDebouncedValue,
+} from '@/components/admin/adminShared'
 
 export default function AdminUsersPage() {
   const router = useRouter()
+  const [users, setUsers] = useState([])
+  const [pagination, setPagination] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   const [roleFilter, setRoleFilter] = useState('ALL')
   const [statusFilter, setStatusFilter] = useState('ALL')
   const [searchQuery, setSearchQuery] = useState('')
+  const debouncedSearch = useDebouncedValue(searchQuery, 280)
+  const [page, setPage] = useState(1)
 
-  // Filter users
-  const filteredUsers = useMemo(() => {
-    return mockAdminUsers.filter((u) => {
-      if (roleFilter !== 'ALL' && u.role.toLowerCase() !== roleFilter.toLowerCase()) return false
-      if (statusFilter !== 'ALL' && u.status !== statusFilter) return false
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase()
-        const matchName = u.name.toLowerCase().includes(q)
-        const matchEmail = u.email.toLowerCase().includes(q)
-        const matchPhone = u.phone.toLowerCase().includes(q)
-        if (!matchName && !matchEmail && !matchPhone) return false
-      }
-      return true
-    })
-  }, [roleFilter, statusFilter, searchQuery])
+  useEffect(() => {
+    setPage(1)
+  }, [roleFilter, statusFilter, debouncedSearch])
 
-  // Export CSV
+  const loadUsers = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const qs = new URLSearchParams({
+        role: roleFilter,
+        status: statusFilter,
+        page: String(page),
+        limit: String(DEFAULT_PAGE_SIZE),
+      })
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim())
+      const res = await apiGet(`/admin/users?${qs.toString()}`)
+      setUsers(Array.isArray(res?.data) ? res.data : [])
+      setPagination(res?.pagination || null)
+    } catch (err) {
+      setError(err.message || 'Unable to load users directory')
+    } finally {
+      setLoading(false)
+    }
+  }, [roleFilter, statusFilter, debouncedSearch, page])
+
+  useEffect(() => {
+    loadUsers()
+  }, [loadUsers])
+
   const handleExportCsv = () => {
-    const headers = ['User ID', 'Name', 'Role', 'Email', 'Joined', 'Bookings', 'Rating', 'Status']
-    const rows = filteredUsers.map((u) => [
+    const headers = ['User ID', 'Name', 'Role', 'Email', 'Verified', 'Bookings', 'Wallet', 'Status']
+    const rows = users.map((u) => [
       u.id,
-      `"${u.name}"`,
+      `"${u.name || ''}"`,
       u.role,
       u.email,
-      u.joined,
-      u.bookingsCount,
-      u.rating,
+      u.isVerified ? 'Yes' : 'No',
+      u.bookingsCount ?? 0,
+      u.walletBalance ?? 0,
       u.status,
     ])
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n')
-    const encodedUri = encodeURI(csvContent)
+    const csv = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n')
     const link = document.createElement('a')
-    link.setAttribute('href', encodedUri)
-    link.setAttribute('download', `ChargeBuddy_Admin_Users_${Date.now()}.csv`)
+    link.href = encodeURI(csv)
+    link.download = `ChargeBuddy_Users_Page_${page}_${new Date().toISOString().slice(0, 10)}.csv`
     document.body.appendChild(link)
     link.click()
     document.body.removeChild(link)
   }
 
+  const totalCount = pagination?.totalRecords ?? users.length
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h1 style={{ fontSize: '22px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-            Platform Users Directory
-          </h1>
-          <p style={{ fontSize: '13px', color: '#6F665D', margin: '4px 0 0 0' }}>
-            {filteredUsers.length} enrolled EV drivers, residential hosts, and logistics fleet accounts.
-          </p>
-        </div>
-
-        <button
-          onClick={handleExportCsv}
-          style={{
-            height: '38px',
-            padding: '0 14px',
-            background: '#ffffff',
-            border: '1px solid #E4DED5',
-            borderRadius: '6px',
-            color: '#1E1915',
-            fontSize: '13px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            cursor: 'pointer',
-          }}
-        >
-          <Download size={14} /> Export CSV
-        </button>
-      </div>
-
-      {/* Filter and Search Bar */}
-      <div style={{ background: '#ffffff', padding: '12px 16px', borderRadius: '8px', border: '1px solid #E4DED5', display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ position: 'relative', flex: 1, minWidth: '220px' }}>
-          <Search size={15} style={{ position: 'absolute', left: '10px', top: '10px', color: '#6F665D' }} />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search user name, email, phone…"
-            style={{ width: '100%', height: '34px', paddingLeft: '32px', paddingRight: '12px', background: '#F6F3EE', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '12px', outline: 'none' }}
-          />
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ fontSize: '12px', color: '#6F665D' }}>Role:</span>
-          <select
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            style={{ height: '34px', padding: '0 10px', background: '#F6F3EE', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '12px' }}
+    <div className="flex flex-col gap-5">
+      <AdminPageHeader
+        eyebrow="USER GOVERNANCE"
+        title="Platform Users Directory"
+        subtitle={`${totalCount} enrolled EV drivers, residential hosts, and platform administrators.`}
+        actions={
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={users.length === 0}
+            className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-[#DBE4ED] bg-white px-4 text-[13px] font-semibold text-[#141D23] hover:bg-[#ECF5FE] disabled:opacity-50"
           >
-            <option value="ALL">All Roles</option>
-            <option value="Driver">Driver</option>
-            <option value="Host">Host</option>
-            <option value="Fleet manager">Fleet Manager</option>
-            <option value="Admin">Admin</option>
-          </select>
-        </div>
+            <Download size={15} /> Export Page CSV
+          </button>
+        }
+      />
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ fontSize: '12px', color: '#6F665D' }}>Status:</span>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            style={{ height: '34px', padding: '0 10px', background: '#F6F3EE', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '12px' }}
-          >
-            <option value="ALL">All Statuses</option>
-            <option value="Active">Active</option>
-            <option value="Suspended">Suspended</option>
-          </select>
-        </div>
-      </div>
+      {/* Filter Bar */}
+      <AdminCard className="p-3.5">
+        <div className="flex flex-col gap-3 md:flex-row md:items-center">
+          <div className="relative flex-1">
+            <Search size={16} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#47464A]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search user name, email, or phone…"
+              className="box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] pr-4 pl-10 text-[13px] text-[#141D23] outline-none focus:border-[#006E2A]"
+            />
+          </div>
 
-      {/* Users Table */}
-      <div style={{ background: '#ffffff', borderRadius: '8px', border: '1px solid #E4DED5', overflow: 'hidden' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-          <thead>
-            <tr style={{ background: '#FBF9F6', borderBottom: '1px solid #E4DED5', color: '#6F665D', fontSize: '12px', fontWeight: 600 }}>
-              <th style={{ padding: '12px 16px' }}>User Name</th>
-              <th style={{ padding: '12px 16px' }}>Role</th>
-              <th style={{ padding: '12px 16px' }}>Email</th>
-              <th style={{ padding: '12px 16px' }}>Phone (Masked)</th>
-              <th style={{ padding: '12px 16px' }}>Joined Date</th>
-              <th style={{ padding: '12px 16px' }}>Bookings</th>
-              <th style={{ padding: '12px 16px' }}>Rating</th>
-              <th style={{ padding: '12px 16px' }}>Status</th>
-              <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredUsers.map((u) => (
-              <tr
+          <div className="grid grid-cols-2 gap-2.5 md:flex">
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="h-10 rounded-[10px] border border-[#DBE4ED] bg-white px-3 text-[13px] font-medium text-[#141D23] outline-none"
+            >
+              <option value="ALL">All Roles</option>
+              <option value="DRIVER">Driver</option>
+              <option value="HOST">Host</option>
+              <option value="ADMIN">Admin</option>
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="h-10 rounded-[10px] border border-[#DBE4ED] bg-white px-3 text-[13px] font-medium text-[#141D23] outline-none"
+            >
+              <option value="ALL">All Statuses</option>
+              <option value="Active">Active</option>
+              <option value="Suspended">Suspended</option>
+            </select>
+          </div>
+        </div>
+      </AdminCard>
+
+      {loading && users.length === 0 ? (
+        <LoadingState label="Loading live users directory…" />
+      ) : error && users.length === 0 ? (
+        <ErrorState message={error} onRetry={loadUsers} />
+      ) : users.length === 0 ? (
+        <AdminCard>
+          <EmptyState icon={Users} title="No matching users" subtitle="Adjust your search or role filters." />
+        </AdminCard>
+      ) : (
+        <div className={`flex flex-col gap-4 transition-opacity ${loading ? 'opacity-60' : 'opacity-100'}`}>
+          {/* Mobile Cards */}
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {users.map((u) => (
+              <AdminCard
                 key={u.id}
                 onClick={() => router.push(`/admin/users/${u.id}`)}
-                style={{ borderBottom: '1px solid #E4DED5', cursor: 'pointer', transition: 'background 0.15s ease' }}
-                onMouseEnter={(e) => (e.currentTarget.style.background = '#F6F3EE')}
-                onMouseLeave={(e) => (e.currentTarget.style.background = '#ffffff')}
+                className="p-4"
               >
-                <td style={{ padding: '14px 16px' }}>
-                  <div style={{ fontWeight: 600, color: '#1E1915' }}>{u.name}</div>
-                  {u.cancellationRate > 15 && (
-                    <span style={{ fontSize: '10px', color: '#9B2C1F', fontWeight: 700 }}>
-                      ⚠️ High cancellation ({u.cancellationRate}%)
-                    </span>
-                  )}
-                </td>
-                <td style={{ padding: '14px 16px' }}>
-                  <span style={{ background: '#F6F3EE', padding: '2px 6px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>
-                    {u.role}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="m-0 truncate text-[15px] font-bold text-[#141D23]">{u.name}</p>
+                    <p className="mt-0.5 mb-0 truncate text-[12px] text-[#47464A]">{u.email}</p>
+                  </div>
+                  <StatusPill status={u.status} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                  <StatusPill status={u.role} />
+                  <span className="font-semibold text-[#141D23]">
+                    {u.bookingsCount ?? 0} bookings • {formatRupees(u.walletBalance)}
                   </span>
-                </td>
-                <td style={{ padding: '14px 16px', color: '#6F665D' }}>{u.email}</td>
-                <td style={{ padding: '14px 16px', fontFamily: 'monospace', fontSize: '12px' }}>{u.phone}</td>
-                <td style={{ padding: '14px 16px', color: '#6F665D' }}>{u.joined}</td>
-                <td style={{ padding: '14px 16px', fontVariantNumeric: 'tabular-nums' }}>{u.bookingsCount}</td>
-                <td style={{ padding: '14px 16px', fontWeight: 600, color: '#9A5B00' }}>★ {u.rating}</td>
-                <td style={{ padding: '14px 16px' }}>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      padding: '2px 8px',
-                      borderRadius: '4px',
-                      background: u.status === 'Active' ? '#eaf5ee' : '#fbeae8',
-                      color: u.status === 'Active' ? '#2E7D4F' : '#9B2C1F',
-                    }}
-                  >
-                    {u.status}
-                  </span>
-                </td>
-                <td style={{ padding: '14px 16px', textAlign: 'right', color: '#3A271C', fontWeight: 600, fontSize: '12px' }}>
-                  View →
-                </td>
-              </tr>
+                </div>
+              </AdminCard>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </div>
+
+          {/* Desktop Table */}
+          <AdminCard className="hidden overflow-hidden md:block">
+            <div className="admin-scroll overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#E6EFF8] bg-[#ECF5FE]/70 text-[11px] font-semibold tracking-[0.04em] text-[#47464A] uppercase">
+                    <th className="px-4 py-3.5">User</th>
+                    <th className="px-4 py-3.5">Role</th>
+                    <th className="px-4 py-3.5">Verification</th>
+                    <th className="px-4 py-3.5">Joined</th>
+                    <th className="px-4 py-3.5">Bookings</th>
+                    <th className="px-4 py-3.5">Wallet</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-4 py-3.5 text-right">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6EFF8]">
+                  {users.map((u) => (
+                    <tr
+                      key={u.id}
+                      onClick={() => router.push(`/admin/users/${u.id}`)}
+                      className="cursor-pointer transition-colors hover:bg-[#F6FAFF]"
+                    >
+                      <td className="px-4 py-3.5">
+                        <p className="m-0 font-semibold text-[#141D23]">{u.name}</p>
+                        <p className="mt-0.5 mb-0 text-[12px] text-[#47464A]">
+                          {u.email} • {u.maskedPhone}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusPill status={u.role} />
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusPill
+                          status={u.isVerified ? 'VERIFIED' : 'PENDING'}
+                          label={u.isVerified ? 'Verified' : 'Unverified'}
+                        />
+                      </td>
+                      <td className="px-4 py-3.5 text-[#47464A]">{formatShortDate(u.joined)}</td>
+                      <td className="px-4 py-3.5 font-semibold text-[#141D23] tabular-nums">
+                        {u.bookingsCount ?? 0}
+                      </td>
+                      <td className="px-4 py-3.5 font-semibold text-[#141D23] tabular-nums">
+                        {formatRupees(u.walletBalance)}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusPill status={u.status} />
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <ChevronRight size={16} className="inline text-[#47464A]" />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </AdminCard>
+
+          <Pagination
+            pagination={pagination}
+            onPageChange={setPage}
+            loading={loading}
+            itemLabel="users"
+          />
+        </div>
+      )}
     </div>
   )
 }
-

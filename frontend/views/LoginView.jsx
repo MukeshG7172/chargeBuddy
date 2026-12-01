@@ -39,17 +39,6 @@ export const SECTIONS = {
     targetPath: '/host',
     description: 'Manage your charging stations, earnings and arriving bookings.',
   },
-  fleet: {
-    id: 'fleet',
-    label: 'Fleet',
-    name: 'Fleet Manager',
-    roleTitle: 'Fleet Manager',
-    expectedRole: 'FLEET',
-    defaultEmail: 'fleet@ups-chennai.com',
-    defaultPin: '992041',
-    targetPath: '/fleet',
-    description: 'Monitor fleet telematics, depot charging and delivery routes.',
-  },
   admin: {
     id: 'admin',
     label: 'Admin',
@@ -64,7 +53,7 @@ export const SECTIONS = {
 }
 
 /* ─── Demo accounts shown in the one-click demo panel ─────────────────────── */
-const DEMO_ACCOUNTS = [SECTIONS.driver, SECTIONS.host, SECTIONS.fleet, SECTIONS.admin]
+const DEMO_ACCOUNTS = [SECTIONS.driver, SECTIONS.host, SECTIONS.admin]
 
 /* ─── Trust badges ─────────────────────────────────────────────────────────── */
 const TRUST_BADGES = [
@@ -77,7 +66,7 @@ const TRUST_BADGES = [
 export default function LoginView({ initialSection = 'driver' }) {
   const { login, register } = useAuth()
 
-  /* Role state — pill only controls driver/host; fleet/admin via link */
+  /* Role state — pill only controls driver/host; admin via link */
   const [section, setSection] = useState(
     SECTIONS[initialSection] ? initialSection : 'driver'
   )
@@ -301,7 +290,7 @@ export default function LoginView({ initialSection = 'driver' }) {
           {/* Hint banner */}
           <RoleHintBanner role={isPrimaryRole ? section : 'driver'} />
 
-          {/* Fleet / Admin small link */}
+          {/* Admin small link */}
           <div className="cb-advanced-role-row">
             <span className="cb-advanced-role-label">Signing in as</span>
             {!isPrimaryRole ? (
@@ -318,14 +307,6 @@ export default function LoginView({ initialSection = 'driver' }) {
               </span>
             ) : (
               <div className="cb-advanced-role-links">
-                <button
-                  type="button"
-                  className="cb-advanced-role-link"
-                  onClick={() => handleRoleChange('fleet')}
-                >
-                  Fleet Manager
-                </button>
-                <span className="cb-advanced-role-sep">·</span>
                 <button
                   type="button"
                   className="cb-advanced-role-link"

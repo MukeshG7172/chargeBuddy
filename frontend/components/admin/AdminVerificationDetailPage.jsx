@@ -1,712 +1,336 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import {
-  FileCheck,
   ArrowLeft,
-  Eye,
-  RotateCw,
-  ZoomIn,
-  ZoomOut,
   CheckCircle2,
-  XCircle,
-  AlertTriangle,
+  Eye,
   HelpCircle,
+  MapPin,
   ShieldCheck,
-  Building,
-  User,
+  XCircle,
   Zap,
 } from 'lucide-react'
+import { apiGet, apiPost } from '@/lib/api'
 import {
-  mockAdminVerifications,
-  mockAdminAuditLog,
-  USE_MOCKS,
-} from '@/src/mocks/admin'
+  AdminCard,
+  AdminPageHeader,
+  AdminSkyPanel,
+  ErrorState,
+  LoadingState,
+  ModalShell,
+  StatusPill,
+  formatDateTime,
+} from '@/components/admin/adminShared'
 
 export default function AdminVerificationDetailPage({ verificationId, onShowToast }) {
   const router = useRouter()
-
-  const [verification, setVerification] = useState(() => {
-    return mockAdminVerifications.find((v) => v.id === verificationId) || mockAdminVerifications[0]
-  })
-
-  // Sensitive data reveal state
+  const [verification, setVerification] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [isRevealed, setIsRevealed] = useState(false)
-  const [docZoom, setDocZoom] = useState(100)
-  const [docRotation, setDocRotation] = useState(0)
+  const [submitting, setSubmitting] = useState(false)
 
-  // Dialog states
-  const [showApproveDialog, setShowApproveDialog] = useState(false)
-  const [showRejectDialog, setShowRejectDialog] = useState(false)
-  const [rejectReason, setRejectReason] = useState('UNCLEAR_DOCUMENT')
-  const [rejectOtherText, setRejectOtherText] = useState('')
-  const [rejectMessageToHost, setRejectMessageToHost] = useState('')
+  const [modalMode, setModalMode] = useState(null) // 'APPROVE' | 'REJECT' | 'REQUEST_INFO'
+  const [reason, setReason] = useState('')
+  const [messageToHost, setMessageToHost] = useState('')
 
-  const [showRequestInfoDialog, setShowRequestInfoDialog] = useState(false)
-  const [requestDocType, setRequestDocType] = useState('ELECTRICITY_BILL')
-  const [requestNote, setRequestNote] = useState('')
-
-  const [submittingAction, setSubmittingAction] = useState(false)
-
-  // Reveal ID Number & log audit entry
-  const handleRevealId = () => {
-    setIsRevealed(true)
-    const auditId = `AUD-${Math.floor(8820 + Math.random() * 80)}`
-    mockAdminAuditLog.unshift({
-      id: auditId,
-      timestamp: new Date().toISOString(),
-      admin: 'Sharan Prashanth (Admin)',
-      action: 'SENSITIVE_DATA_REVEALED',
-      target: `Verification #${verification.id} (${verification.hostName})`,
-      targetType: 'KYC',
-      reason: 'Admin inspected unmasked ID number during compliance review',
-      beforeVal: `Masked: ${verification.maskedIdNumber}`,
-      afterVal: `Unmasked: ${verification.rawIdNumber}`,
-    })
-
-    if (onShowToast) {
-      onShowToast({
-        type: 'info',
-        message: `ID unmasked for review. Audit record #${auditId} logged.`,
-        auditId,
-      })
+  const loadDetail = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiGet(`/admin/verifications/${verificationId}`)
+      setVerification(res?.data || res)
+    } catch (err) {
+      setError(err.message || 'Unable to load host verification detail')
+    } finally {
+      setLoading(false)
     }
-  }
+  }, [verificationId])
 
-  // Next pending item helper
-  const navigateToNextPending = () => {
-    const nextPending = mockAdminVerifications.find(
-      (v) => v.status === 'Pending' && v.id !== verification.id
-    )
-    if (nextPending) {
-      router.push(`/admin/verifications/${nextPending.id}`)
-    } else {
-      router.push('/admin/verifications')
-    }
-  }
+  useEffect(() => {
+    loadDetail()
+  }, [loadDetail])
 
-  // Approve handler
-  const handleConfirmApprove = () => {
-    setSubmittingAction(true)
-    setTimeout(() => {
-      setSubmittingAction(false)
-      setShowApproveDialog(false)
-      const auditId = `AUD-${Math.floor(8820 + Math.random() * 80)}`
-
-      // Log audit
-      mockAdminAuditLog.unshift({
-        id: auditId,
-        timestamp: new Date().toISOString(),
-        admin: 'Sharan Prashanth (Admin)',
-        action: 'VERIFICATION_APPROVED',
-        target: `Host #${verification.id} (${verification.hostName})`,
-        targetType: 'KYC',
-        reason: 'Aadhaar ID and EB connection certified compliant',
-        beforeVal: 'Status: PENDING',
-        afterVal: 'Status: APPROVED',
-      })
-
-      setVerification({ ...verification, status: 'Approved' })
-
+  const handleRevealId = async () => {
+    try {
+      const res = await apiPost(`/admin/verifications/${verificationId}/reveal`, {})
+      setIsRevealed(true)
       if (onShowToast) {
         onShowToast({
           type: 'success',
-          message: `Host ${verification.hostName} approved! Live chargers unblocked.`,
-          auditId,
+          message: 'Sensitive KYC identifier access logged',
+          auditId: res?.data?.auditId,
         })
       }
-
-      navigateToNextPending()
-    }, 600)
+    } catch (err) {
+      if (onShowToast) onShowToast({ type: 'error', message: err.message })
+    }
   }
 
-  // Reject handler
-  const handleConfirmReject = () => {
-    if (rejectReason === 'OTHER' && rejectOtherText.trim().length < 10) return
-    setSubmittingAction(true)
-    setTimeout(() => {
-      setSubmittingAction(false)
-      setShowRejectDialog(false)
-      const auditId = `AUD-${Math.floor(8820 + Math.random() * 80)}`
-      const reasonLabel =
-        rejectReason === 'OTHER'
-          ? rejectOtherText.trim()
-          : rejectReason === 'UNCLEAR_DOCUMENT'
-          ? 'Unclear document (Resolution/cropping)'
-          : rejectReason === 'NAME_MISMATCH'
-          ? 'Name mismatch between ID and bank records'
-          : rejectReason === 'SUSPECTED_DUPLICATE'
-          ? 'Suspected duplicate / previously suspended account'
-          : 'Address mismatch with electricity service bill'
-
-      mockAdminAuditLog.unshift({
-        id: auditId,
-        timestamp: new Date().toISOString(),
-        admin: 'Sharan Prashanth (Admin)',
-        action: 'VERIFICATION_REJECTED',
-        target: `Host #${verification.id} (${verification.hostName})`,
-        targetType: 'KYC',
-        reason: reasonLabel,
-        beforeVal: 'Status: PENDING',
-        afterVal: 'Status: REJECTED',
+  const submitDecision = async () => {
+    if (!modalMode) return
+    setSubmitting(true)
+    try {
+      const res = await apiPost(`/admin/verifications/${verificationId}/decision`, {
+        decision: modalMode,
+        reason: reason.trim() || `Administrator ${modalMode.toLowerCase()} action`,
+        messageToHost: messageToHost.trim() || reason.trim(),
       })
-
-      setVerification({ ...verification, status: 'Rejected' })
-
+      const updated = res?.data || res
+      setVerification(updated)
+      setModalMode(null)
+      setReason('')
+      setMessageToHost('')
       if (onShowToast) {
         onShowToast({
-          type: 'info',
-          message: `Application rejected. Host notified with reason: ${reasonLabel}`,
-          auditId,
+          type: 'success',
+          message: `Host verification ${modalMode === 'APPROVE' ? 'approved' : modalMode === 'REJECT' ? 'rejected' : 'flagged for additional info'}`,
+          auditId: updated?.auditId,
         })
       }
-
-      navigateToNextPending()
-    }, 600)
+    } catch (err) {
+      if (onShowToast) onShowToast({ type: 'error', message: err.message })
+    } finally {
+      setSubmitting(false)
+    }
   }
 
-  // Request More Information handler
-  const handleConfirmRequestInfo = () => {
-    setSubmittingAction(true)
-    setTimeout(() => {
-      setSubmittingAction(false)
-      setShowRequestInfoDialog(false)
-      const auditId = `AUD-${Math.floor(8820 + Math.random() * 80)}`
+  if (loading) return <LoadingState label="Loading host KYC dossier…" />
+  if (error || !verification) return <ErrorState message={error} onRetry={loadDetail} />
 
-      mockAdminAuditLog.unshift({
-        id: auditId,
-        timestamp: new Date().toISOString(),
-        admin: 'Sharan Prashanth (Admin)',
-        action: 'VERIFICATION_INFO_REQUESTED',
-        target: `Host #${verification.id} (${verification.hostName})`,
-        targetType: 'KYC',
-        reason: `Requested clear copy of ${requestDocType}`,
-        beforeVal: 'Status: PENDING',
-        afterVal: 'Status: WAITING_FOR_HOST',
-      })
-
-      setVerification({ ...verification, status: 'Waiting for host' })
-
-      if (onShowToast) {
-        onShowToast({
-          type: 'info',
-          message: `Information request dispatched to ${verification.hostEmail}. Status set to Waiting for host.`,
-          auditId,
-        })
-      }
-    }, 500)
-  }
+  const chargers = verification.chargers || []
+  const audits = verification.audits || []
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Back button & Navigation Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <button
-          onClick={() => router.push('/admin/verifications')}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: '#6F665D',
-            fontSize: '13px',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-            cursor: 'pointer',
-            padding: 0,
-            fontWeight: 500,
-          }}
-        >
-          <ArrowLeft size={16} /> Back to verification queue
-        </button>
-
-        <button
-          onClick={navigateToNextPending}
-          style={{
-            height: '32px',
-            padding: '0 12px',
-            background: '#ffffff',
-            border: '1px solid #E4DED5',
-            borderRadius: '6px',
-            color: '#1E1915',
-            fontSize: '12px',
-            cursor: 'pointer',
-          }}
-        >
-          Skip to next pending item →
-        </button>
-      </div>
-
-      {/* Title & Status */}
-      <div
-        style={{
-          background: '#ffffff',
-          borderRadius: '8px',
-          border: '1px solid #E4DED5',
-          padding: '18px 24px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '14px',
-        }}
+    <div className="flex flex-col gap-5">
+      <button
+        type="button"
+        onClick={() => router.push('/admin/verifications')}
+        className="inline-flex w-fit items-center gap-1.5 border-0 bg-transparent p-0 text-[13px] font-semibold text-[#47464A] hover:text-[#141D23]"
       >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <h1 style={{ fontSize: '20px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-              Review: {verification.hostName}
-            </h1>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 600,
-                padding: '2px 8px',
-                borderRadius: '4px',
-                background: verification.status === 'Approved' ? '#eaf5ee' : '#fdf4e7',
-                color: verification.status === 'Approved' ? '#2E7D4F' : '#9A5B00',
+        <ArrowLeft size={16} /> Back to Verification Queue
+      </button>
+
+      <AdminPageHeader
+        eyebrow={`KYC RECORD • ${verification.id}`}
+        title={verification.hostName}
+        subtitle={`${verification.hostEmail} • ${verification.hostPhone}`}
+        badge={<StatusPill status={verification.status} />}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setReason('Requested latest electricity utility bill matching station address')
+                setModalMode('REQUEST_INFO')
               }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#DBE4ED] bg-white px-4 text-[13px] font-semibold text-[#141D23] hover:bg-[#ECF5FE]"
             >
-              {verification.status}
-            </span>
-          </div>
-          <p style={{ fontSize: '13px', color: '#6F665D', margin: '4px 0 0 0' }}>
-            Submitted: {new Date(verification.submittedAt).toLocaleString('en-IN')} • App ID #{verification.id}
-          </p>
-        </div>
-
-        {/* Action Buttons */}
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            onClick={() => setShowRequestInfoDialog(true)}
-            style={{
-              height: '36px',
-              padding: '0 12px',
-              background: '#ffffff',
-              border: '1px solid #E4DED5',
-              borderRadius: '6px',
-              color: '#1E1915',
-              fontSize: '12px',
-              fontWeight: 500,
-              cursor: 'pointer',
-            }}
-          >
-            Request info
-          </button>
-
-          <button
-            onClick={() => setShowRejectDialog(true)}
-            style={{
-              height: '36px',
-              padding: '0 14px',
-              background: '#ffffff',
-              border: '1px solid #9B2C1F',
-              borderRadius: '6px',
-              color: '#9B2C1F',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Reject application
-          </button>
-
-          <button
-            onClick={() => setShowApproveDialog(true)}
-            style={{
-              height: '36px',
-              padding: '0 18px',
-              background: '#F0A500',
-              border: 'none',
-              borderRadius: '6px',
-              color: '#1E1915',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Approve verification
-          </button>
-        </div>
-      </div>
-
-      {/* Main Grid: Left Documents, Right Automated Checks & Decision */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '20px', alignItems: 'start' }}>
-        {/* Left: Submitted Identity & Document Viewer */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Identity Fields Card */}
-          <div style={{ background: '#ffffff', borderRadius: '8px', border: '1px solid #E4DED5', padding: '20px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#1E1915', margin: '0 0 14px 0' }}>
-              Submitted Verification Metadata
-            </h3>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', fontSize: '13px' }}>
-              <div>
-                <span style={{ color: '#6F665D' }}>Host Legal Name</span>
-                <div style={{ fontWeight: 600, color: '#1E1915', marginTop: '2px' }}>{verification.hostName}</div>
-              </div>
-
-              <div>
-                <span style={{ color: '#6F665D' }}>Document Type</span>
-                <div style={{ fontWeight: 600, color: '#1E1915', marginTop: '2px' }}>{verification.idType}</div>
-              </div>
-
-              <div>
-                <span style={{ color: '#6F665D' }}>ID Proof Number</span>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px' }}>
-                  <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>
-                    {isRevealed ? verification.rawIdNumber : verification.maskedIdNumber}
-                  </span>
-                  {!isRevealed && (
-                    <button
-                      onClick={handleRevealId}
-                      style={{
-                        padding: '2px 8px',
-                        background: '#F6F3EE',
-                        border: '1px solid #E4DED5',
-                        borderRadius: '4px',
-                        fontSize: '11px',
-                        color: '#3A271C',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                      }}
-                    >
-                      <Eye size={12} /> Reveal
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <span style={{ color: '#6F665D' }}>TANGEDCO EB Consumer No</span>
-                <div style={{ fontFamily: 'monospace', fontWeight: 600, color: '#1E1915', marginTop: '2px' }}>
-                  {verification.ebConsumerNo}
-                </div>
-              </div>
-
-              <div style={{ gridColumn: '1 / -1' }}>
-                <span style={{ color: '#6F665D' }}>Residential Service Address</span>
-                <div style={{ fontWeight: 500, color: '#1E1915', marginTop: '2px' }}>
-                  {verification.address} (PIN: {verification.pincode})
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Document Viewer Card */}
-          <div style={{ background: '#ffffff', borderRadius: '8px', border: '1px solid #E4DED5', padding: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-              <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-                Proof of Address Document Viewer
-              </h3>
-
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button
-                  onClick={() => setDocZoom((prev) => Math.max(70, prev - 15))}
-                  style={{ padding: '4px 8px', background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '4px', cursor: 'pointer' }}
-                >
-                  <ZoomOut size={14} />
-                </button>
-                <button
-                  onClick={() => setDocZoom((prev) => Math.min(180, prev + 15))}
-                  style={{ padding: '4px 8px', background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '4px', cursor: 'pointer' }}
-                >
-                  <ZoomIn size={14} />
-                </button>
-                <button
-                  onClick={() => setDocRotation((prev) => (prev + 90) % 360)}
-                  style={{ padding: '4px 8px', background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '4px', cursor: 'pointer' }}
-                >
-                  <RotateCw size={14} />
-                </button>
-              </div>
-            </div>
-
-            <div
-              style={{
-                background: '#F6F3EE',
-                borderRadius: '6px',
-                border: '1px solid #E4DED5',
-                height: '340px',
-                overflow: 'hidden',
-                display: 'grid',
-                placeItems: 'center',
-                position: 'relative',
+              <HelpCircle size={15} /> Request Info
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setReason('Document mismatch or insufficient proof')
+                setModalMode('REJECT')
               }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#BA1A1A]/20 bg-[#FFDAD6]/50 px-4 text-[13px] font-semibold text-[#BA1A1A] hover:bg-[#FFDAD6]"
             >
-              <img
-                src={verification.documentUrl}
-                alt="KYC Document"
-                style={{
-                  maxHeight: '100%',
-                  transform: `scale(${docZoom / 100}) rotate(${docRotation}deg)`,
-                  transition: 'transform 0.2s ease',
-                  objectFit: 'contain',
-                }}
-              />
-            </div>
+              <XCircle size={15} /> Reject
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setReason('Identity and EB connection verified against host address')
+                setModalMode('APPROVE')
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border-0 bg-[#00C853] px-5 text-[13px] font-bold text-[#141D23] hover:bg-[#00b248]"
+            >
+              <CheckCircle2 size={15} /> Approve Host
+            </button>
           </div>
-        </div>
+        }
+      />
 
-        {/* Right: Automated Verification Checks & Duplicate History */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          {/* Automated Safety Checks Card */}
-          <div style={{ background: '#ffffff', borderRadius: '8px', border: '1px solid #E4DED5', padding: '20px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#1E1915', margin: '0 0 14px 0' }}>
-              Automated Safety Heuristics
-            </h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <CheckCircle2 size={18} style={{ color: '#2E7D4F', flexShrink: 0 }} />
-                <div>
-                  <span style={{ fontWeight: 600, color: '#1E1915' }}>Name match:</span> Exact match with account registration
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <CheckCircle2 size={18} style={{ color: '#2E7D4F', flexShrink: 0 }} />
-                <div>
-                  <span style={{ fontWeight: 600, color: '#1E1915' }}>PIN code match:</span> Postal code 600090 correlates with charger installation zone
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <CheckCircle2 size={18} style={{ color: '#2E7D4F', flexShrink: 0 }} />
-                <div>
-                  <span style={{ fontWeight: 600, color: '#1E1915' }}>ID format verification:</span> Valid 12-digit UIDAI checksum
-                </div>
-              </div>
-            </div>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Identity & EB Details */}
+        <AdminCard className="p-5 lg:col-span-7" glow>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="m-0 text-[16px] font-bold text-[#141D23]">
+              Identity & Premises Verification
+            </h2>
+            <ShieldCheck size={20} className="text-[#006E2A]" />
           </div>
 
-          {/* Suspected Duplicate Account Warning */}
-          {verification.possibleDuplicate && (
-            <div style={{ background: '#fbeae8', borderRadius: '8px', border: '1px solid #fecaca', padding: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#9B2C1F', fontWeight: 600, fontSize: '13px' }}>
-                <AlertTriangle size={18} /> Duplicate Account Risk
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <AdminSkyPanel className="p-3.5">
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">ID Document Type</p>
+              <p className="mt-1 mb-0 text-[14px] font-bold text-[#141D23]">{verification.idType}</p>
+            </AdminSkyPanel>
+
+            <AdminSkyPanel className="p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">ID Number</p>
+                {!isRevealed && (
+                  <button
+                    type="button"
+                    onClick={handleRevealId}
+                    className="inline-flex items-center gap-1 border-0 bg-transparent p-0 text-[11px] font-bold text-[#006E2A]"
+                  >
+                    <Eye size={13} /> Log Access
+                  </button>
+                )}
               </div>
-              <p style={{ fontSize: '12px', color: '#6F665D', margin: '6px 0 0 0', lineHeight: 1.4 }}>
-                {verification.duplicateReason}
+              <p className="mt-1 mb-0 font-mono text-[14px] font-bold text-[#141D23]">
+                {verification.maskedIdNumber}
               </p>
+            </AdminSkyPanel>
+
+            <AdminSkyPanel className="p-3.5">
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">EB Consumer Number</p>
+              <p className="mt-1 mb-0 font-mono text-[14px] font-bold text-[#141D23]">
+                {verification.ebConsumerNo}
+              </p>
+            </AdminSkyPanel>
+
+            <AdminSkyPanel className="p-3.5">
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Submitted</p>
+              <p className="mt-1 mb-0 text-[14px] font-semibold text-[#141D23]">
+                {formatDateTime(verification.submittedAt)}
+              </p>
+            </AdminSkyPanel>
+          </div>
+
+          <div className="mt-4 rounded-[12px] border border-[#E6EFF8] bg-[#F6FAFF] p-4">
+            <p className="m-0 flex items-center gap-1.5 text-[11px] font-semibold text-[#47464A] uppercase">
+              <MapPin size={13} className="text-[#006E2A]" /> Premises Address
+            </p>
+            <p className="mt-1.5 mb-0 text-[14px] font-medium text-[#141D23]">
+              {verification.address}
+            </p>
+          </div>
+
+          {verification.reviewNote && (
+            <div className="mt-4 rounded-[12px] border border-[#006E2A]/25 bg-[#E8F8EE] p-4">
+              <p className="m-0 text-[11px] font-bold text-[#006E2A] uppercase">Latest Review Note</p>
+              <p className="mt-1 mb-0 text-[13px] text-[#141D23]">{verification.reviewNote}</p>
             </div>
           )}
+        </AdminCard>
 
-          {/* Listed Charger Association */}
-          <div style={{ background: '#ffffff', borderRadius: '8px', border: '1px solid #E4DED5', padding: '20px' }}>
-            <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#1E1915', margin: '0 0 12px 0' }}>
-              Associated Charger Hardware ({verification.chargersListedCount})
-            </h3>
-
-            <div style={{ background: '#F6F3EE', padding: '12px', borderRadius: '6px', border: '1px solid #E4DED5', fontSize: '12px' }}>
-              <div style={{ fontWeight: 600, color: '#1E1915' }}>
-                Besant Nagar Beach Wallbox (7.4 kW)
-              </div>
-              <div style={{ color: '#6F665D', marginTop: '2px' }}>
-                {verification.chargerAddress}
-              </div>
-              <div style={{ color: '#2E7D4F', marginTop: '6px', fontWeight: 600 }}>
-                Status: Pending Host KYC Approval
-              </div>
+        {/* Listed Chargers & Audits */}
+        <div className="flex flex-col gap-5 lg:col-span-5">
+          <AdminCard className="p-5">
+            <h2 className="m-0 text-[16px] font-bold text-[#141D23]">
+              Registered Chargers ({chargers.length})
+            </h2>
+            <div className="mt-3 flex flex-col gap-2.5">
+              {chargers.length === 0 ? (
+                <p className="m-0 text-[13px] text-[#47464A]">
+                  Host has not registered a charger yet.
+                </p>
+              ) : (
+                chargers.map((c) => (
+                  <div
+                    key={c.id}
+                    onClick={() => router.push(`/admin/chargers/${c.id}`)}
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-[12px] border border-[#E6EFF8] bg-[#F6FAFF] p-3 hover:bg-[#ECF5FE]"
+                  >
+                    <div className="min-w-0">
+                      <p className="m-0 flex items-center gap-1.5 truncate text-[13px] font-semibold text-[#141D23]">
+                        <Zap size={14} className="text-[#006E2A]" /> {c.title}
+                      </p>
+                      <p className="mt-0.5 mb-0 truncate text-[11px] text-[#47464A]">
+                        {c.powerOutputKw} kW • {c.connectorType}
+                      </p>
+                    </div>
+                    <StatusPill status={c.status} />
+                  </div>
+                ))
+              )}
             </div>
-          </div>
+          </AdminCard>
+
+          <AdminCard className="p-5">
+            <h2 className="m-0 text-[16px] font-bold text-[#141D23]">KYC Audit History</h2>
+            <div className="mt-3 flex flex-col gap-2.5">
+              {audits.length === 0 ? (
+                <p className="m-0 text-[13px] text-[#47464A]">No review events recorded yet.</p>
+              ) : (
+                audits.map((a) => (
+                  <div key={a.id} className="rounded-[10px] border border-[#E6EFF8] bg-[#F6FAFF] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-bold text-[#006E2A]">{a.action}</span>
+                      <span className="text-[11px] text-[#47464A]">{formatDateTime(a.timestamp)}</span>
+                    </div>
+                    <p className="mt-1 mb-0 text-[12px] text-[#141D23]">{a.reason}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </AdminCard>
         </div>
       </div>
 
-      {/* Approve Confirmation Dialog with Impact Preview */}
-      {showApproveDialog && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(30, 25, 21, 0.45)',
-            display: 'grid',
-            placeItems: 'center',
-            zIndex: 1000,
-            padding: '16px',
-          }}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: '8px',
-              padding: '24px',
-              maxWidth: '460px',
-              width: '100%',
-              border: '1px solid #E4DED5',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#2E7D4F' }}>
-              <ShieldCheck size={20} />
-              <h3 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Approve Host Verification?</h3>
-            </div>
-            <div style={{ background: '#F6F3EE', padding: '12px', borderRadius: '6px', border: '1px solid #E4DED5', fontSize: '12px', margin: '14px 0', lineHeight: 1.5 }}>
-              <strong>Impact Preview:</strong>
-              <ul style={{ margin: '6px 0 0 0', paddingLeft: '18px', color: '#6F665D' }}>
-                <li>Host {verification.hostName} marked as Verified.</li>
-                <li>{verification.chargersListedCount} listed charger will immediately appear on driver map.</li>
-                <li>Host payouts unlocked via NPCI UPI rails.</li>
-              </ul>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                onClick={() => setShowApproveDialog(false)}
-                disabled={submittingAction}
-                style={{ height: '36px', padding: '0 14px', background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmApprove}
-                disabled={submittingAction}
-                style={{ height: '36px', padding: '0 18px', background: '#F0A500', border: 'none', borderRadius: '6px', color: '#1E1915', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
-              >
-                {submittingAction ? 'Approving…' : 'Confirm Approval'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Reject Dialog with Mandatory Reason */}
-      {showRejectDialog && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(30, 25, 21, 0.45)',
-            display: 'grid',
-            placeItems: 'center',
-            zIndex: 1000,
-            padding: '16px',
-          }}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: '8px',
-              padding: '24px',
-              maxWidth: '480px',
-              width: '100%',
-              border: '1px solid #E4DED5',
-            }}
-          >
-            <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#9B2C1F', margin: '0 0 8px 0' }}>
-              Reject Host Application
-            </h3>
-            <p style={{ fontSize: '13px', color: '#6F665D', margin: '0 0 16px 0' }}>
-              Select a valid compliance reason. The host will receive guidance on correcting their submission:
-            </p>
-
-            <select
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              style={{ width: '100%', height: '38px', padding: '0 10px', background: '#F6F3EE', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '13px', marginBottom: '12px' }}
+      <ModalShell
+        open={Boolean(modalMode)}
+        title={
+          modalMode === 'APPROVE'
+            ? 'Approve Host Verification'
+            : modalMode === 'REJECT'
+            ? 'Reject Verification'
+            : 'Request Additional Documentation'
+        }
+        subtitle="This action updates the host's verified flag in PostgreSQL and records an immutable audit trail entry."
+        onClose={() => setModalMode(null)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setModalMode(null)}
+              className="h-10 rounded-[10px] border border-[#DBE4ED] bg-white px-4 text-[13px] font-semibold text-[#141D23]"
             >
-              <option value="UNCLEAR_DOCUMENT">Unclear document (Cropped, blurred or unreadable)</option>
-              <option value="NAME_MISMATCH">Name mismatch between government ID and bank registration</option>
-              <option value="ADDRESS_MISMATCH">Address mismatch with electricity service board records</option>
-              <option value="SUSPECTED_DUPLICATE">Suspected duplicate or associated with a suspended account</option>
-              <option value="OTHER">Other (specify below, min 10 characters)</option>
-            </select>
-
-            {rejectReason === 'OTHER' && (
-              <textarea
-                rows={3}
-                value={rejectOtherText}
-                onChange={(e) => setRejectOtherText(e.target.value)}
-                placeholder="Enter detailed rejection rationale (minimum 10 characters)…"
-                style={{ width: '100%', padding: '10px', background: '#F6F3EE', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '12px', outline: 'none', marginBottom: '12px' }}
-              />
-            )}
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                onClick={() => setShowRejectDialog(false)}
-                disabled={submittingAction}
-                style={{ height: '36px', padding: '0 14px', background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmReject}
-                disabled={submittingAction || (rejectReason === 'OTHER' && rejectOtherText.trim().length < 10)}
-                style={{ height: '36px', padding: '0 18px', background: '#9B2C1F', border: 'none', borderRadius: '6px', color: '#ffffff', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
-              >
-                {submittingAction ? 'Rejecting…' : 'Confirm Rejection'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Request Info Dialog */}
-      {showRequestInfoDialog && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(30, 25, 21, 0.45)',
-            display: 'grid',
-            placeItems: 'center',
-            zIndex: 1000,
-            padding: '16px',
-          }}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: '8px',
-              padding: '24px',
-              maxWidth: '440px',
-              width: '100%',
-              border: '1px solid #E4DED5',
-            }}
-          >
-            <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#1E1915', margin: '0 0 8px 0' }}>
-              Request Additional Documents
-            </h3>
-            <p style={{ fontSize: '13px', color: '#6F665D', margin: '0 0 16px 0' }}>
-              The application status will be marked as "Waiting for host".
-            </p>
-
-            <select
-              value={requestDocType}
-              onChange={(e) => setRequestDocType(e.target.value)}
-              style={{ width: '100%', height: '38px', padding: '0 10px', background: '#F6F3EE', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '13px', marginBottom: '20px' }}
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={submitDecision}
+              className={`h-10 rounded-[10px] border-0 px-5 text-[13px] font-bold ${
+                modalMode === 'REJECT'
+                  ? 'bg-[#BA1A1A] text-white'
+                  : 'bg-[#1B1B1D] text-white'
+              }`}
             >
-              <option value="ELECTRICITY_BILL">Recent Electricity Bill (TANGEDCO copy)</option>
-              <option value="CLEAR_AADHAAR">Clear Uncropped Aadhaar Card</option>
-              <option value="RENTAL_AGREEMENT">Rental Agreement / NOC from Owner</option>
-            </select>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                type="button"
-                onClick={() => setShowRequestInfoDialog(false)}
-                disabled={submittingAction}
-                style={{ height: '36px', padding: '0 14px', background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmRequestInfo}
-                disabled={submittingAction}
-                style={{ height: '36px', padding: '0 16px', background: '#3A271C', border: 'none', borderRadius: '6px', color: '#ffffff', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
-              >
-                {submittingAction ? 'Sending…' : 'Send Request'}
-              </button>
-            </div>
-          </div>
+              {submitting ? 'Saving…' : 'Confirm Decision'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <label className="text-[12px] font-semibold text-[#141D23]">
+            Audit Justification
+            <textarea
+              rows={3}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              className="mt-1.5 box-border w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] p-3 text-[13px] text-[#141D23] outline-none focus:border-[#006E2A]"
+            />
+          </label>
+          <label className="text-[12px] font-semibold text-[#141D23]">
+            Note for Host (optional)
+            <input
+              type="text"
+              value={messageToHost}
+              onChange={(e) => setMessageToHost(e.target.value)}
+              placeholder="Shown on host compliance record…"
+              className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px] text-[#141D23] outline-none focus:border-[#006E2A]"
+            />
+          </label>
         </div>
-      )}
+      </ModalShell>
     </div>
   )
 }
-

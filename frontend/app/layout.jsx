@@ -3,7 +3,7 @@ import { AuthProvider } from '@/context/AuthContext'
 
 export const metadata = {
   title: 'Charge Buddy — EV charging operations',
-  description: 'A frontend concept for drivers and fleet managers to find, book and manage EV charging.',
+  description: 'EV peer-to-peer charging platform for drivers, hosts, and administrators.',
 }
 
 export const viewport = { themeColor: '#351c15', colorScheme: 'light' }

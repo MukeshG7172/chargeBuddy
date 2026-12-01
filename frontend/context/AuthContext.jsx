@@ -96,7 +96,6 @@ export function AuthProvider({ children }) {
     if (normalized === 'ADMIN') return '/admin'
     if (normalized === 'DRIVER') return '/driver'
     if (normalized.includes('HOST')) return '/host'
-    if (normalized.includes('FLEET')) return '/fleet'
     return '/driver'
   }, [])
 
@@ -120,9 +119,6 @@ export function AuthProvider({ children }) {
     } else if (norm.includes('HOST')) {
       await apiRequest('/host/test', { headers }).catch(() => null)
       return 'AUTHENTICATED_HOST'
-    } else if (norm.includes('FLEET')) {
-      await apiRequest('/fleet/test', { headers }).catch(() => null)
-      return 'AUTHENTICATED_FLEET'
     }
 
     return 'AUTHENTICATED_DRIVER'
@@ -321,7 +317,7 @@ export function AuthProvider({ children }) {
       if (expectedRole) {
         const userRole = (userProfile.role || '').toUpperCase().replace('ROLE_', '')
         const expected = expectedRole.toUpperCase().replace('ROLE_', '')
-        const isMatch = userRole === expected || (expected.includes('FLEET') && userRole.includes('FLEET'))
+        const isMatch = userRole === expected
         if (!isMatch) {
           throw new Error(
             `Access restricted: This account is registered as ${userRole === 'DRIVER' ? 'an EV Driver' : userRole === 'ADMIN' ? 'an Administrator' : userRole}, but you are logging in to the ${expected === 'DRIVER' ? 'Driver' : expected} portal.`

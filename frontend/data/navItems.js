@@ -19,29 +19,19 @@ export const hostNavItems = [
   { path: '/host/reviews', label: 'Reviews, issues', starred: false },
 ]
 
-export const fleetNavItems = [
-  { path: '/fleet/vehicles', label: 'Fleet vehicles', starred: false },
-  { path: '/fleet/routes', label: 'Daily routes', starred: true },
-  { path: '/fleet/charging-plan', label: 'Charging plan', starred: true },
-  { path: '/fleet/recurring', label: 'Recurring slots', starred: true },
-  { path: '/fleet', label: 'Live ops map', starred: true },
-  { path: '/fleet/alerts', label: 'At-risk alerts', starred: true },
-  { path: '/fleet/kpis', label: 'Fleet KPIs', starred: true },
-]
-
 export const adminNavItems = [
-  { path: '/admin', label: 'Host approvals', starred: false },
+  { path: '/admin', label: 'Overview', starred: false },
+  { path: '/admin/verifications', label: 'Verifications', starred: false },
+  { path: '/admin/users', label: 'Users', starred: false },
+  { path: '/admin/chargers', label: 'Chargers', starred: false },
+  { path: '/admin/bookings', label: 'Bookings', starred: false },
   { path: '/admin/disputes', label: 'Disputes', starred: false },
-  { path: '/admin/platform-stats', label: 'Platform stats', starred: false },
-  { path: '/admin/grid-heatmap', label: 'Grid heat map', starred: true },
-  { path: '/admin/users-chargers', label: 'Users, chargers', starred: false },
+  { path: '/admin/payments', label: 'Payments', starred: false },
+  { path: '/admin/analytics', label: 'Analytics', starred: true },
 ]
-
-export const fleetTabs = fleetNavItems
 
 export const mainNavItems = [
   ['/driver', 'Driver'],
   ['/host', 'Host'],
-  ['/fleet', 'Fleet manager'],
   ['/admin', 'Admin'],
 ]

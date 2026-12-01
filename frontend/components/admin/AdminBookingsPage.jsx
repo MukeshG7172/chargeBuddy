@@ -1,232 +1,194 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { CalendarCheck, ChevronRight, Search } from 'lucide-react'
+import { apiGet } from '@/lib/api'
 import {
-  CalendarCheck,
-  Search,
-  Filter,
-  AlertOctagon,
-  ChevronRight,
-  Clock,
-  ArrowUpDown,
-} from 'lucide-react'
-import { mockAdminBookings } from '@/src/mocks/admin'
+  AdminCard,
+  AdminPageHeader,
+  DEFAULT_PAGE_SIZE,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Pagination,
+  StatusPill,
+  formatDateTime,
+  formatRupees,
+  useDebouncedValue,
+} from '@/components/admin/adminShared'
 
 export default function AdminBookingsPage() {
   const router = useRouter()
-  const [bookings, setBookings] = useState(mockAdminBookings)
+  const [bookings, setBookings] = useState([])
+  const [pagination, setPagination] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
   const [search, setSearch] = useState('')
+  const debouncedSearch = useDebouncedValue(search, 280)
   const [statusFilter, setStatusFilter] = useState('ALL')
+  const [page, setPage] = useState(1)
 
-  const filtered = bookings.filter((b) => {
-    const q = search.toLowerCase()
-    const matchesSearch =
-      b.id.toLowerCase().includes(q) ||
-      b.driverName.toLowerCase().includes(q) ||
-      b.hostName.toLowerCase().includes(q) ||
-      b.chargerName.toLowerCase().includes(q)
+  useEffect(() => {
+    setPage(1)
+  }, [statusFilter, debouncedSearch])
 
-    const matchesStatus = statusFilter === 'ALL' || b.status.toUpperCase() === statusFilter
+  const loadBookings = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const qs = new URLSearchParams({
+        status: statusFilter,
+        page: String(page),
+        limit: String(DEFAULT_PAGE_SIZE),
+      })
+      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim())
+      const res = await apiGet(`/admin/bookings?${qs.toString()}`)
+      setBookings(Array.isArray(res?.data) ? res.data : [])
+      setPagination(res?.pagination || null)
+    } catch (err) {
+      setError(err.message || 'Unable to load bookings ledger')
+    } finally {
+      setLoading(false)
+    }
+  }, [statusFilter, debouncedSearch, page])
 
-    return matchesSearch && matchesStatus
-  })
+  useEffect(() => {
+    loadBookings()
+  }, [loadBookings])
 
   return (
-    <div style={{ maxWidth: '1240px', margin: '0 auto' }}>
-      {/* Title */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: 600, color: '#1E1915', margin: '0 0 4px 0' }}>
-            Bookings Ledger
-          </h1>
-          <p style={{ fontSize: '13px', color: '#6F665D', margin: 0 }}>
-            Inspect all driver reservations, check-in statuses, energy delivery and dispute escalations.
-          </p>
+    <div className="flex flex-col gap-5">
+      <AdminPageHeader
+        eyebrow="RESERVATION LEDGER"
+        title="Bookings & Sessions"
+        subtitle="Inspect driver reservations, check-in verification, energy delivery, and dispute flags."
+      />
+
+      <AdminCard className="p-3.5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search size={16} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-[#47464A]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by booking ID, driver, host, or station…"
+              className="box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] pr-4 pl-10 text-[13px] text-[#141D23] outline-none focus:border-[#006E2A]"
+            />
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="h-10 rounded-[10px] border border-[#DBE4ED] bg-white px-3 text-[13px] font-medium text-[#141D23]"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="CONFIRMED">Confirmed</option>
+            <option value="IN_PROGRESS">In Progress</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="CANCELLED">Cancelled</option>
+            <option value="DISPUTED">Disputed</option>
+          </select>
         </div>
-      </div>
+      </AdminCard>
 
-      {/* Filter Toolbar */}
-      <div
-        style={{
-          background: '#ffffff',
-          border: '1px solid #E4DED5',
-          borderRadius: '8px',
-          padding: '16px',
-          marginBottom: '20px',
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '12px',
-          alignItems: 'center',
-        }}
-      >
-        <div style={{ position: 'relative', flex: '1 1 260px', minWidth: '220px' }}>
-          <Search
-            size={16}
-            color="#6F665D"
-            style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)' }}
-          />
-          <input
-            type="text"
-            placeholder="Search by booking ref, driver, host, station..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{
-              width: '100%',
-              height: '38px',
-              borderRadius: '6px',
-              border: '1px solid #E4DED5',
-              paddingLeft: '36px',
-              paddingRight: '12px',
-              fontSize: '13px',
-              background: '#F6F3EE',
-            }}
+      {loading && bookings.length === 0 ? (
+        <LoadingState label="Loading bookings ledger…" />
+      ) : error && bookings.length === 0 ? (
+        <ErrorState message={error} onRetry={loadBookings} />
+      ) : bookings.length === 0 ? (
+        <AdminCard>
+          <EmptyState icon={CalendarCheck} title="No bookings found" subtitle="No reservations match your active filters." />
+        </AdminCard>
+      ) : (
+        <div className={`flex flex-col gap-4 transition-opacity ${loading ? 'opacity-60' : 'opacity-100'}`}>
+          <div className="grid grid-cols-1 gap-3 md:hidden">
+            {bookings.map((b) => (
+              <AdminCard
+                key={b.id}
+                onClick={() => router.push(`/admin/bookings/${b.id}`)}
+                className="p-4"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="m-0 truncate text-[15px] font-bold text-[#141D23]">{b.chargerName}</p>
+                    <p className="mt-0.5 mb-0 truncate text-[12px] text-[#47464A]">
+                      {b.driverName} → {b.hostName}
+                    </p>
+                  </div>
+                  <StatusPill status={b.isDisputed ? 'OPEN' : b.status} label={b.isDisputed ? 'DISPUTED' : b.status} />
+                </div>
+                <div className="mt-3 flex items-center justify-between text-[12px]">
+                  <span className="text-[#47464A]">{formatDateTime(b.startTime)}</span>
+                  <span className="font-bold text-[#141D23] tabular-nums">{formatRupees(b.amount)}</span>
+                </div>
+              </AdminCard>
+            ))}
+          </div>
+
+          <AdminCard className="hidden overflow-hidden md:block">
+            <div className="admin-scroll overflow-x-auto">
+              <table className="w-full border-collapse text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#E6EFF8] bg-[#ECF5FE]/70 text-[11px] font-semibold tracking-[0.04em] text-[#47464A] uppercase">
+                    <th className="px-4 py-3.5">Booking Ref</th>
+                    <th className="px-4 py-3.5">Driver</th>
+                    <th className="px-4 py-3.5">Station & Host</th>
+                    <th className="px-4 py-3.5">Scheduled Slot</th>
+                    <th className="px-4 py-3.5">Energy</th>
+                    <th className="px-4 py-3.5 text-right">Amount</th>
+                    <th className="px-4 py-3.5">Status</th>
+                    <th className="px-4 py-3.5 text-right">Inspect</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6EFF8]">
+                  {bookings.map((b) => (
+                    <tr
+                      key={b.id}
+                      onClick={() => router.push(`/admin/bookings/${b.id}`)}
+                      className="cursor-pointer transition-colors hover:bg-[#F6FAFF]"
+                    >
+                      <td className="px-4 py-3.5 font-mono text-[12px] font-bold text-[#141D23]">
+                        {b.id.slice(0, 8)}…
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="m-0 font-semibold text-[#141D23]">{b.driverName}</p>
+                        <p className="mt-0.5 mb-0 text-[11px] text-[#47464A]">{b.driverEmail}</p>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="m-0 font-semibold text-[#141D23]">{b.chargerName}</p>
+                        <p className="mt-0.5 mb-0 text-[11px] text-[#47464A]">Host: {b.hostName}</p>
+                      </td>
+                      <td className="px-4 py-3.5 text-[#47464A]">{formatDateTime(b.startTime)}</td>
+                      <td className="px-4 py-3.5 font-semibold text-[#006E2A] tabular-nums">
+                        {Number(b.energyDeliveredKwh || 0).toFixed(1)} kWh
+                      </td>
+                      <td className="px-4 py-3.5 text-right font-bold text-[#141D23] tabular-nums">
+                        {formatRupees(b.amount)}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <StatusPill status={b.isDisputed ? 'OPEN' : b.status} label={b.isDisputed ? 'DISPUTED' : b.status} />
+                      </td>
+                      <td className="px-4 py-3.5 text-right">
+                        <ChevronRight size={16} className="inline text-[#47464A]" />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </AdminCard>
+
+          <Pagination
+            pagination={pagination}
+            onPageChange={setPage}
+            loading={loading}
+            itemLabel="bookings"
           />
         </div>
-
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          style={{
-            height: '38px',
-            borderRadius: '6px',
-            border: '1px solid #E4DED5',
-            padding: '0 12px',
-            fontSize: '13px',
-            background: '#ffffff',
-            color: '#1E1915',
-          }}
-        >
-          <option value="ALL">All Statuses</option>
-          <option value="CONFIRMED">Confirmed</option>
-          <option value="CHARGING">Charging</option>
-          <option value="COMPLETED">Completed</option>
-          <option value="CANCELLED">Cancelled</option>
-          <option value="DISPUTED">Disputed</option>
-        </select>
-      </div>
-
-      {/* Table */}
-      <div
-        style={{
-          background: '#ffffff',
-          border: '1px solid #E4DED5',
-          borderRadius: '8px',
-          overflow: 'hidden',
-        }}
-      >
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-          <thead>
-            <tr style={{ background: '#F6F3EE', borderBottom: '1px solid #E4DED5', color: '#6F665D' }}>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Booking Ref</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Driver</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Host & Station</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Scheduled Slot</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Total (₹)</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
-              <th style={{ padding: '12px 16px', width: '40px' }}></th>
-            </tr>
-          </thead>
-          <tbody>
-            {filtered.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ padding: '36px', textAlign: 'center', color: '#6F665D' }}>
-                  No bookings found matching criteria.
-                </td>
-              </tr>
-            ) : (
-              filtered.map((b) => (
-                <tr
-                  key={b.id}
-                  onClick={() => router.push(`/admin/bookings/${b.id}`)}
-                  style={{
-                    borderBottom: '1px solid #E4DED5',
-                    cursor: 'pointer',
-                    transition: 'background 0.15s ease',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = '#FAF8F5')}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = '#ffffff')}
-                >
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 600, color: '#3A271C' }}>{b.id}</div>
-                    <div style={{ fontSize: '11px', color: '#6F665D' }}>OTP: {b.otp || '5921'}</div>
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 500 }}>{b.driverName}</div>
-                    <div style={{ fontSize: '11px', color: '#6F665D' }}>{b.driverPhone || '+91 98400 12890'}</div>
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 500 }}>{b.chargerName}</div>
-                    <div style={{ fontSize: '11px', color: '#6F665D' }}>Host: {b.hostName}</div>
-                  </td>
-                  <td style={{ padding: '12px 16px', color: '#6F665D' }}>
-                    <div>{b.startTime}</div>
-                    <div style={{ fontSize: '11px' }}>{b.duration || '2 hours'}</div>
-                  </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                    ₹{b.amount}
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          padding: '2px 8px',
-                          borderRadius: '4px',
-                          background:
-                            b.status === 'Completed'
-                              ? '#EBF5EE'
-                              : b.status === 'Charging'
-                              ? '#EAF0F6'
-                              : b.status === 'Confirmed'
-                              ? '#FFF4E5'
-                              : b.status === 'Cancelled'
-                              ? '#FDE8E8'
-                              : '#FFF5F5',
-                          color:
-                            b.status === 'Completed'
-                              ? '#2E7D4F'
-                              : b.status === 'Charging'
-                              ? '#1A56DB'
-                              : b.status === 'Confirmed'
-                              ? '#9A5B00'
-                              : b.status === 'Cancelled'
-                              ? '#9B2C1F'
-                              : '#9B2C1F',
-                        }}
-                      >
-                        {b.status}
-                      </span>
-                      {b.isDisputed && (
-                        <span
-                          title="Dispute filed"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            background: '#FDE8E8',
-                            color: '#9B2C1F',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            fontSize: '10px',
-                            fontWeight: 700,
-                          }}
-                        >
-                          DISPUTE
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', color: '#6F665D' }}>
-                    <ChevronRight size={16} />
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+      )}
     </div>
   )
 }
-

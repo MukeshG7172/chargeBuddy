@@ -156,7 +156,7 @@ export default function HostVerificationPage({
           Verify your identity
         </h1>
         <p style={{ fontSize: '13px', color: '#6F665D', margin: 0 }}>
-          Neighbours and fleet managers only book verified hosts with certified residential EB connections.
+          Neighbours and EV drivers only book verified hosts with certified residential EB connections.
         </p>
       </div>
 

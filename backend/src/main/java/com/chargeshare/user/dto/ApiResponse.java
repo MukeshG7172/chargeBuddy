@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.util.Map;
 
 @Data
 @Builder
@@ -17,6 +18,8 @@ public class ApiResponse<T> {
     private boolean success;
     private String message;
     private T data;
+    private PaginationMeta pagination;
+    private Map<String, Object> meta;
     @Builder.Default
     private LocalDateTime timestamp = LocalDateTime.now();
 
@@ -30,6 +33,20 @@ public class ApiResponse<T> {
 
     public static <T> ApiResponse<T> ok(T data) {
         return ok(data, "Success");
+    }
+
+    public static <T> ApiResponse<T> paginated(T data, PaginationMeta pagination, Map<String, Object> meta) {
+        return ApiResponse.<T>builder()
+                .success(true)
+                .message("Success")
+                .data(data)
+                .pagination(pagination)
+                .meta(meta)
+                .build();
+    }
+
+    public static <T> ApiResponse<T> paginated(T data, PaginationMeta pagination) {
+        return paginated(data, pagination, null);
     }
 
     public static <T> ApiResponse<T> success(String message, T data) {
@@ -47,4 +64,3 @@ public class ApiResponse<T> {
                 .build();
     }
 }
-

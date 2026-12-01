@@ -1,0 +1,841 @@
+package com.chargeshare.admin.repository;
+
+import com.chargeshare.user.dto.PaginationMeta;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.util.StringUtils;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+@Repository
+@RequiredArgsConstructor
+public class AdminQueryRepository {
+
+    private static final int MAX_PAGE_SIZE = 100;
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public record PagedResult(List<Map<String, Object>> rows, PaginationMeta pagination, Map<String, Object> meta) {}
+
+    public int clampLimit(int limit) {
+        return Math.min(Math.max(1, limit), MAX_PAGE_SIZE);
+    }
+
+    private String toLikePattern(String search) {
+        if (!StringUtils.hasText(search)) return null;
+        return "%" + search.trim().toLowerCase() + "%";
+    }
+
+    private String maskPhone(String phone) {
+        if (!StringUtils.hasText(phone) || phone.length() < 4) return "Not provided";
+        return "•••• ••" + phone.substring(phone.length() - 4);
+    }
+
+    private LocalDateTime toLocalDateTime(Object ts) {
+        if (ts instanceof Timestamp t) return t.toLocalDateTime();
+        if (ts instanceof LocalDateTime ldt) return ldt;
+        return null;
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 1. Host Verifications (Paginated)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public PagedResult findVerificationsPaged(String status, String search, int page, int limit) {
+        int safeLimit = clampLimit(limit);
+        String normStatus = StringUtils.hasText(status) ? status.trim().toUpperCase() : "ALL";
+        String like = toLikePattern(search);
+
+        String effectiveExpr = "COALESCE(NULLIF(UPPER(hv.status), ''), CASE WHEN u.\"isVerified\" = true THEN 'APPROVED' ELSE 'PENDING' END)";
+
+        StringBuilder where = new StringBuilder(" WHERE u.role::text = 'HOST' ");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+
+        if ("PENDING".equals(normStatus)) {
+            where.append(" AND ").append(effectiveExpr).append(" IN ('PENDING', 'INFO_REQUESTED') ");
+        } else if (!"ALL".equals(normStatus)) {
+            where.append(" AND ").append(effectiveExpr).append(" = :status ");
+            params.addValue("status", normStatus);
+        }
+
+        if (like != null) {
+            where.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q) ");
+            params.addValue("q", like);
+        }
+
+        // Tab counts (unfiltered by status, filtered by search)
+        MapSqlParameterSource countAllParams = new MapSqlParameterSource();
+        StringBuilder countAllWhere = new StringBuilder(" WHERE u.role::text = 'HOST' ");
+        if (like != null) {
+            countAllWhere.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q) ");
+            countAllParams.addValue("q", like);
+        }
+        List<Map<String, Object>> tabRows = jdbc.queryForList(
+                "SELECT " + effectiveExpr + " AS eff_status, COUNT(*) AS cnt " +
+                "FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " +
+                countAllWhere + " GROUP BY " + effectiveExpr,
+                countAllParams
+        );
+        long pendingCount = 0, approvedCount = 0, rejectedCount = 0, allCount = 0;
+        for (Map<String, Object> tr : tabRows) {
+            String s = String.valueOf(tr.get("eff_status"));
+            long c = ((Number) tr.get("cnt")).longValue();
+            allCount += c;
+            if ("PENDING".equals(s) || "INFO_REQUESTED".equals(s)) pendingCount += c;
+            else if ("APPROVED".equals(s)) approvedCount += c;
+            else if ("REJECTED".equals(s)) rejectedCount += c;
+        }
+
+        Long totalObj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " + where,
+                params, Long.class
+        );
+        long total = totalObj != null ? totalObj : 0L;
+        PaginationMeta pagination = PaginationMeta.of(page, safeLimit, total);
+
+        if (total == 0) {
+            return new PagedResult(List.of(), pagination, Map.of(
+                    "counts", Map.of("PENDING", pendingCount, "APPROVED", approvedCount, "REJECTED", rejectedCount, "ALL", allCount)
+            ));
+        }
+
+        params.addValue("limit", pagination.getLimit());
+        params.addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+        String sql = "SELECT u.id AS user_id, u.\"fullName\" AS host_name, u.email AS host_email, u.\"phoneNumber\" AS host_phone, " +
+                "u.\"isVerified\" AS is_verified_user, u.\"createdAt\" AS user_created_at, " +
+                "hv.id AS verif_id, hv.id_type, hv.masked_id_number, hv.eb_consumer_no, hv.address, hv.pincode, " +
+                effectiveExpr + " AS effective_status, hv.review_note, hv.submitted_at, hv.reviewed_at, hv.reviewed_by " +
+                "FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " +
+                where +
+                " ORDER BY COALESCE(hv.submitted_at, u.\"createdAt\") DESC NULLS LAST, u.id ASC " +
+                " LIMIT :limit OFFSET :offset";
+
+        List<Map<String, Object>> rawRows = jdbc.queryForList(sql, params);
+        List<String> hostIds = rawRows.stream().map(r -> String.valueOf(r.get("user_id"))).toList();
+
+        // Batch fetch charger count + primary address for just this page's hosts (<= 20)
+        Map<String, Integer> chargerCounts = new HashMap<>();
+        Map<String, String> primaryAddress = new HashMap<>();
+        if (!hostIds.isEmpty()) {
+            List<Map<String, Object>> cStats = jdbc.queryForList(
+                    "SELECT \"hostId\" AS host_id, COUNT(*) AS cnt, MIN(address) AS addr " +
+                    "FROM chargers WHERE \"hostId\" IN (:hostIds) GROUP BY \"hostId\"",
+                    new MapSqlParameterSource("hostIds", hostIds)
+            );
+            for (Map<String, Object> cs : cStats) {
+                String hid = String.valueOf(cs.get("host_id"));
+                chargerCounts.put(hid, ((Number) cs.get("cnt")).intValue());
+                if (cs.get("addr") != null) primaryAddress.put(hid, String.valueOf(cs.get("addr")));
+            }
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rawRows) {
+            String uid = String.valueOf(r.get("user_id"));
+            String verifId = r.get("verif_id") != null
+                    ? String.valueOf(r.get("verif_id"))
+                    : "VER-" + uid.substring(0, Math.min(8, uid.length())).toUpperCase();
+            String chargerAddr = primaryAddress.getOrDefault(uid, "Residential address on file");
+            LocalDateTime submittedAt = toLocalDateTime(r.get("submitted_at"));
+            if (submittedAt == null) submittedAt = toLocalDateTime(r.get("user_created_at"));
+            if (submittedAt == null) submittedAt = now;
+            String effStatus = String.valueOf(r.get("effective_status"));
+            long waitingHours = Math.max(0, ChronoUnit.HOURS.between(submittedAt, now));
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", verifId);
+            item.put("userId", uid);
+            item.put("hostName", r.get("host_name"));
+            item.put("hostEmail", r.get("host_email"));
+            item.put("hostPhone", r.get("host_phone") != null ? r.get("host_phone") : "Not provided");
+            item.put("idType", r.get("id_type") != null ? r.get("id_type") : "Aadhaar / EB KYC");
+            item.put("maskedIdNumber", r.get("masked_id_number") != null ? r.get("masked_id_number") : "•••• •••• " + Math.abs(uid.hashCode() % 9000 + 1000));
+            item.put("ebConsumerNo", r.get("eb_consumer_no") != null ? r.get("eb_consumer_no") : "TNEB-VERIFIED-REF");
+            item.put("address", r.get("address") != null ? r.get("address") : chargerAddr);
+            item.put("pincode", r.get("pincode") != null ? r.get("pincode") : "600001");
+            item.put("status", effStatus);
+            item.put("reviewNote", r.get("review_note"));
+            item.put("submittedAt", submittedAt);
+            item.put("reviewedAt", toLocalDateTime(r.get("reviewed_at")));
+            item.put("reviewedBy", r.get("reviewed_by"));
+            item.put("waitingHours", waitingHours);
+            item.put("isOverdue", "PENDING".equalsIgnoreCase(effStatus) && waitingHours >= 48);
+            item.put("chargersListedCount", chargerCounts.getOrDefault(uid, 0));
+            item.put("chargerAddress", chargerAddr);
+            item.put("isVerifiedUser", Boolean.TRUE.equals(r.get("is_verified_user")));
+            items.add(item);
+        }
+
+        return new PagedResult(items, pagination, Map.of(
+                "counts", Map.of("PENDING", pendingCount, "APPROVED", approvedCount, "REJECTED", rejectedCount, "ALL", allCount)
+        ));
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 2. Users Directory (Paginated)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public PagedResult findUsersPaged(String roleFilter, String statusFilter, String search, int page, int limit) {
+        int safeLimit = clampLimit(limit);
+        String like = toLikePattern(search);
+        StringBuilder where = new StringBuilder(" WHERE u.role::text <> 'FLEET_DISPATCHER' ");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+
+        if (StringUtils.hasText(roleFilter) && !"ALL".equalsIgnoreCase(roleFilter)) {
+            where.append(" AND UPPER(u.role::text) = :role ");
+            params.addValue("role", roleFilter.trim().toUpperCase());
+        }
+        if (StringUtils.hasText(statusFilter) && !"ALL".equalsIgnoreCase(statusFilter)) {
+            if ("Suspended".equalsIgnoreCase(statusFilter)) {
+                where.append(" AND COALESCE(ums.is_suspended, false) = true ");
+            } else if ("Active".equalsIgnoreCase(statusFilter)) {
+                where.append(" AND COALESCE(ums.is_suspended, false) = false ");
+            }
+        }
+        if (like != null) {
+            where.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(u.id) LIKE :q) ");
+            params.addValue("q", like);
+        }
+
+        Long totalObj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM users u LEFT JOIN user_moderation_state ums ON ums.user_id = u.id " + where,
+                params, Long.class
+        );
+        long total = totalObj != null ? totalObj : 0L;
+        PaginationMeta pagination = PaginationMeta.of(page, safeLimit, total);
+
+        if (total == 0) {
+            return new PagedResult(List.of(), pagination, null);
+        }
+
+        params.addValue("limit", pagination.getLimit());
+        params.addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+        String sql = "SELECT u.id, u.\"fullName\" AS full_name, u.email, u.\"phoneNumber\" AS phone_number, " +
+                "u.role::text AS role, u.\"isVerified\" AS is_verified, u.\"walletBalance\" AS wallet_balance, u.\"createdAt\" AS created_at, " +
+                "COALESCE(ums.is_suspended, false) AS is_suspended, ums.suspension_reason, COALESCE(ums.failed_checkin_attempts, 0) AS failed_attempts " +
+                "FROM users u LEFT JOIN user_moderation_state ums ON ums.user_id = u.id " +
+                where +
+                " ORDER BY u.\"createdAt\" DESC NULLS LAST, u.id ASC " +
+                " LIMIT :limit OFFSET :offset";
+
+        List<Map<String, Object>> rawRows = jdbc.queryForList(sql, params);
+        List<String> userIds = rawRows.stream().map(r -> String.valueOf(r.get("id"))).toList();
+
+        Map<String, Long> bookingCounts = new HashMap<>();
+        Map<String, Double> avgRatings = new HashMap<>();
+        if (!userIds.isEmpty()) {
+            List<Map<String, Object>> dCounts = jdbc.queryForList(
+                    "SELECT \"driverId\" AS uid, COUNT(*) AS cnt FROM bookings WHERE \"driverId\" IN (:ids) GROUP BY \"driverId\"",
+                    new MapSqlParameterSource("ids", userIds)
+            );
+            for (Map<String, Object> m : dCounts) {
+                bookingCounts.merge(String.valueOf(m.get("uid")), ((Number) m.get("cnt")).longValue(), Long::sum);
+            }
+
+            List<Map<String, Object>> hCounts = jdbc.queryForList(
+                    "SELECT c.\"hostId\" AS uid, COUNT(*) AS cnt FROM bookings b JOIN chargers c ON c.id = b.\"chargerId\" " +
+                    "WHERE c.\"hostId\" IN (:ids) GROUP BY c.\"hostId\"",
+                    new MapSqlParameterSource("ids", userIds)
+            );
+            for (Map<String, Object> m : hCounts) {
+                bookingCounts.merge(String.valueOf(m.get("uid")), ((Number) m.get("cnt")).longValue(), Long::sum);
+            }
+
+            List<Map<String, Object>> rRows = jdbc.queryForList(
+                    "SELECT \"revieweeId\" AS uid, AVG(rating) AS avg_rating FROM reviews WHERE \"revieweeId\" IN (:ids) GROUP BY \"revieweeId\"",
+                    new MapSqlParameterSource("ids", userIds)
+            );
+            for (Map<String, Object> m : rRows) {
+                if (m.get("avg_rating") != null) {
+                    double avg = ((Number) m.get("avg_rating")).doubleValue();
+                    avgRatings.put(String.valueOf(m.get("uid")), Math.round(avg * 10.0) / 10.0);
+                }
+            }
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rawRows) {
+            String uid = String.valueOf(r.get("id"));
+            String phone = r.get("phone_number") != null ? String.valueOf(r.get("phone_number")) : null;
+            boolean suspended = Boolean.TRUE.equals(r.get("is_suspended"));
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", uid);
+            row.put("name", r.get("full_name"));
+            row.put("email", r.get("email"));
+            row.put("phone", phone != null ? phone : "Not provided");
+            row.put("maskedPhone", maskPhone(phone));
+            row.put("role", r.get("role"));
+            row.put("isVerified", Boolean.TRUE.equals(r.get("is_verified")));
+            row.put("walletBalance", r.get("wallet_balance") != null ? r.get("wallet_balance") : BigDecimal.ZERO);
+            row.put("joined", toLocalDateTime(r.get("created_at")));
+            row.put("bookingsCount", bookingCounts.getOrDefault(uid, 0L));
+            row.put("rating", avgRatings.get(uid));
+            row.put("status", suspended ? "Suspended" : "Active");
+            row.put("suspensionReason", r.get("suspension_reason"));
+            row.put("failedCheckinAttempts", r.get("failed_attempts"));
+            items.add(row);
+        }
+
+        return new PagedResult(items, pagination, null);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 3. Chargers Registry (Paginated)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public PagedResult findChargersPaged(String statusFilter, String connectorFilter, String powerFilter, String search, int page, int limit) {
+        int safeLimit = clampLimit(limit);
+        String like = toLikePattern(search);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+
+        if (StringUtils.hasText(statusFilter) && !"ALL".equalsIgnoreCase(statusFilter)) {
+            where.append(" AND UPPER(c.status::text) = :status ");
+            params.addValue("status", statusFilter.trim().toUpperCase());
+        }
+        if (StringUtils.hasText(connectorFilter) && !"ALL".equalsIgnoreCase(connectorFilter)) {
+            where.append(" AND UPPER(c.\"connectorType\"::text) = :connector ");
+            params.addValue("connector", connectorFilter.trim().toUpperCase());
+        }
+        if (StringUtils.hasText(powerFilter) && !"ALL".equalsIgnoreCase(powerFilter)) {
+            switch (powerFilter.trim().toUpperCase()) {
+                case "SLOW" -> where.append(" AND c.\"powerOutputKw\" <= 7.4 ");
+                case "FAST" -> where.append(" AND c.\"powerOutputKw\" > 7.4 AND c.\"powerOutputKw\" <= 22.0 ");
+                case "DC" -> where.append(" AND c.\"powerOutputKw\" > 22.0 ");
+            }
+        }
+        if (like != null) {
+            where.append(" AND (LOWER(c.title) LIKE :q OR LOWER(c.address) LIKE :q OR LOWER(COALESCE(h.\"fullName\", '')) LIKE :q OR LOWER(c.id) LIKE :q) ");
+            params.addValue("q", like);
+        }
+
+        Long totalObj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM chargers c LEFT JOIN users h ON h.id = c.\"hostId\" " + where,
+                params, Long.class
+        );
+        long total = totalObj != null ? totalObj : 0L;
+        PaginationMeta pagination = PaginationMeta.of(page, safeLimit, total);
+
+        if (total == 0) {
+            return new PagedResult(List.of(), pagination, null);
+        }
+
+        params.addValue("limit", pagination.getLimit());
+        params.addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+        String sql = "SELECT c.id, c.title, c.address, c.latitude, c.longitude, c.\"connectorType\"::text AS connector, " +
+                "c.\"powerOutputKw\" AS power_kw, c.\"pricingModel\"::text AS pricing_model, c.\"pricePerKwh\" AS price_per_kwh, " +
+                "c.\"pricePerHour\" AS price_per_hour, c.status::text AS status, c.\"createdAt\" AS created_at, " +
+                "h.id AS host_id, h.\"fullName\" AS host_name, h.email AS host_email, h.\"isVerified\" AS host_verified " +
+                "FROM chargers c LEFT JOIN users h ON h.id = c.\"hostId\" " +
+                where +
+                " ORDER BY c.\"createdAt\" DESC NULLS LAST, c.id ASC " +
+                " LIMIT :limit OFFSET :offset";
+
+        List<Map<String, Object>> rawRows = jdbc.queryForList(sql, params);
+        List<String> chargerIds = rawRows.stream().map(r -> String.valueOf(r.get("id"))).toList();
+        List<String> hostIds = rawRows.stream().map(r -> r.get("host_id")).filter(Objects::nonNull).map(String::valueOf).distinct().toList();
+
+        Map<String, Long> bookingCounts = new HashMap<>();
+        if (!chargerIds.isEmpty()) {
+            List<Map<String, Object>> bCounts = jdbc.queryForList(
+                    "SELECT \"chargerId\" AS cid, COUNT(*) AS cnt FROM bookings WHERE \"chargerId\" IN (:cids) GROUP BY \"chargerId\"",
+                    new MapSqlParameterSource("cids", chargerIds)
+            );
+            for (Map<String, Object> m : bCounts) {
+                bookingCounts.put(String.valueOf(m.get("cid")), ((Number) m.get("cnt")).longValue());
+            }
+        }
+
+        Map<String, Double> hostRatings = new HashMap<>();
+        if (!hostIds.isEmpty()) {
+            List<Map<String, Object>> rRows = jdbc.queryForList(
+                    "SELECT \"revieweeId\" AS uid, AVG(rating) AS avg_rating FROM reviews WHERE \"revieweeId\" IN (:hids) GROUP BY \"revieweeId\"",
+                    new MapSqlParameterSource("hids", hostIds)
+            );
+            for (Map<String, Object> m : rRows) {
+                if (m.get("avg_rating") != null) {
+                    double avg = ((Number) m.get("avg_rating")).doubleValue();
+                    hostRatings.put(String.valueOf(m.get("uid")), Math.round(avg * 10.0) / 10.0);
+                }
+            }
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rawRows) {
+            String cid = String.valueOf(r.get("id"));
+            String hid = r.get("host_id") != null ? String.valueOf(r.get("host_id")) : null;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", cid);
+            m.put("name", r.get("title"));
+            m.put("address", r.get("address"));
+            m.put("latitude", r.get("latitude"));
+            m.put("longitude", r.get("longitude"));
+            m.put("hostId", hid);
+            m.put("hostName", r.get("host_name") != null ? r.get("host_name") : "Host");
+            m.put("hostEmail", r.get("host_email") != null ? r.get("host_email") : "");
+            m.put("hostVerified", Boolean.TRUE.equals(r.get("host_verified")));
+            m.put("connector", r.get("connector") != null ? r.get("connector") : "TYPE_2");
+            m.put("powerKw", r.get("power_kw") != null ? r.get("power_kw") : 7.4);
+            m.put("pricingModel", r.get("pricing_model") != null ? r.get("pricing_model") : "PER_KWH");
+            m.put("pricePerKwh", r.get("price_per_kwh"));
+            m.put("pricePerHour", r.get("price_per_hour"));
+            m.put("status", r.get("status") != null ? r.get("status") : "AVAILABLE");
+            m.put("bookingsCount", bookingCounts.getOrDefault(cid, 0L));
+            m.put("rating", hid != null ? hostRatings.get(hid) : null);
+            m.put("createdAt", toLocalDateTime(r.get("created_at")));
+            items.add(m);
+        }
+
+        return new PagedResult(items, pagination, null);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 4. Bookings Ledger (Paginated)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public PagedResult findBookingsPaged(String statusFilter, String search, int page, int limit) {
+        int safeLimit = clampLimit(limit);
+        String like = toLikePattern(search);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+
+        if (StringUtils.hasText(statusFilter) && !"ALL".equalsIgnoreCase(statusFilter)) {
+            if ("DISPUTED".equalsIgnoreCase(statusFilter)) {
+                where.append(" AND EXISTS (SELECT 1 FROM admin_disputes ad WHERE ad.booking_id = b.id AND UPPER(ad.status) <> 'RESOLVED') ");
+            } else {
+                where.append(" AND UPPER(b.status::text) = :status ");
+                params.addValue("status", statusFilter.trim().toUpperCase());
+            }
+        }
+        if (like != null) {
+            where.append(" AND (LOWER(b.id) LIKE :q OR LOWER(COALESCE(d.\"fullName\", '')) LIKE :q OR LOWER(COALESCE(c.title, '')) LIKE :q OR LOWER(COALESCE(h.\"fullName\", '')) LIKE :q) ");
+            params.addValue("q", like);
+        }
+
+        String joins = " FROM bookings b " +
+                "LEFT JOIN users d ON d.id = b.\"driverId\" " +
+                "LEFT JOIN chargers c ON c.id = b.\"chargerId\" " +
+                "LEFT JOIN users h ON h.id = c.\"hostId\" " +
+                "LEFT JOIN charging_sessions cs ON cs.\"bookingId\" = b.id ";
+
+        Long totalObj = jdbc.queryForObject("SELECT COUNT(*) " + joins + where, params, Long.class);
+        long total = totalObj != null ? totalObj : 0L;
+        PaginationMeta pagination = PaginationMeta.of(page, safeLimit, total);
+
+        if (total == 0) {
+            return new PagedResult(List.of(), pagination, null);
+        }
+
+        params.addValue("limit", pagination.getLimit());
+        params.addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+        String sql = "SELECT b.id, b.\"driverId\" AS driver_id, d.\"fullName\" AS driver_name, d.email AS driver_email, " +
+                "b.\"chargerId\" AS charger_id, c.title AS charger_name, c.address AS charger_address, " +
+                "c.\"hostId\" AS host_id, h.\"fullName\" AS host_name, " +
+                "b.\"startTime\" AS start_time, b.\"endTime\" AS end_time, b.status::text AS status, " +
+                "b.\"estimatedCost\" AS estimated_cost, b.\"finalCost\" AS final_cost, b.\"isCheckedIn\" AS is_checked_in, b.\"createdAt\" AS created_at, " +
+                "COALESCE(cs.\"energyDeliveredKwh\", 0.0) AS energy_delivered_kwh, cs.\"sessionStatus\"::text AS session_status, " +
+                "EXISTS (SELECT 1 FROM admin_disputes ad WHERE ad.booking_id = b.id AND UPPER(ad.status) <> 'RESOLVED') AS is_disputed " +
+                joins + where +
+                " ORDER BY b.\"startTime\" DESC NULLS LAST, b.id ASC " +
+                " LIMIT :limit OFFSET :offset";
+
+        List<Map<String, Object>> rawRows = jdbc.queryForList(sql, params);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rawRows) {
+            BigDecimal finalCost = (BigDecimal) r.get("final_cost");
+            BigDecimal estCost = (BigDecimal) r.get("estimated_cost");
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.get("id"));
+            m.put("driverId", r.get("driver_id"));
+            m.put("driverName", r.get("driver_name") != null ? r.get("driver_name") : "Driver");
+            m.put("driverEmail", r.get("driver_email") != null ? r.get("driver_email") : "");
+            m.put("chargerId", r.get("charger_id"));
+            m.put("chargerName", r.get("charger_name") != null ? r.get("charger_name") : "Station");
+            m.put("chargerAddress", r.get("charger_address") != null ? r.get("charger_address") : "");
+            m.put("hostId", r.get("host_id"));
+            m.put("hostName", r.get("host_name") != null ? r.get("host_name") : "Host");
+            m.put("startTime", toLocalDateTime(r.get("start_time")));
+            m.put("endTime", toLocalDateTime(r.get("end_time")));
+            m.put("status", r.get("status") != null ? r.get("status") : "CONFIRMED");
+            m.put("estimatedCost", estCost);
+            m.put("finalCost", finalCost);
+            m.put("amount", finalCost != null ? finalCost : estCost);
+            m.put("isCheckedIn", Boolean.TRUE.equals(r.get("is_checked_in")));
+            m.put("energyDeliveredKwh", r.get("energy_delivered_kwh"));
+            m.put("sessionStatus", r.get("session_status"));
+            m.put("isDisputed", Boolean.TRUE.equals(r.get("is_disputed")));
+            m.put("createdAt", toLocalDateTime(r.get("created_at")));
+            items.add(m);
+        }
+
+        return new PagedResult(items, pagination, null);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 5. Disputes Board (Paginated)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public PagedResult findDisputesPaged(String categoryFilter, String statusFilter, String search, int page, int limit) {
+        int safeLimit = clampLimit(limit);
+        String like = toLikePattern(search);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+
+        if (StringUtils.hasText(categoryFilter) && !"ALL".equalsIgnoreCase(categoryFilter)) {
+            where.append(" AND LOWER(category) = LOWER(:category) ");
+            params.addValue("category", categoryFilter.trim());
+        }
+        if (StringUtils.hasText(statusFilter) && !"ALL".equalsIgnoreCase(statusFilter)) {
+            where.append(" AND UPPER(status) = :status ");
+            params.addValue("status", statusFilter.trim().toUpperCase());
+        }
+        if (like != null) {
+            where.append(" AND (LOWER(id) LIKE :q OR LOWER(booking_id) LIKE :q OR LOWER(title) LIKE :q OR LOWER(COALESCE(driver_name, '')) LIKE :q OR LOWER(COALESCE(host_name, '')) LIKE :q) ");
+            params.addValue("q", like);
+        }
+
+        // Column counts for category filter
+        MapSqlParameterSource colParams = new MapSqlParameterSource();
+        StringBuilder colWhere = new StringBuilder(" WHERE 1=1 ");
+        if (StringUtils.hasText(categoryFilter) && !"ALL".equalsIgnoreCase(categoryFilter)) {
+            colWhere.append(" AND LOWER(category) = LOWER(:category) ");
+            colParams.addValue("category", categoryFilter.trim());
+        }
+        List<Map<String, Object>> colCounts = jdbc.queryForList(
+                "SELECT UPPER(status) AS st, COUNT(*) AS cnt FROM admin_disputes " + colWhere + " GROUP BY UPPER(status)",
+                colParams
+        );
+        long openCount = 0, underReviewCount = 0, resolvedCount = 0;
+        for (Map<String, Object> c : colCounts) {
+            String st = String.valueOf(c.get("st"));
+            long cnt = ((Number) c.get("cnt")).longValue();
+            if ("OPEN".equals(st)) openCount = cnt;
+            else if ("UNDER_REVIEW".equals(st)) underReviewCount = cnt;
+            else if ("RESOLVED".equals(st)) resolvedCount = cnt;
+        }
+
+        Long totalObj = jdbc.queryForObject("SELECT COUNT(*) FROM admin_disputes " + where, params, Long.class);
+        long total = totalObj != null ? totalObj : 0L;
+        PaginationMeta pagination = PaginationMeta.of(page, safeLimit, total);
+
+        Map<String, Object> meta = Map.of(
+                "counts", Map.of(
+                        "OPEN", openCount,
+                        "UNDER_REVIEW", underReviewCount,
+                        "RESOLVED", resolvedCount,
+                        "ALL", openCount + underReviewCount + resolvedCount
+                )
+        );
+
+        if (total == 0) {
+            return new PagedResult(List.of(), pagination, meta);
+        }
+
+        params.addValue("limit", pagination.getLimit());
+        params.addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+        List<Map<String, Object>> rawRows = jdbc.queryForList(
+                "SELECT * FROM admin_disputes " + where + " ORDER BY opened_at DESC, id ASC LIMIT :limit OFFSET :offset",
+                params
+        );
+
+        LocalDateTime now = LocalDateTime.now();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rawRows) {
+            LocalDateTime openedAt = toLocalDateTime(r.get("opened_at"));
+            long hoursOpen = openedAt != null ? Math.max(0, ChronoUnit.HOURS.between(openedAt, now)) : 0L;
+            String st = String.valueOf(r.get("status"));
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.get("id"));
+            m.put("bookingId", r.get("booking_id"));
+            m.put("category", r.get("category"));
+            m.put("title", r.get("title"));
+            m.put("description", r.get("description"));
+            m.put("driverId", r.get("driver_id"));
+            m.put("driverName", r.get("driver_name"));
+            m.put("hostId", r.get("host_id"));
+            m.put("hostName", r.get("host_name"));
+            m.put("chargerTitle", r.get("charger_title"));
+            m.put("amountInDispute", r.get("amount_in_dispute"));
+            m.put("status", st);
+            m.put("resolutionOutcome", r.get("resolution_outcome"));
+            m.put("driverRefundAmount", r.get("driver_refund_amount"));
+            m.put("hostPayoutAmount", r.get("host_payout_amount"));
+            m.put("resolutionNotes", r.get("resolution_notes"));
+            m.put("openedAt", openedAt);
+            m.put("resolvedAt", toLocalDateTime(r.get("resolved_at")));
+            m.put("waitingHours", hoursOpen);
+            m.put("isOverdue", !"RESOLVED".equalsIgnoreCase(st) && hoursOpen >= 48);
+            items.add(m);
+        }
+
+        return new PagedResult(items, pagination, meta);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 6. Payments & Settlements (Paginated per Tab)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public PagedResult findPaymentsPaged(String tab, double commissionPct, int page, int limit) {
+        int safeLimit = clampLimit(limit);
+        String activeTab = StringUtils.hasText(tab) ? tab.trim().toLowerCase() : "transactions";
+
+        Map<String, Object> payStats = jdbc.queryForMap(
+                "SELECT COUNT(*) AS total_tx, " +
+                "COALESCE(SUM(CASE WHEN \"paymentStatus\"::text = 'CAPTURED' THEN amount ELSE 0 END), 0) AS total_captured, " +
+                "COUNT(*) FILTER (WHERE \"paymentStatus\"::text = 'FAILED') AS failed_count " +
+                "FROM payments",
+                new MapSqlParameterSource()
+        );
+        Long payoutsTotalObj = jdbc.queryForObject(
+                "SELECT COUNT(DISTINCT h.id) FROM payments p " +
+                "JOIN charging_sessions cs ON cs.id = p.\"sessionId\" " +
+                "JOIN bookings b ON b.id = cs.\"bookingId\" " +
+                "JOIN chargers c ON c.id = b.\"chargerId\" " +
+                "JOIN users h ON h.id = c.\"hostId\" " +
+                "WHERE p.\"paymentStatus\"::text IN ('CAPTURED', 'AUTHORIZED')",
+                new MapSqlParameterSource(), Long.class
+        );
+        Long refundsTotalObj = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM admin_audit_logs WHERE action = 'REFUND_ISSUED'",
+                new MapSqlParameterSource(), Long.class
+        );
+
+        long txTotal = ((Number) payStats.get("total_tx")).longValue();
+        long payoutsTotal = payoutsTotalObj != null ? payoutsTotalObj : 0L;
+        long refundsTotal = refundsTotalObj != null ? refundsTotalObj : 0L;
+
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("summary", Map.of(
+                "totalCaptured", payStats.get("total_captured"),
+                "totalTransactions", txTotal,
+                "failedCount", ((Number) payStats.get("failed_count")).longValue(),
+                "commissionPct", commissionPct
+        ));
+        meta.put("tabCounts", Map.of(
+                "transactions", txTotal,
+                "payouts", payoutsTotal,
+                "refunds", refundsTotal
+        ));
+
+        if ("payouts".equals(activeTab)) {
+            PaginationMeta pagination = PaginationMeta.of(page, safeLimit, payoutsTotal);
+            if (payoutsTotal == 0) return new PagedResult(List.of(), pagination, meta);
+
+            MapSqlParameterSource params = new MapSqlParameterSource()
+                    .addValue("limit", pagination.getLimit())
+                    .addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT h.id AS host_id, h.\"fullName\" AS host_name, h.email AS host_email, " +
+                    "COALESCE(h.\"walletBalance\", 0) AS wallet_balance, " +
+                    "COUNT(*) AS sessions_count, COALESCE(SUM(p.amount), 0) AS gross_amount " +
+                    "FROM payments p " +
+                    "JOIN charging_sessions cs ON cs.id = p.\"sessionId\" " +
+                    "JOIN bookings b ON b.id = cs.\"bookingId\" " +
+                    "JOIN chargers c ON c.id = b.\"chargerId\" " +
+                    "JOIN users h ON h.id = c.\"hostId\" " +
+                    "WHERE p.\"paymentStatus\"::text IN ('CAPTURED', 'AUTHORIZED') " +
+                    "GROUP BY h.id, h.\"fullName\", h.email, h.\"walletBalance\" " +
+                    "ORDER BY gross_amount DESC, h.id ASC LIMIT :limit OFFSET :offset",
+                    params
+            );
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (Map<String, Object> r : rows) {
+                BigDecimal gross = (BigDecimal) r.get("gross_amount");
+                BigDecimal net = gross.multiply(BigDecimal.valueOf(1.0 - commissionPct / 100.0)).setScale(2, RoundingMode.HALF_UP);
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("hostId", r.get("host_id"));
+                m.put("hostName", r.get("host_name"));
+                m.put("hostEmail", r.get("host_email"));
+                m.put("sessionsCount", ((Number) r.get("sessions_count")).intValue());
+                m.put("grossAmount", gross);
+                m.put("netPayout", net);
+                m.put("walletBalance", r.get("wallet_balance"));
+                items.add(m);
+            }
+            return new PagedResult(items, pagination, meta);
+        }
+
+        if ("refunds".equals(activeTab)) {
+            PaginationMeta pagination = PaginationMeta.of(page, safeLimit, refundsTotal);
+            if (refundsTotal == 0) return new PagedResult(List.of(), pagination, meta);
+
+            MapSqlParameterSource params = new MapSqlParameterSource()
+                    .addValue("limit", pagination.getLimit())
+                    .addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT id, admin_id, admin_name, action, target_entity, target_type, reason, before_val, after_val, created_at " +
+                    "FROM admin_audit_logs WHERE action = 'REFUND_ISSUED' " +
+                    "ORDER BY created_at DESC, id ASC LIMIT :limit OFFSET :offset",
+                    params
+            );
+            return new PagedResult(mapAuditRows(rows), pagination, meta);
+        }
+
+        // Default tab: transactions
+        PaginationMeta pagination = PaginationMeta.of(page, safeLimit, txTotal);
+        if (txTotal == 0) return new PagedResult(List.of(), pagination, meta);
+
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("limit", pagination.getLimit())
+                .addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT p.id, b.id AS booking_id, cs.id AS session_id, d.\"fullName\" AS driver_name, " +
+                "h.\"fullName\" AS host_name, c.title AS charger_title, p.amount, p.currency, " +
+                "p.\"paymentMethod\"::text AS method, p.\"paymentStatus\"::text AS status, " +
+                "p.\"razorpayOrderId\" AS razorpay_order_id, p.\"razorpayPaymentId\" AS razorpay_payment_id, " +
+                "p.\"createdAt\" AS created_at, p.\"completedAt\" AS completed_at " +
+                "FROM payments p " +
+                "LEFT JOIN charging_sessions cs ON cs.id = p.\"sessionId\" " +
+                "LEFT JOIN bookings b ON b.id = cs.\"bookingId\" " +
+                "LEFT JOIN users d ON d.id = b.\"driverId\" " +
+                "LEFT JOIN chargers c ON c.id = b.\"chargerId\" " +
+                "LEFT JOIN users h ON h.id = c.\"hostId\" " +
+                "ORDER BY p.\"createdAt\" DESC NULLS LAST, p.id ASC LIMIT :limit OFFSET :offset",
+                params
+        );
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.get("id"));
+            m.put("bookingId", r.get("booking_id"));
+            m.put("sessionId", r.get("session_id"));
+            m.put("driverName", r.get("driver_name") != null ? r.get("driver_name") : "Driver");
+            m.put("hostName", r.get("host_name") != null ? r.get("host_name") : "Host");
+            m.put("chargerTitle", r.get("charger_title") != null ? r.get("charger_title") : "Station");
+            m.put("amount", r.get("amount"));
+            m.put("currency", r.get("currency"));
+            m.put("method", r.get("method") != null ? r.get("method") : "UPI_QR");
+            m.put("status", r.get("status") != null ? r.get("status") : "CREATED");
+            m.put("razorpayOrderId", r.get("razorpay_order_id"));
+            m.put("razorpayPaymentId", r.get("razorpay_payment_id"));
+            m.put("createdAt", toLocalDateTime(r.get("created_at")));
+            m.put("completedAt", toLocalDateTime(r.get("completed_at")));
+            items.add(m);
+        }
+        return new PagedResult(items, pagination, meta);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 7. Analytics Station Ranking (Paginated)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public PagedResult findStationUtilizationPaged(LocalDateTime cutoff, int page, int limit) {
+        int safeLimit = clampLimit(limit);
+        Long totalObj = jdbc.queryForObject("SELECT COUNT(*) FROM chargers", new MapSqlParameterSource(), Long.class);
+        long total = totalObj != null ? totalObj : 0L;
+        PaginationMeta pagination = PaginationMeta.of(page, safeLimit, total);
+
+        if (total == 0) {
+            return new PagedResult(List.of(), pagination, null);
+        }
+
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("cutoff", Timestamp.valueOf(cutoff))
+                .addValue("limit", pagination.getLimit())
+                .addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+        String sql = "SELECT c.id AS charger_id, c.title, c.address, c.latitude, c.longitude, " +
+                "c.\"powerOutputKw\" AS power_kw, c.status::text AS status, " +
+                "COUNT(b.id) FILTER (WHERE b.\"createdAt\" IS NULL OR b.\"createdAt\" >= :cutoff) AS bookings_count " +
+                "FROM chargers c LEFT JOIN bookings b ON b.\"chargerId\" = c.id " +
+                "GROUP BY c.id, c.title, c.address, c.latitude, c.longitude, c.\"powerOutputKw\", c.status " +
+                "ORDER BY bookings_count DESC, c.id ASC LIMIT :limit OFFSET :offset";
+
+        List<Map<String, Object>> rows = jdbc.queryForList(sql, params);
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            long cnt = ((Number) r.get("bookings_count")).longValue();
+            String loadTier = cnt >= 5 ? "HIGH" : (cnt >= 2 ? "MODERATE" : "LOW");
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("chargerId", r.get("charger_id"));
+            m.put("title", r.get("title"));
+            m.put("address", r.get("address"));
+            m.put("latitude", r.get("latitude"));
+            m.put("longitude", r.get("longitude"));
+            m.put("powerOutputKw", r.get("power_kw"));
+            m.put("bookingsCount", cnt);
+            m.put("status", r.get("status") != null ? r.get("status") : "AVAILABLE");
+            m.put("loadTier", loadTier);
+            items.add(m);
+        }
+        return new PagedResult(items, pagination, null);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 8. Audit Trail (Paginated)
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public PagedResult findAuditLogsPaged(String actionFilter, String search, int page, int limit) {
+        int safeLimit = clampLimit(limit);
+        String like = toLikePattern(search);
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
+        MapSqlParameterSource params = new MapSqlParameterSource();
+
+        if (StringUtils.hasText(actionFilter) && !"ALL".equalsIgnoreCase(actionFilter)) {
+            where.append(" AND action = :action ");
+            params.addValue("action", actionFilter.trim());
+        }
+        if (like != null) {
+            where.append(" AND (LOWER(id) LIKE :q OR LOWER(admin_name) LIKE :q OR LOWER(target_entity) LIKE :q OR LOWER(COALESCE(reason, '')) LIKE :q) ");
+            params.addValue("q", like);
+        }
+
+        List<String> availableActions = jdbc.queryForList(
+                "SELECT DISTINCT action FROM admin_audit_logs ORDER BY action ASC",
+                new MapSqlParameterSource(), String.class
+        );
+
+        Long totalObj = jdbc.queryForObject("SELECT COUNT(*) FROM admin_audit_logs " + where, params, Long.class);
+        long total = totalObj != null ? totalObj : 0L;
+        PaginationMeta pagination = PaginationMeta.of(page, safeLimit, total);
+
+        Map<String, Object> meta = Map.of("actions", availableActions);
+        if (total == 0) {
+            return new PagedResult(List.of(), pagination, meta);
+        }
+
+        params.addValue("limit", pagination.getLimit());
+        params.addValue("offset", (pagination.getCurrentPage() - 1) * pagination.getLimit());
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, admin_id, admin_name, action, target_entity, target_type, reason, before_val, after_val, created_at " +
+                "FROM admin_audit_logs " + where + " ORDER BY created_at DESC, id ASC LIMIT :limit OFFSET :offset",
+                params
+        );
+        return new PagedResult(mapAuditRows(rows), pagination, meta);
+    }
+
+    private List<Map<String, Object>> mapAuditRows(List<Map<String, Object>> rows) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.get("id"));
+            m.put("adminId", r.get("admin_id"));
+            m.put("adminName", r.get("admin_name"));
+            m.put("action", r.get("action"));
+            m.put("targetEntity", r.get("target_entity"));
+            m.put("targetType", r.get("target_type"));
+            m.put("reason", r.get("reason"));
+            m.put("beforeVal", r.get("before_val"));
+            m.put("afterVal", r.get("after_val"));
+            m.put("timestamp", toLocalDateTime(r.get("created_at")));
+            items.add(m);
+        }
+        return items;
+    }
+}

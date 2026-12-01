@@ -1,294 +1,219 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import { Clock, MapPin, Percent, Save, Shield } from 'lucide-react'
+import { apiGet, apiPut } from '@/lib/api'
 import {
-  Settings,
-  Save,
-  CheckCircle2,
-  AlertCircle,
-  Shield,
-  Percent,
-  Clock,
-  MapPin,
-  Bell,
-} from 'lucide-react'
-import {
-  mockAdminSettings,
-  mockAdminAuditLog,
-} from '@/src/mocks/admin'
+  AdminCard,
+  AdminPageHeader,
+  ErrorState,
+  LoadingState,
+} from '@/components/admin/adminShared'
 
 export default function AdminSettingsPage({ onShowToast }) {
-  const [settings, setSettings] = useState(mockAdminSettings)
-  const [isSaving, setIsSaving] = useState(false)
+  const [settings, setSettings] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
 
-  const handleChange = (group, key, value) => {
-    setSettings((prev) => ({
-      ...prev,
-      [group]: {
-        ...prev[group],
-        [key]: value,
-      },
-    }))
+  const loadSettings = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiGet('/admin/settings')
+      setSettings(res?.data || res)
+    } catch (err) {
+      setError(err.message || 'Unable to load platform settings')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadSettings()
+  }, [loadSettings])
+
+  const updateField = (key, val) => {
+    setSettings((prev) => ({ ...prev, [key]: val }))
   }
 
-  const handleSave = () => {
-    setIsSaving(true)
-    setTimeout(() => {
-      const auditId = `AUD-${Math.floor(1000 + Math.random() * 9000)}`
-      mockAdminAuditLog.unshift({
-        id: auditId,
-        timestamp: new Date().toISOString(),
-        adminName: 'Admin (You)',
-        action: 'PLATFORM_SETTINGS_UPDATED',
-        targetEntity: 'Global System Parameters',
-        reason: 'Updated commission rates, cancellation cutoff, and geofence tolerances',
-      })
-
-      setIsSaving(false)
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      const res = await apiPut('/admin/settings', settings)
+      const data = res?.data || res
+      if (data?.settings) setSettings(data.settings)
       if (onShowToast) {
         onShowToast({
           type: 'success',
-          message: 'Platform configuration updated across all clusters',
-          auditId,
+          message: 'Platform configuration persisted to PostgreSQL',
+          auditId: data?.auditId,
         })
       }
-    }, 400)
+    } catch (err) {
+      if (onShowToast) onShowToast({ type: 'error', message: err.message })
+    } finally {
+      setSaving(false)
+    }
   }
 
+  if (loading && !settings) return <LoadingState label="Loading platform parameters…" />
+  if (error && !settings) return <ErrorState message={error} onRetry={loadSettings} />
+
   return (
-    <div style={{ maxWidth: '1240px', margin: '0 auto' }}>
-      {/* Title & Save */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: 600, color: '#1E1915', margin: '0 0 4px 0' }}>
-            Platform System Settings
-          </h1>
-          <p style={{ fontSize: '13px', color: '#6F665D', margin: 0 }}>
-            Configure global business rules, driver check-in timeouts, platform commission, and webhook integrations.
-          </p>
-        </div>
+    <div className="flex flex-col gap-5">
+      <AdminPageHeader
+        eyebrow="SYSTEM CONFIGURATION"
+        title="Platform System Settings"
+        subtitle="Configure global booking tolerances, commission rates, and security thresholds."
+        actions={
+          <button
+            type="button"
+            disabled={saving}
+            onClick={handleSave}
+            className="inline-flex h-10 items-center gap-2 rounded-[10px] border-0 bg-[#00C853] px-5 text-[13px] font-bold text-[#141D23] hover:bg-[#00b248] disabled:opacity-60"
+          >
+            <Save size={15} /> {saving ? 'Saving…' : 'Save Configuration'}
+          </button>
+        }
+      />
 
-        <button
-          onClick={handleSave}
-          disabled={isSaving}
-          style={{
-            height: '38px',
-            padding: '0 20px',
-            borderRadius: '6px',
-            border: 'none',
-            background: '#F0A500',
-            color: '#1E1915',
-            fontWeight: 600,
-            fontSize: '13px',
-            cursor: 'pointer',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '6px',
-          }}
-        >
-          <Save size={16} /> {isSaving ? 'Updating...' : 'Save Configuration'}
-        </button>
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px' }}>
-        {/* 1. Booking Rules */}
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-            <Clock size={18} color="#3A271C" />
-            <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-              Booking & Rescheduling Rules
-            </h3>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <AdminCard className="p-5">
+          <div className="mb-4 flex items-center gap-2">
+            <Clock size={18} className="text-[#006E2A]" />
+            <h2 className="m-0 text-[16px] font-bold text-[#141D23]">Booking & Check-In Rules</h2>
           </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px' }}>
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Max Advance Reservation (Days)
-              </label>
+          <div className="flex flex-col gap-4">
+            <label className="text-[12px] font-semibold text-[#141D23]">
+              Max Advance Reservation (Days)
               <input
                 type="number"
-                value={settings.booking?.maxAdvanceDays || 7}
-                onChange={(e) => handleChange('booking', 'maxAdvanceDays', Number(e.target.value))}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
+                value={settings?.maxAdvanceDays ?? 7}
+                onChange={(e) => updateField('maxAdvanceDays', Number(e.target.value))}
+                className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
               />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Drivers cannot book slots further ahead than this window.</span>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Free Cancellation Cutoff (Hours)
-              </label>
+            </label>
+            <label className="text-[12px] font-semibold text-[#141D23]">
+              Free Cancellation Cutoff (Hours)
               <input
                 type="number"
-                value={settings.booking?.cancellationCutoffHours || 2}
-                onChange={(e) => handleChange('booking', 'cancellationCutoffHours', Number(e.target.value))}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
+                value={settings?.freeCancellationHours ?? 4}
+                onChange={(e) => updateField('freeCancellationHours', Number(e.target.value))}
+                className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
               />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Cancellations within this window forfeit 50% booking fee to host.</span>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Driver Arrival Grace Period (Minutes)
-              </label>
+            </label>
+            <label className="text-[12px] font-semibold text-[#141D23]">
+              Check-In Grace Period (Minutes)
               <input
                 type="number"
-                value={settings.booking?.gracePeriodMinutes || 15}
-                onChange={(e) => handleChange('booking', 'gracePeriodMinutes', Number(e.target.value))}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
+                value={settings?.checkinGraceMins ?? 15}
+                onChange={(e) => updateField('checkinGraceMins', Number(e.target.value))}
+                className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
               />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Time before slot is marked as No-Show.</span>
-            </div>
+            </label>
           </div>
-        </div>
+        </AdminCard>
 
-        {/* 2. Check-in & Security */}
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-            <Shield size={18} color="#2E7D4F" />
-            <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-              Check-in & Geofence Security
-            </h3>
+        <AdminCard className="p-5">
+          <div className="mb-4 flex items-center gap-2">
+            <Percent size={18} className="text-[#006E2A]" />
+            <h2 className="m-0 text-[16px] font-bold text-[#141D23]">Commission & Settlement</h2>
           </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px' }}>
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Max Failed OTP Attempts Before Lockout
-              </label>
-              <input
-                type="number"
-                value={settings.checkin?.maxFailedOtp || 3}
-                onChange={(e) => handleChange('checkin', 'maxFailedOtp', Number(e.target.value))}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
-              />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Triggers manual admin reset requirement.</span>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Geofence Radius (Meters)
-              </label>
-              <input
-                type="number"
-                value={settings.checkin?.geofenceMeters || 50}
-                onChange={(e) => handleChange('checkin', 'geofenceMeters', Number(e.target.value))}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
-              />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Driver phone GPS must fall within radius to reveal gate OTP.</span>
-            </div>
-
-            <div style={{ paddingTop: '8px' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={settings.checkin?.requireHostConfirmation ?? true}
-                  onChange={(e) => handleChange('checkin', 'requireHostConfirmation', e.target.checked)}
-                />
-                <span style={{ fontWeight: 500 }}>Require Host manual check-in acceptance</span>
-              </label>
-            </div>
-          </div>
-        </div>
-
-        {/* 3. Platform Economics */}
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-            <Percent size={18} color="#9A5B00" />
-            <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-              Platform Economics & Commission
-            </h3>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px' }}>
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Platform Commission Fee (%)
-              </label>
+          <div className="flex flex-col gap-4">
+            <label className="text-[12px] font-semibold text-[#141D23]">
+              Platform Commission (%)
               <input
                 type="number"
                 step="0.5"
-                value={settings.pricing?.commissionPct || 12}
-                onChange={(e) => handleChange('pricing', 'commissionPct', Number(e.target.value))}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
+                value={settings?.commissionPct ?? 12}
+                onChange={(e) => updateField('commissionPct', Number(e.target.value))}
+                className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
               />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Deducted from driver session payments before host payout.</span>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Floor Tariff Minimum (₹ / kWh)
-              </label>
+            </label>
+            <label className="text-[12px] font-semibold text-[#141D23]">
+              GST Rate on Platform Fee (%)
               <input
                 type="number"
-                value={settings.pricing?.minPricePerUnit || 8}
-                onChange={(e) => handleChange('pricing', 'minPricePerUnit', Number(e.target.value))}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
+                step="0.5"
+                value={settings?.gstPct ?? 18}
+                onChange={(e) => updateField('gstPct', Number(e.target.value))}
+                className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
               />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Prevents predatory below-cost dumping.</span>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Statutory GST Rate (%)
-              </label>
+            </label>
+            <label className="text-[12px] font-semibold text-[#141D23]">
+              Auto-Payout Threshold (₹)
               <input
                 type="number"
-                value={settings.pricing?.gstPct || 18}
-                onChange={(e) => handleChange('pricing', 'gstPct', Number(e.target.value))}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
+                value={settings?.autoPayoutThreshold ?? 500}
+                onChange={(e) => updateField('autoPayoutThreshold', Number(e.target.value))}
+                className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
               />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Applied to convenience fee portion.</span>
-            </div>
+            </label>
           </div>
-        </div>
+        </AdminCard>
 
-        {/* 4. Notifications & Webhooks */}
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '20px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-            <Bell size={18} color="#1A56DB" />
-            <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-              Dispatch & Webhooks
-            </h3>
+        <AdminCard className="p-5">
+          <div className="mb-4 flex items-center gap-2">
+            <MapPin size={18} className="text-[#006E2A]" />
+            <h2 className="m-0 text-[16px] font-bold text-[#141D23]">Geofencing & Anti-Fraud</h2>
           </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px' }}>
-            <div>
-              <label style={{ display: 'block', fontWeight: 500, color: '#1E1915', marginBottom: '4px' }}>
-                Event Webhook Dispatch URL
-              </label>
+          <div className="flex flex-col gap-4">
+            <label className="text-[12px] font-semibold text-[#141D23]">
+              Check-In Geofence Radius (Meters)
               <input
-                type="text"
-                value={settings.notifications?.webhookUrl || 'https://api.chargebuddy.in/v1/events/dispatch'}
-                onChange={(e) => handleChange('notifications', 'webhookUrl', e.target.value)}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px' }}
+                type="number"
+                value={settings?.geofenceRadiusMeters ?? 250}
+                onChange={(e) => updateField('geofenceRadiusMeters', Number(e.target.value))}
+                className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
               />
-              <span style={{ fontSize: '11px', color: '#6F665D' }}>Receives telemetry and booking lifecycle hooks.</span>
-            </div>
-
-            <div style={{ paddingTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={settings.notifications?.smsAlerts ?? true}
-                  onChange={(e) => handleChange('notifications', 'smsAlerts', e.target.checked)}
-                />
-                <span style={{ fontWeight: 500 }}>Enable transactional SMS for driver OTPs</span>
-              </label>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={settings.notifications?.whatsappAlerts ?? true}
-                  onChange={(e) => handleChange('notifications', 'whatsappAlerts', e.target.checked)}
-                />
-                <span style={{ fontWeight: 500 }}>Enable WhatsApp booking confirmations to hosts</span>
-              </label>
-            </div>
+            </label>
+            <label className="text-[12px] font-semibold text-[#141D23]">
+              Max Failed OTP Attempts Before Lockout
+              <input
+                type="number"
+                value={settings?.maxFailedCheckins ?? 3}
+                onChange={(e) => updateField('maxFailedCheckins', Number(e.target.value))}
+                className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
+              />
+            </label>
           </div>
-        </div>
+        </AdminCard>
+
+        <AdminCard className="p-5">
+          <div className="mb-4 flex items-center gap-2">
+            <Shield size={18} className="text-[#006E2A]" />
+            <h2 className="m-0 text-[16px] font-bold text-[#141D23]">Compliance Toggles</h2>
+          </div>
+          <div className="flex flex-col gap-3">
+            <label className="flex cursor-pointer items-center justify-between rounded-[12px] border border-[#E6EFF8] bg-[#F6FAFF] p-3.5">
+              <div>
+                <p className="m-0 text-[13px] font-semibold text-[#141D23]">Require EB Bill for Host KYC</p>
+                <p className="mt-0.5 mb-0 text-[11px] text-[#47464A]">Enforce electricity consumer check before approval</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(settings?.requireEbBillKyc)}
+                onChange={(e) => updateField('requireEbBillKyc', e.target.checked)}
+                className="size-4 accent-[#006E2A]"
+              />
+            </label>
+
+            <label className="flex cursor-pointer items-center justify-between rounded-[12px] border border-[#E6EFF8] bg-[#F6FAFF] p-3.5">
+              <div>
+                <p className="m-0 text-[13px] font-semibold text-[#141D23]">Global Maintenance Mode</p>
+                <p className="mt-0.5 mb-0 text-[11px] text-[#47464A]">Temporarily pause new driver reservations</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(settings?.maintenanceMode)}
+                onChange={(e) => updateField('maintenanceMode', e.target.checked)}
+                className="size-4 accent-[#BA1A1A]"
+              />
+            </label>
+          </div>
+        </AdminCard>
       </div>
     </div>
   )
 }
-

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { CircleHelp, LogOut, Zap, Ticket, Truck, Home, ShieldCheck, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { CircleHelp, LogOut, Zap, Ticket, Home, ShieldCheck, CheckCircle2, AlertTriangle } from 'lucide-react'
 import Brand from './Brand'
 import { useAuth } from '@/context/AuthContext'
 import VerificationModal from '@/components/auth/VerificationModal'
@@ -10,14 +10,6 @@ export default function Topbar({ view, onNavigate, onLogout }) {
   const { user, logout, getInitials } = useAuth()
   const [showVerifyModal, setShowVerifyModal] = useState(false)
   const getRoleBadge = () => {
-    if (view === 'fleet') {
-      return (
-        <div className="active-role-pill fleet">
-          <Truck size={13} />
-          <span>Fleet Manager (UPS)</span>
-        </div>
-      )
-    }
     if (view === 'host') {
       return (
         <div className="active-role-pill host">
@@ -60,7 +52,6 @@ export default function Topbar({ view, onNavigate, onLogout }) {
   }
 
   const getHomePath = () => {
-    if (view === 'fleet') return '/fleet'
     if (view === 'host') return '/host'
     if (view === 'admin') return '/admin'
     if (view === 'booking') return '/booking'
@@ -158,8 +149,6 @@ export default function Topbar({ view, onNavigate, onLogout }) {
           >
             {user?.fullName
               ? getInitials(user.fullName)
-              : view === 'fleet'
-              ? 'UPS'
               : view === 'host'
               ? 'HP'
               : view === 'admin'

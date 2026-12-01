@@ -1,18 +1,17 @@
 'use client'
 
-import { Car, Home, Truck, ShieldCheck, Sparkles, Loader2 } from 'lucide-react'
+import { Car, Home, ShieldCheck, Sparkles, Loader2 } from 'lucide-react'
 
 const ROLE_ICONS = {
   driver: Car,
   host: Home,
-  fleet: Truck,
   admin: ShieldCheck,
 }
 
 /**
  * DemoAccessPanel — one-click demo sign-in for every portal.
  * Uses the pre-seeded demo credentials that the backend already accepts
- * (email + Quick PIN) so drivers, hosts, fleet managers and admins can be
+ * (email + Quick PIN) so drivers, hosts and admins can be
  * explored without registering a real account.
  *
  * Props:

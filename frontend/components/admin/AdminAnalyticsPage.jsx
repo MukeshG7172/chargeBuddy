@@ -1,245 +1,232 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
+import { BarChart3, MapPin, Zap } from 'lucide-react'
+import { apiGet } from '@/lib/api'
 import {
-  BarChart3,
-  TrendingUp,
-  MapPin,
-  Calendar,
-  Zap,
-  ArrowUpRight,
-  ShieldCheck,
-  AlertTriangle,
-} from 'lucide-react'
+  AdminCard,
+  AdminPageHeader,
+  AdminSkyPanel,
+  CONNECTOR_LABELS,
+  DEFAULT_PAGE_SIZE,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Pagination,
+  StatusPill,
+  formatRupees,
+} from '@/components/admin/adminShared'
 
 export default function AdminAnalyticsPage() {
-  const [dateRange, setDateRange] = useState('30d')
+  const [range, setRange] = useState('30d')
+  const [page, setPage] = useState(1)
 
-  // Chennai Grid Cells Supply vs Demand data
-  const gridCells = [
-    { cell: 'OMR Sholinganallur', searches: 1420, chargers: 4, gapRatio: '355 : 1', risk: 'CRITICAL', incentive: '₹2,500' },
-    { cell: 'Velachery Station Area', searches: 980, chargers: 5, gapRatio: '196 : 1', risk: 'HIGH', incentive: '₹2,000' },
-    { cell: 'Porur Junction', searches: 840, chargers: 3, gapRatio: '280 : 1', risk: 'CRITICAL', incentive: '₹2,500' },
-    { cell: 'Guindy Industrial Estate', searches: 710, chargers: 6, gapRatio: '118 : 1', risk: 'MODERATE', incentive: '₹1,500' },
-    { cell: 'T. Nagar Commercial', searches: 1250, chargers: 9, gapRatio: '138 : 1', risk: 'HIGH', incentive: '₹1,500' },
-    { cell: 'Tambaram East', searches: 620, chargers: 3, gapRatio: '206 : 1', risk: 'HIGH', incentive: '₹2,000' },
-    { cell: 'Anna Nagar West', searches: 890, chargers: 8, gapRatio: '111 : 1', risk: 'MODERATE', incentive: '₹1,000' },
-    { cell: 'Adyar Besant Nagar', searches: 540, chargers: 7, gapRatio: '77 : 1', risk: 'BALANCED', incentive: '₹500' },
-  ]
+  const [stationList, setStationList] = useState([])
+  const [pagination, setPagination] = useState(null)
+  const [meta, setMeta] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-  const hourlyDistribution = [
-    { hour: '06:00', pct: 12 },
-    { hour: '08:00', pct: 35 },
-    { hour: '10:00', pct: 48 },
-    { hour: '12:00', pct: 55 },
-    { hour: '14:00', pct: 42 },
-    { hour: '16:00', pct: 68 },
-    { hour: '18:00', pct: 94 },
-    { hour: '20:00', pct: 88 },
-    { hour: '22:00', pct: 50 },
-    { hour: '00:00', pct: 22 },
-  ]
+  const handleRangeChange = (nextRange) => {
+    setRange(nextRange)
+    setPage(1)
+  }
+
+  const loadAnalytics = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiGet(`/admin/analytics?range=${range}&page=${page}&limit=${DEFAULT_PAGE_SIZE}`)
+      setStationList(Array.isArray(res?.data) ? res.data : [])
+      setPagination(res?.pagination || null)
+      if (res?.meta) setMeta(res.meta)
+    } catch (err) {
+      setError(err.message || 'Unable to load analytics telemetry')
+    } finally {
+      setLoading(false)
+    }
+  }, [range, page])
+
+  useEffect(() => {
+    loadAnalytics()
+  }, [loadAnalytics])
+
+  const hourlyLoad = meta?.hourlyLoad || []
+  const connectorCounts = meta?.connectorCounts || {}
 
   return (
-    <div style={{ maxWidth: '1240px', margin: '0 auto' }}>
-      {/* Title & Date Range */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: 600, color: '#1E1915', margin: '0 0 4px 0' }}>
-            Grid Analytics & Demand Heat Map
-          </h1>
-          <p style={{ fontSize: '13px', color: '#6F665D', margin: 0 }}>
-            Macro telemetry, community charger utilization and localized geographic supply bottlenecks.
-          </p>
-        </div>
-
-        <div style={{ display: 'flex', gap: '6px', background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '6px', padding: '3px' }}>
-          {['7d', '30d', '90d', 'all'].map((r) => (
-            <button
-              key={r}
-              onClick={() => setDateRange(r)}
-              style={{
-                height: '28px',
-                padding: '0 12px',
-                border: 'none',
-                borderRadius: '4px',
-                background: dateRange === r ? '#3A271C' : 'transparent',
-                color: dateRange === r ? '#ffffff' : '#6F665D',
-                fontWeight: 600,
-                fontSize: '12px',
-                cursor: 'pointer',
-              }}
-            >
-              {r.toUpperCase()}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: '16px',
-          marginBottom: '20px',
-        }}
-      >
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '16px' }}>
-          <div style={{ fontSize: '12px', color: '#6F665D', marginBottom: '4px' }}>Gross Merchandise Value</div>
-          <div style={{ fontSize: '22px', fontWeight: 600, color: '#1E1915', fontVariantNumeric: 'tabular-nums' }}>
-            ₹14,80,200
-          </div>
-          <div style={{ fontSize: '11px', color: '#2E7D4F', marginTop: '4px', fontWeight: 500 }}>
-            +18.4% vs previous period
-          </div>
-        </div>
-
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '16px' }}>
-          <div style={{ fontSize: '12px', color: '#6F665D', marginBottom: '4px' }}>Platform Net Commission</div>
-          <div style={{ fontSize: '22px', fontWeight: 600, color: '#1E1915', fontVariantNumeric: 'tabular-nums' }}>
-            ₹1,77,624
-          </div>
-          <div style={{ fontSize: '11px', color: '#2E7D4F', marginTop: '4px', fontWeight: 500 }}>
-            12.0% blended take-rate
-          </div>
-        </div>
-
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '16px' }}>
-          <div style={{ fontSize: '12px', color: '#6F665D', marginBottom: '4px' }}>Energy Delivered (kWh)</div>
-          <div style={{ fontSize: '22px', fontWeight: 600, color: '#1E1915', fontVariantNumeric: 'tabular-nums' }}>
-            92,512 kWh
-          </div>
-          <div style={{ fontSize: '11px', color: '#6F665D', marginTop: '4px' }}>
-            ~74 tonnes CO2 prevented
-          </div>
-        </div>
-
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '16px' }}>
-          <div style={{ fontSize: '12px', color: '#6F665D', marginBottom: '4px' }}>Network Utilization</div>
-          <div style={{ fontSize: '22px', fontWeight: 600, color: '#1E1915', fontVariantNumeric: 'tabular-nums' }}>
-            68.4%
-          </div>
-          <div style={{ fontSize: '11px', color: '#2E7D4F', marginTop: '4px', fontWeight: 500 }}>
-            +6.2% peak saturation
-          </div>
-        </div>
-      </div>
-
-      {/* Hourly Demand Profile */}
-      <div
-        style={{
-          background: '#ffffff',
-          border: '1px solid #E4DED5',
-          borderRadius: '8px',
-          padding: '20px',
-          marginBottom: '20px',
-        }}
-      >
-        <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '4px', color: '#1E1915' }}>
-          Network Load & Driver Demand Profile (24-Hour Curve)
-        </h3>
-        <p style={{ fontSize: '12px', color: '#6F665D', margin: '0 0 20px 0' }}>
-          Peak demand occurs between 18:00 and 21:00 as drivers recharge upon returning home or concluding shifts.
-        </p>
-
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: '16px', height: '140px', borderBottom: '1px solid #E4DED5', paddingBottom: '8px' }}>
-          {hourlyDistribution.map((h) => (
-            <div key={h.hour} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
-              <span style={{ fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: h.pct > 80 ? '#9B2C1F' : '#3A271C' }}>
-                {h.pct}%
-              </span>
-              <div
-                style={{
-                  width: '100%',
-                  background: h.pct > 80 ? '#F0A500' : '#3A271C',
-                  height: `${h.pct}%`,
-                  borderRadius: '4px 4px 0 0',
-                }}
-              />
-              <span style={{ fontSize: '11px', color: '#6F665D', marginTop: '8px' }}>{h.hour}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Underserved Grid Cells Supply-Demand Bottleneck Table */}
-      <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', overflow: 'hidden' }}>
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid #E4DED5', background: '#F6F3EE' }}>
-          <h3 style={{ fontSize: '15px', fontWeight: 600, margin: '0 0 4px 0', color: '#1E1915' }}>
-            Top Under-Served Chennai Micro-Markets (Host Expansion Targets)
-          </h3>
-          <p style={{ fontSize: '12px', color: '#6F665D', margin: 0 }}>
-            Geographic areas with the highest unmet driver search requests and proposed host onboarding bounty.
-          </p>
-        </div>
-
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-          <thead>
-            <tr style={{ background: '#ffffff', borderBottom: '1px solid #E4DED5', color: '#6F665D' }}>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Micro-Market Locality</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Daily Driver Searches</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Active Chargers</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Deficit Ratio</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600 }}>Bottleneck Severity</th>
-              <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Host Bounty</th>
-            </tr>
-          </thead>
-          <tbody>
-            {gridCells.map((cell) => (
-              <tr key={cell.cell} style={{ borderBottom: '1px solid #E4DED5' }}>
-                <td style={{ padding: '12px 16px', fontWeight: 600, color: '#3A271C' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <MapPin size={14} color="#6F665D" />
-                    <span>{cell.cell}</span>
-                  </div>
-                </td>
-                <td style={{ padding: '12px 16px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                  {cell.searches.toLocaleString('en-IN')}
-                </td>
-                <td style={{ padding: '12px 16px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
-                  {cell.chargers}
-                </td>
-                <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                  {cell.gapRatio}
-                </td>
-                <td style={{ padding: '12px 16px' }}>
-                  <span
-                    style={{
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: '4px',
-                      background:
-                        cell.risk === 'CRITICAL'
-                          ? '#FDE8E8'
-                          : cell.risk === 'HIGH'
-                          ? '#FFF4E5'
-                          : cell.risk === 'MODERATE'
-                          ? '#F0EFEA'
-                          : '#EBF5EE',
-                      color:
-                        cell.risk === 'CRITICAL'
-                          ? '#9B2C1F'
-                          : cell.risk === 'HIGH'
-                          ? '#9A5B00'
-                          : cell.risk === 'MODERATE'
-                          ? '#6F665D'
-                          : '#2E7D4F',
-                    }}
-                  >
-                    {cell.risk}
-                  </span>
-                </td>
-                <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600, color: '#2E7D4F', fontVariantNumeric: 'tabular-nums' }}>
-                  {cell.incentive}
-                </td>
-              </tr>
+    <div className="flex flex-col gap-5">
+      <AdminPageHeader
+        eyebrow="NETWORK INTELLIGENCE"
+        title="Grid Analytics & Station Load"
+        subtitle="Real-time utilization, hourly demand distribution, and connector supply balance."
+        actions={
+          <div className="inline-flex rounded-[10px] border border-[#DBE4ED] bg-white p-1">
+            {['7d', '30d', '90d', 'all'].map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => handleRangeChange(r)}
+                className={`h-8 rounded-[7px] border-0 px-3 text-[12px] font-semibold uppercase ${
+                  range === r ? 'bg-[#1B1B1D] text-white' : 'bg-transparent text-[#47464A]'
+                }`}
+              >
+                {r}
+              </button>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </div>
+        }
+      />
+
+      {loading && !meta ? (
+        <LoadingState label="Computing live grid analytics…" />
+      ) : error && !meta ? (
+        <ErrorState message={error} onRetry={loadAnalytics} />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <AdminCard className="p-4" glow>
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Gross Merchandise Value</p>
+              <p className="mt-2 mb-0 text-[24px] font-bold text-[#141D23] tabular-nums">
+                {formatRupees(meta?.gmv)}
+              </p>
+              <p className="mt-1 mb-0 text-[12px] text-[#006E2A]">
+                Net fee ({meta?.commissionPct ?? 12}%): {formatRupees(meta?.netCommission)}
+              </p>
+            </AdminCard>
+
+            <AdminCard className="p-4">
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Energy Delivered</p>
+              <p className="mt-2 mb-0 text-[24px] font-bold text-[#141D23] tabular-nums">
+                {Number(meta?.energyDeliveredKwh || 0).toLocaleString('en-IN')} kWh
+              </p>
+              <p className="mt-1 mb-0 text-[12px] text-[#47464A]">
+                ~{Number(meta?.co2SavedKg || 0).toLocaleString('en-IN')} kg CO₂ abated
+              </p>
+            </AdminCard>
+
+            <AdminCard className="p-4">
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Network Utilization</p>
+              <p className="mt-2 mb-0 text-[24px] font-bold text-[#006E2A] tabular-nums">
+                {meta?.networkUtilizationPct ?? 0}%
+              </p>
+              <p className="mt-1 mb-0 text-[12px] text-[#47464A]">Booking density across stations</p>
+            </AdminCard>
+
+            <AdminCard className="p-4">
+              <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Active Infrastructure</p>
+              <p className="mt-2 mb-0 text-[24px] font-bold text-[#141D23] tabular-nums">
+                {meta?.activeChargers ?? 0} / {meta?.totalChargers ?? 0}
+              </p>
+              <p className="mt-1 mb-0 text-[12px] text-[#47464A]">Stations online in period</p>
+            </AdminCard>
+          </div>
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <AdminCard className="p-5 lg:col-span-7">
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h2 className="m-0 text-[16px] font-bold text-[#141D23]">Hourly Grid Demand</h2>
+                  <p className="mt-0.5 mb-0 text-[12px] text-[#47464A]">
+                    Reservation start times bucketed across 2-hour windows
+                  </p>
+                </div>
+                <BarChart3 size={18} className="text-[#006E2A]" />
+              </div>
+
+              <div className="flex h-48 items-end gap-2 pt-4">
+                {hourlyLoad.map((h) => (
+                  <div key={h.hour} className="flex flex-1 flex-col items-center gap-2">
+                    <div className="flex h-36 w-full items-end justify-center">
+                      <div
+                        title={`${h.hour}: ${h.count} bookings`}
+                        style={{ height: `${Math.max(h.count > 0 ? 14 : 6, h.pct)}%` }}
+                        className="w-full max-w-[28px] rounded-t-[6px] bg-[#006E2A]"
+                      />
+                    </div>
+                    <span className="text-[10px] font-semibold text-[#47464A]">{h.hour}</span>
+                  </div>
+                ))}
+              </div>
+            </AdminCard>
+
+            <AdminCard className="p-5 lg:col-span-5">
+              <h2 className="m-0 text-[16px] font-bold text-[#141D23]">Connector Hardware Mix</h2>
+              <p className="mt-0.5 mb-4 text-[12px] text-[#47464A]">
+                Distribution of live charging plugs by hardware standard
+              </p>
+              <div className="flex flex-col gap-3">
+                {Object.keys(connectorCounts).length === 0 ? (
+                  <EmptyState icon={Zap} title="No connectors registered" />
+                ) : (
+                  Object.entries(connectorCounts).map(([type, count]) => (
+                    <AdminSkyPanel key={type} className="flex items-center justify-between px-4 py-3">
+                      <span className="text-[13px] font-semibold text-[#141D23]">
+                        {CONNECTOR_LABELS[type] || type}
+                      </span>
+                      <span className="rounded-full bg-white px-3 py-1 text-[12px] font-bold text-[#006E2A] tabular-nums">
+                        {count} station{count === 1 ? '' : 's'}
+                      </span>
+                    </AdminSkyPanel>
+                  ))
+                )}
+              </div>
+            </AdminCard>
+          </div>
+
+          <div className={`flex flex-col gap-4 transition-opacity ${loading ? 'opacity-60' : 'opacity-100'}`}>
+            <AdminCard className="overflow-hidden">
+              <div className="border-b border-[#E6EFF8] px-5 py-4">
+                <h2 className="m-0 text-[16px] font-bold text-[#141D23]">
+                  Station Demand & Utilization Ranking
+                </h2>
+              </div>
+              {stationList.length === 0 ? (
+                <EmptyState icon={MapPin} title="No station metrics available" />
+              ) : (
+                <div className="admin-scroll overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-[13px]">
+                    <thead>
+                      <tr className="border-b border-[#E6EFF8] bg-[#ECF5FE]/70 text-[11px] font-semibold text-[#47464A] uppercase">
+                        <th className="px-4 py-3.5">Station</th>
+                        <th className="px-4 py-3.5">Power</th>
+                        <th className="px-4 py-3.5">Bookings</th>
+                        <th className="px-4 py-3.5">Demand Tier</th>
+                        <th className="px-4 py-3.5">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6EFF8]">
+                      {stationList.map((s) => (
+                        <tr key={s.chargerId} className="hover:bg-[#F6FAFF]">
+                          <td className="px-4 py-3.5">
+                            <p className="m-0 font-semibold text-[#141D23]">{s.title}</p>
+                            <p className="mt-0.5 mb-0 text-[11px] text-[#47464A]">{s.address}</p>
+                          </td>
+                          <td className="px-4 py-3.5 font-medium">{s.powerOutputKw} kW</td>
+                          <td className="px-4 py-3.5 font-bold text-[#141D23] tabular-nums">{s.bookingsCount}</td>
+                          <td className="px-4 py-3.5">
+                            <StatusPill status={s.loadTier} />
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusPill status={s.status} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </AdminCard>
+
+            <Pagination
+              pagination={pagination}
+              onPageChange={setPage}
+              loading={loading}
+              itemLabel="stations"
+            />
+          </div>
+        </>
+      )}
     </div>
   )
 }
-

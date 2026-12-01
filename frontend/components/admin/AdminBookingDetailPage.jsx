@@ -1,484 +1,234 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { AlertOctagon, ArrowLeft, Ban } from 'lucide-react'
+import { apiGet, apiPost } from '@/lib/api'
 import {
-  ArrowLeft,
-  CalendarCheck,
-  User,
-  Zap,
-  MapPin,
-  Clock,
-  CreditCard,
-  AlertOctagon,
-  ShieldAlert,
-  Ban,
-  CheckCircle2,
-  FileText,
-  AlertTriangle,
-} from 'lucide-react'
-import {
-  mockAdminBookings,
-  mockAdminAuditLog,
-} from '@/src/mocks/admin'
+  AdminCard,
+  AdminPageHeader,
+  AdminSkyPanel,
+  ErrorState,
+  LoadingState,
+  ModalShell,
+  StatusPill,
+  formatDateTime,
+  formatRupees,
+} from '@/components/admin/adminShared'
 
 export default function AdminBookingDetailPage({ bookingId, onShowToast }) {
   const router = useRouter()
-  const booking = mockAdminBookings.find((b) => b.id === bookingId) || mockAdminBookings[0]
-  const [currentBooking, setCurrentBooking] = useState(booking)
-
-  // Cancel modal state
+  const [booking, setBooking] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [showCancelModal, setShowCancelModal] = useState(false)
-  const [cancelReason, setCancelReason] = useState('Host access denial / No-show')
-  const [cancelOtherText, setCancelOtherText] = useState('')
+  const [cancelReason, setCancelReason] = useState('Host access issue or hardware outage')
   const [refundChoice, setRefundChoice] = useState('FULL')
+  const [submitting, setSubmitting] = useState(false)
 
-  const handleConfirmForceCancel = () => {
-    const finalReason = cancelReason === 'Other' ? cancelOtherText : cancelReason
-    if (cancelReason === 'Other' && cancelOtherText.trim().length < 10) return
+  const loadDetail = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiGet(`/admin/bookings/${bookingId}`)
+      setBooking(res?.data || res)
+    } catch (err) {
+      setError(err.message || 'Unable to load booking detail')
+    } finally {
+      setLoading(false)
+    }
+  }, [bookingId])
 
-    const auditId = `AUD-${Math.floor(1000 + Math.random() * 9000)}`
-    mockAdminAuditLog.unshift({
-      id: auditId,
-      timestamp: new Date().toISOString(),
-      adminName: 'Admin (You)',
-      action: 'BOOKING_FORCE_CANCELLED',
-      targetEntity: `Booking #${currentBooking.id}`,
-      reason: `${finalReason} [Refund: ${refundChoice}]`,
-    })
+  useEffect(() => {
+    loadDetail()
+  }, [loadDetail])
 
-    currentBooking.status = 'Cancelled'
-    setCurrentBooking({ ...currentBooking, status: 'Cancelled' })
-    setShowCancelModal(false)
-
-    if (onShowToast) {
-      onShowToast({
-        type: 'success',
-        message: `Booking ${currentBooking.id} force-cancelled. ${refundChoice === 'FULL' ? '100% refund credited.' : ''}`,
-        auditId,
+  const handleForceCancel = async () => {
+    setSubmitting(true)
+    try {
+      const res = await apiPost(`/admin/bookings/${bookingId}/cancel`, {
+        reason: cancelReason,
+        refundChoice,
       })
+      const updated = res?.data || res
+      setBooking(updated)
+      setShowCancelModal(false)
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: `Booking cancelled${refundChoice === 'FULL' ? ' with full wallet refund' : ''}`,
+          auditId: updated?.auditId,
+        })
+      }
+    } catch (err) {
+      if (onShowToast) onShowToast({ type: 'error', message: err.message })
+    } finally {
+      setSubmitting(false)
     }
   }
 
+  if (loading) return <LoadingState label="Loading reservation dossier…" />
+  if (error || !booking) return <ErrorState message={error} onRetry={loadDetail} />
+
+  const canCancel = booking.status !== 'CANCELLED' && booking.status !== 'COMPLETED'
+
   return (
-    <div style={{ maxWidth: '1240px', margin: '0 auto' }}>
-      {/* Back button */}
+    <div className="flex flex-col gap-5">
       <button
+        type="button"
         onClick={() => router.push('/admin/bookings')}
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          background: 'none',
-          border: 'none',
-          color: '#6F665D',
-          fontSize: '13px',
-          fontWeight: 500,
-          cursor: 'pointer',
-          padding: '0 0 16px 0',
-        }}
+        className="inline-flex w-fit items-center gap-1.5 border-0 bg-transparent p-0 text-[13px] font-semibold text-[#47464A] hover:text-[#141D23]"
       >
-        <ArrowLeft size={16} /> Back to Bookings ledger
+        <ArrowLeft size={16} /> Back to Bookings Ledger
       </button>
 
-      {/* Disputed warning banner if applicable */}
-      {currentBooking.isDisputed && (
-        <div
-          style={{
-            background: '#FDE8E8',
-            border: '1px solid #9B2C1F',
-            borderRadius: '8px',
-            padding: '14px 18px',
-            marginBottom: '20px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <AlertOctagon size={20} color="#9B2C1F" />
-            <div>
-              <strong style={{ color: '#9B2C1F', fontSize: '14px' }}>Active Dispute Escalated</strong>
-              <div style={{ fontSize: '12px', color: '#6F665D' }}>
-                Driver filed dispute alleging charger power interruption. Ticket is under SLA review.
-              </div>
-            </div>
+      {booking.isDisputed && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#BA1A1A]/30 bg-[#FFDAD6]/50 p-4">
+          <div className="flex items-center gap-2.5 text-[#BA1A1A]">
+            <AlertOctagon size={20} />
+            <span className="text-[13px] font-bold">
+              Active dispute open for this reservation — review arbitration queue before settling.
+            </span>
           </div>
           <button
+            type="button"
             onClick={() => router.push('/admin/disputes')}
-            style={{
-              height: '32px',
-              padding: '0 12px',
-              borderRadius: '6px',
-              border: 'none',
-              background: '#9B2C1F',
-              color: '#ffffff',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
+            className="h-9 rounded-[8px] border-0 bg-[#BA1A1A] px-3.5 text-[12px] font-semibold text-white"
           >
-            Inspect Dispute Case
+            Go to Disputes
           </button>
         </div>
       )}
 
-      {/* Header Card */}
-      <div
-        style={{
-          background: '#ffffff',
-          border: '1px solid #E4DED5',
-          borderRadius: '8px',
-          padding: '24px',
-          marginBottom: '20px',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '8px' }}>
-              <h1 style={{ fontSize: '24px', fontWeight: 600, color: '#1E1915', margin: 0 }}>
-                Booking {currentBooking.id}
-              </h1>
-              <span
-                style={{
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  padding: '3px 8px',
-                  borderRadius: '4px',
-                  background:
-                    currentBooking.status === 'Completed'
-                      ? '#EBF5EE'
-                      : currentBooking.status === 'Charging'
-                      ? '#EAF0F6'
-                      : currentBooking.status === 'Cancelled'
-                      ? '#FDE8E8'
-                      : '#FFF4E5',
-                  color:
-                    currentBooking.status === 'Completed'
-                      ? '#2E7D4F'
-                      : currentBooking.status === 'Charging'
-                      ? '#1A56DB'
-                      : currentBooking.status === 'Cancelled'
-                      ? '#9B2C1F'
-                      : '#9A5B00',
-                }}
-              >
-                {currentBooking.status}
-              </span>
-            </div>
-
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '20px', fontSize: '13px', color: '#6F665D' }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                <Clock size={14} /> Slot: {currentBooking.startTime} ({currentBooking.duration || '2 hours'})
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                <CreditCard size={14} /> Total: ₹{currentBooking.amount} (Settled via UPI)
-              </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                <FileText size={14} /> Gate OTP: <strong>{currentBooking.otp || '5921'}</strong>
-              </span>
-            </div>
-          </div>
-
-          {/* Force Cancel Action */}
-          <div>
-            {currentBooking.status !== 'Cancelled' && (
-              <button
-                onClick={() => setShowCancelModal(true)}
-                style={{
-                  height: '36px',
-                  padding: '0 16px',
-                  borderRadius: '6px',
-                  border: '1px solid #9B2C1F',
-                  background: '#ffffff',
-                  color: '#9B2C1F',
-                  fontWeight: 600,
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                }}
-              >
-                <Ban size={15} /> Force-Cancel Booking
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Driver vs Host Two-Card Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '20px', marginBottom: '20px' }}>
-        {/* Driver Card */}
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#1E1915', margin: 0 }}>Driver Details</h3>
-            <span style={{ fontSize: '11px', fontWeight: 600, background: '#F6F3EE', padding: '2px 8px', borderRadius: '4px' }}>
-              DRIVER
-            </span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#6F665D' }}>Full Name</span>
-              <span style={{ fontWeight: 600 }}>{currentBooking.driverName}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#6F665D' }}>Phone Number</span>
-              <span>{currentBooking.driverPhone || '+91 98401 22891'}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#6F665D' }}>EV Registered</span>
-              <span style={{ fontWeight: 500 }}>Tata Nexon EV MAX (TN-09-CB-1920)</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Host Card */}
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '20px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <h3 style={{ fontSize: '15px', fontWeight: 600, color: '#1E1915', margin: 0 }}>Host Station</h3>
-            <span style={{ fontSize: '11px', fontWeight: 600, background: '#EBF5EE', color: '#2E7D4F', padding: '2px 8px', borderRadius: '4px' }}>
-              HOST
-            </span>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#6F665D' }}>Host Name</span>
-              <span style={{ fontWeight: 600 }}>{currentBooking.hostName}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#6F665D' }}>Station Name</span>
-              <span style={{ fontWeight: 500 }}>{currentBooking.chargerName}</span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#6F665D' }}>Location</span>
-              <span style={{ color: '#6F665D' }}>Velachery, Chennai</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Session Progress Timeline */}
-      <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '20px', marginBottom: '20px' }}>
-        <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '20px', color: '#1E1915' }}>
-          Session Progress & Verification Log
-        </h3>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px' }}>
-          <div style={{ borderLeft: '3px solid #2E7D4F', paddingLeft: '12px' }}>
-            <div style={{ fontSize: '11px', color: '#2E7D4F', fontWeight: 600 }}>STEP 1 · COMPLETED</div>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginTop: '2px' }}>Slot Booked & Paid</div>
-            <div style={{ fontSize: '11px', color: '#6F665D' }}>UPI Transaction Confirmed</div>
-          </div>
-
-          <div style={{ borderLeft: '3px solid #2E7D4F', paddingLeft: '12px' }}>
-            <div style={{ fontSize: '11px', color: '#2E7D4F', fontWeight: 600 }}>STEP 2 · COMPLETED</div>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginTop: '2px' }}>Gate OTP Check-in</div>
-            <div style={{ fontSize: '11px', color: '#6F665D' }}>Code 5921 verified by Host</div>
-          </div>
-
-          <div style={{ borderLeft: '3px solid #2E7D4F', paddingLeft: '12px' }}>
-            <div style={{ fontSize: '11px', color: '#2E7D4F', fontWeight: 600 }}>STEP 3 · COMPLETED</div>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginTop: '2px' }}>Power Flow Initiated</div>
-            <div style={{ fontSize: '11px', color: '#6F665D' }}>7.4 kW AC Gun locked</div>
-          </div>
-
-          <div
-            style={{
-              borderLeft: `3px solid ${currentBooking.status === 'Completed' ? '#2E7D4F' : '#E4DED5'}`,
-              paddingLeft: '12px',
-            }}
-          >
-            <div
-              style={{
-                fontSize: '11px',
-                color: currentBooking.status === 'Completed' ? '#2E7D4F' : '#6F665D',
-                fontWeight: 600,
-              }}
+      <AdminPageHeader
+        eyebrow={`BOOKING • ${booking.id}`}
+        title={booking.chargerName}
+        subtitle={`${booking.driverName} (${booking.driverEmail}) → Host: ${booking.hostName}`}
+        badge={<StatusPill status={booking.status} />}
+        actions={
+          canCancel && (
+            <button
+              type="button"
+              onClick={() => setShowCancelModal(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-[#BA1A1A]/20 bg-[#FFDAD6]/50 px-4 text-[13px] font-semibold text-[#BA1A1A]"
             >
-              STEP 4 · {currentBooking.status === 'Completed' ? 'COMPLETED' : 'IN PROGRESS'}
-            </div>
-            <div style={{ fontSize: '13px', fontWeight: 600, marginTop: '2px' }}>Settlement & Payout</div>
-            <div style={{ fontSize: '11px', color: '#6F665D' }}>Disbursed to Host wallet</div>
-          </div>
-        </div>
-      </div>
+              <Ban size={15} /> Force Cancel & Refund
+            </button>
+          )
+        }
+      />
 
-      {/* Financial Settlement Breakdown */}
-      <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', padding: '20px' }}>
-        <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '16px', color: '#1E1915' }}>
-          Settlement Breakdown
-        </h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #F6F3EE', paddingBottom: '8px' }}>
-            <span style={{ color: '#6F665D' }}>Energy Base Cost (14.2 kWh @ ₹16/kWh)</span>
-            <span style={{ fontWeight: 600 }}>₹227.20</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #F6F3EE', paddingBottom: '8px' }}>
-            <span style={{ color: '#6F665D' }}>ChargeBuddy Platform Convenience Fee (12%)</span>
-            <span style={{ fontWeight: 600 }}>₹27.26</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #F6F3EE', paddingBottom: '8px' }}>
-            <span style={{ color: '#6F665D' }}>Applicable GST (18%)</span>
-            <span style={{ fontWeight: 600 }}>₹4.90</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #E4DED5', padding: '8px 0', fontSize: '14px' }}>
-            <span style={{ fontWeight: 600 }}>Total Driver Charge</span>
-            <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>₹{currentBooking.amount}</span>
-          </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '4px', color: '#2E7D4F' }}>
-            <span style={{ fontWeight: 500 }}>Host Net Payout (Direct Bank Transfer)</span>
-            <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-              ₹{Math.round(currentBooking.amount * 0.88)}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Force Cancel Modal */}
-      {showCancelModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(30, 25, 21, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: '8px',
-              maxWidth: '520px',
-              width: '100%',
-              padding: '24px',
-              border: '1px solid #E4DED5',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#9B2C1F', marginBottom: '16px' }}>
-              <ShieldAlert size={24} />
-              <h2 style={{ fontSize: '18px', fontWeight: 600, margin: 0 }}>Force-Cancel Reservation</h2>
-            </div>
-
-            <p style={{ fontSize: '14px', color: '#6F665D', lineHeight: 1.5, marginBottom: '16px' }}>
-              Are you sure you want to administratively terminate Booking <strong>#{currentBooking.id}</strong>?
+      <AdminCard className="p-5" glow>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <AdminSkyPanel className="p-3.5">
+            <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Start Time</p>
+            <p className="mt-1 mb-0 text-[14px] font-bold text-[#141D23]">
+              {formatDateTime(booking.startTime)}
             </p>
+          </AdminSkyPanel>
+          <AdminSkyPanel className="p-3.5">
+            <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">End Time</p>
+            <p className="mt-1 mb-0 text-[14px] font-bold text-[#141D23]">
+              {formatDateTime(booking.endTime)}
+            </p>
+          </AdminSkyPanel>
+          <AdminSkyPanel className="p-3.5">
+            <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Energy Delivered</p>
+            <p className="mt-1 mb-0 text-[16px] font-bold text-[#006E2A] tabular-nums">
+              {Number(booking.energyDeliveredKwh || 0).toFixed(2)} kWh
+            </p>
+          </AdminSkyPanel>
+          <AdminSkyPanel className="p-3.5">
+            <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Total Amount</p>
+            <p className="mt-1 mb-0 text-[16px] font-bold text-[#141D23] tabular-nums">
+              {formatRupees(booking.amount)}
+            </p>
+          </AdminSkyPanel>
+        </div>
 
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                Cancellation Reason (Required)
-              </label>
-              <select
-                value={cancelReason}
-                onChange={(e) => setCancelReason(e.target.value)}
-                style={{
-                  width: '100%',
-                  height: '38px',
-                  borderRadius: '6px',
-                  border: '1px solid #E4DED5',
-                  padding: '0 10px',
-                  fontSize: '13px',
-                }}
-              >
-                <option value="Host access denial / No-show">Host access denial / Locked gate / Host no-show</option>
-                <option value="Charger hardware failure">Charger hardware error / Tripped breaker</option>
-                <option value="Driver requested emergency cancellation">Driver emergency / Vehicle breakdown</option>
-                <option value="Dispute resolution">Dispute resolution outcome</option>
-                <option value="Other">Other (specify below)</option>
-              </select>
-
-              {cancelReason === 'Other' && (
-                <div style={{ marginTop: '10px' }}>
-                  <textarea
-                    rows={3}
-                    placeholder="Enter detailed reason (min 10 characters)..."
-                    value={cancelOtherText}
-                    onChange={(e) => setCancelOtherText(e.target.value)}
-                    style={{
-                      width: '100%',
-                      borderRadius: '6px',
-                      border: '1px solid #E4DED5',
-                      padding: '8px 10px',
-                      fontSize: '13px',
-                    }}
-                  />
-                  {cancelOtherText.trim().length < 10 && (
-                    <span style={{ fontSize: '11px', color: '#9B2C1F' }}>
-                      Reason must be at least 10 characters.
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-
-            <div style={{ marginBottom: '20px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                Driver Refund Settlement
-              </label>
-              <div style={{ display: 'flex', gap: '12px' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                  <input
-                    type="radio"
-                    name="refund"
-                    checked={refundChoice === 'FULL'}
-                    onChange={() => setRefundChoice('FULL')}
-                  />
-                  Full 100% Refund (₹{currentBooking.amount})
-                </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                  <input
-                    type="radio"
-                    name="refund"
-                    checked={refundChoice === 'NONE'}
-                    onChange={() => setRefundChoice('NONE')}
-                  />
-                  No Refund (₹0)
-                </label>
+        {booking.payment && (
+          <div className="mt-4 rounded-[12px] border border-[#E6EFF8] bg-[#F6FAFF] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Payment Record</p>
+                <p className="mt-1 mb-0 text-[13px] font-semibold text-[#141D23]">
+                  {booking.payment.method} • {formatRupees(booking.payment.amount)}
+                  {booking.payment.razorpayPaymentId ? ` • Ref ${booking.payment.razorpayPaymentId}` : ''}
+                </p>
               </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                onClick={() => setShowCancelModal(false)}
-                style={{
-                  height: '36px',
-                  padding: '0 16px',
-                  borderRadius: '6px',
-                  border: '1px solid #E4DED5',
-                  background: '#ffffff',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                }}
-              >
-                Go Back
-              </button>
-              <button
-                onClick={handleConfirmForceCancel}
-                disabled={cancelReason === 'Other' && cancelOtherText.trim().length < 10}
-                style={{
-                  height: '36px',
-                  padding: '0 18px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  background: '#9B2C1F',
-                  color: '#ffffff',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  opacity: cancelReason === 'Other' && cancelOtherText.trim().length < 10 ? 0.5 : 1,
-                }}
-              >
-                Confirm Cancellation
-              </button>
+              <StatusPill status={booking.payment.status} />
             </div>
           </div>
+        )}
+      </AdminCard>
+
+      <AdminCard className="p-5">
+        <h2 className="m-0 text-[16px] font-bold text-[#141D23]">Reservation Audit Log</h2>
+        <div className="mt-3 flex flex-col gap-2.5">
+          {(booking.audits || []).length === 0 ? (
+            <p className="m-0 text-[13px] text-[#47464A]">No administrative interventions recorded.</p>
+          ) : (
+            booking.audits.map((a) => (
+              <div key={a.id} className="rounded-[10px] border border-[#E6EFF8] bg-[#F6FAFF] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] font-bold text-[#006E2A]">{a.action}</span>
+                  <span className="text-[11px] text-[#47464A]">{formatDateTime(a.timestamp)}</span>
+                </div>
+                <p className="mt-1 mb-0 text-[12px] text-[#141D23]">{a.reason}</p>
+              </div>
+            ))
+          )}
         </div>
-      )}
+      </AdminCard>
+
+      <ModalShell
+        open={showCancelModal}
+        title="Force Cancel Booking"
+        subtitle="Cancels the active slot and optionally credits the driver's wallet."
+        onClose={() => setShowCancelModal(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowCancelModal(false)}
+              className="h-10 rounded-[10px] border border-[#DBE4ED] bg-white px-4 text-[13px] font-semibold text-[#141D23]"
+            >
+              Keep Booking
+            </button>
+            <button
+              type="button"
+              disabled={submitting || cancelReason.trim().length < 5}
+              onClick={handleForceCancel}
+              className="h-10 rounded-[10px] border-0 bg-[#BA1A1A] px-5 text-[13px] font-bold text-white"
+            >
+              {submitting ? 'Cancelling…' : 'Confirm Force Cancel'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <label className="text-[12px] font-semibold text-[#141D23]">
+            Refund Policy
+            <select
+              value={refundChoice}
+              onChange={(e) => setRefundChoice(e.target.value)}
+              className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-white px-3 text-[13px] text-[#141D23]"
+            >
+              <option value="FULL">Full Wallet Refund ({formatRupees(booking.amount)})</option>
+              <option value="NONE">No Refund</option>
+            </select>
+          </label>
+          <label className="text-[12px] font-semibold text-[#141D23]">
+            Cancellation Justification
+            <textarea
+              rows={3}
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              className="mt-1.5 box-border w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] p-3 text-[13px] text-[#141D23] outline-none"
+            />
+          </label>
+        </div>
+      </ModalShell>
     </div>
   )
 }
-

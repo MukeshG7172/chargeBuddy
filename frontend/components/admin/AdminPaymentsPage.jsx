@@ -1,532 +1,361 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { CreditCard, Plus, RotateCcw } from 'lucide-react'
+import { apiGet, apiPost } from '@/lib/api'
 import {
-  CreditCard,
-  RotateCcw,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowUpRight,
-  Filter,
-  Search,
-  DollarSign,
-  Plus,
-} from 'lucide-react'
-import {
-  mockAdminPayments,
-  mockAdminRefunds,
-  mockAdminPayouts,
-  mockAdminAuditLog,
-} from '@/src/mocks/admin'
+  AdminCard,
+  AdminPageHeader,
+  AdminSkyPanel,
+  DEFAULT_PAGE_SIZE,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  ModalShell,
+  Pagination,
+  StatusPill,
+  formatDateTime,
+  formatRupees,
+} from '@/components/admin/adminShared'
 
 export default function AdminPaymentsPage({ onShowToast }) {
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState('payments') // 'payments', 'refunds', 'payouts'
-  const [payments, setPayments] = useState(mockAdminPayments)
-  const [refunds, setRefunds] = useState(mockAdminRefunds)
-  const [payouts, setPayouts] = useState(mockAdminPayouts)
+  const [activeTab, setActiveTab] = useState('transactions') // 'transactions' | 'payouts' | 'refunds'
+  const [page, setPage] = useState(1)
 
-  // Modals
+  const [rows, setRows] = useState([])
+  const [pagination, setPagination] = useState(null)
+  const [summary, setSummary] = useState({})
+  const [tabCounts, setTabCounts] = useState({ transactions: 0, payouts: 0, refunds: 0 })
+  const [bookings, setBookings] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
   const [showRefundModal, setShowRefundModal] = useState(false)
-  const [refundBookingId, setRefundBookingId] = useState('BK-8102')
-  const [refundAmount, setRefundAmount] = useState('240')
+  const [refundBookingId, setRefundBookingId] = useState('')
+  const [refundAmount, setRefundAmount] = useState('100')
   const [refundReason, setRefundReason] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const [showPayoutModal, setShowPayoutModal] = useState(false)
-  const [selectedPayout, setSelectedPayout] = useState(null)
-  const [utrReference, setUtrReference] = useState('')
+  const handleTabChange = (nextTab) => {
+    setActiveTab(nextTab)
+    setPage(1)
+  }
 
-  // Handle Manual Refund
-  const handleIssueRefund = () => {
-    if (refundReason.trim().length < 10) return
-
-    const auditId = `AUD-${Math.floor(1000 + Math.random() * 9000)}`
-    const newRefundId = `RF-${Math.floor(1000 + Math.random() * 9000)}`
-    const newEntry = {
-      id: newRefundId,
-      bookingId: refundBookingId,
-      recipient: 'Driver (Direct Refund)',
-      amount: Number(refundAmount),
-      reason: refundReason,
-      processedAt: new Date().toISOString(),
-      status: 'Processed',
+  const loadPayments = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await apiGet(`/admin/payments?tab=${activeTab}&page=${page}&limit=${DEFAULT_PAGE_SIZE}`)
+      setRows(Array.isArray(res?.data) ? res.data : [])
+      setPagination(res?.pagination || null)
+      if (res?.meta?.summary) setSummary(res.meta.summary)
+      if (res?.meta?.tabCounts) setTabCounts(res.meta.tabCounts)
+    } catch (err) {
+      setError(err.message || 'Unable to load payments and settlements')
+    } finally {
+      setLoading(false)
     }
+  }, [activeTab, page])
 
-    mockAdminAuditLog.unshift({
-      id: auditId,
-      timestamp: new Date().toISOString(),
-      adminName: 'Admin (You)',
-      action: 'REFUND_ISSUED',
-      targetEntity: `Refund #${newRefundId} for ${refundBookingId}`,
-      reason: `Amount: ₹${refundAmount}. Reason: ${refundReason}`,
-    })
+  useEffect(() => {
+    loadPayments()
+  }, [loadPayments])
 
-    setRefunds([newEntry, ...refunds])
-    setShowRefundModal(false)
-    setRefundReason('')
-
-    if (onShowToast) {
-      onShowToast({
-        type: 'success',
-        message: `Refund of ₹${refundAmount} initiated for ${refundBookingId}`,
-        auditId,
-      })
+  const openRefundModal = async () => {
+    setShowRefundModal(true)
+    if (bookings.length === 0) {
+      try {
+        const bRes = await apiGet('/admin/bookings?status=ALL&page=1&limit=20')
+        const bList = Array.isArray(bRes?.data) ? bRes.data : []
+        setBookings(bList)
+        if (bList.length > 0) setRefundBookingId(bList[0].id)
+      } catch {
+        // ignore
+      }
     }
   }
 
-  // Handle Mark Payout as Paid
-  const handleConfirmPayout = () => {
-    if (utrReference.trim().length < 6 || !selectedPayout) return
-
-    const auditId = `AUD-${Math.floor(1000 + Math.random() * 9000)}`
-    mockAdminAuditLog.unshift({
-      id: auditId,
-      timestamp: new Date().toISOString(),
-      adminName: 'Admin (You)',
-      action: 'PAYOUT_MARKED_PAID',
-      targetEntity: `Payout #${selectedPayout.id} to ${selectedPayout.hostName}`,
-      reason: `UTR Reference: ${utrReference}. Amount: ₹${selectedPayout.amount}`,
-    })
-
-    const updated = payouts.map((p) =>
-      p.id === selectedPayout.id
-        ? { ...p, status: 'Paid', utrReference, paidAt: new Date().toISOString() }
-        : p
-    )
-    setPayouts(updated)
-    setShowPayoutModal(false)
-    setUtrReference('')
-    setSelectedPayout(null)
-
-    if (onShowToast) {
-      onShowToast({
-        type: 'success',
-        message: `Payout of ₹${selectedPayout.amount} marked as PAID`,
-        auditId,
+  const handleIssueRefund = async () => {
+    if (!refundBookingId || Number(refundAmount) <= 0 || refundReason.trim().length < 5) return
+    setSubmitting(true)
+    try {
+      const res = await apiPost('/admin/payments/refund', {
+        bookingId: refundBookingId,
+        amount: Number(refundAmount),
+        reason: refundReason.trim(),
       })
+      setShowRefundModal(false)
+      setRefundReason('')
+      setPage(1)
+      await loadPayments()
+      if (onShowToast) {
+        onShowToast({
+          type: 'success',
+          message: `Refund of ${formatRupees(refundAmount)} credited to driver wallet`,
+          auditId: res?.data?.auditId,
+        })
+      }
+    } catch (err) {
+      if (onShowToast) onShowToast({ type: 'error', message: err.message })
+    } finally {
+      setSubmitting(false)
     }
   }
 
   return (
-    <div style={{ maxWidth: '1240px', margin: '0 auto' }}>
-      {/* Title */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: 600, color: '#1E1915', margin: '0 0 4px 0' }}>
-            Payments & Settlement
-          </h1>
-          <p style={{ fontSize: '13px', color: '#6F665D', margin: 0 }}>
-            Reconcile driver gateway payments, issue manual refunds, and disburse host bank payouts.
-          </p>
-        </div>
-
-        {activeTab === 'refunds' && (
+    <div className="flex flex-col gap-5">
+      <AdminPageHeader
+        eyebrow="FINANCIAL SETTLEMENT"
+        title="Payments & Settlements"
+        subtitle="Reconcile gateway transactions, review host earnings, and issue wallet refunds."
+        actions={
           <button
-            onClick={() => setShowRefundModal(true)}
-            style={{
-              height: '36px',
-              padding: '0 16px',
-              borderRadius: '6px',
-              border: 'none',
-              background: '#F0A500',
-              color: '#1E1915',
-              fontWeight: 600,
-              fontSize: '13px',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-            }}
+            type="button"
+            onClick={openRefundModal}
+            className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border-0 bg-[#1B1B1D] px-4 text-[13px] font-semibold text-white"
           >
-            <Plus size={16} /> Issue Manual Refund
+            <Plus size={15} /> Issue Wallet Refund
           </button>
-        )}
+        }
+      />
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <AdminSkyPanel className="p-4">
+          <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Captured Volume</p>
+          <p className="mt-1.5 mb-0 text-[24px] font-bold text-[#006E2A] tabular-nums">
+            {formatRupees(summary.totalCaptured)}
+          </p>
+        </AdminSkyPanel>
+        <AdminSkyPanel className="p-4">
+          <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Total Records</p>
+          <p className="mt-1.5 mb-0 text-[24px] font-bold text-[#141D23] tabular-nums">
+            {summary.totalTransactions ?? 0}
+          </p>
+        </AdminSkyPanel>
+        <AdminSkyPanel className="p-4">
+          <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Failed Gateway Attempts</p>
+          <p className="mt-1.5 mb-0 text-[24px] font-bold text-[#BA1A1A] tabular-nums">
+            {summary.failedCount ?? 0}
+          </p>
+        </AdminSkyPanel>
       </div>
 
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: '4px', borderBottom: '1px solid #E4DED5', marginBottom: '20px' }}>
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap gap-2">
         {[
-          { key: 'payments', label: `Driver Payments (${payments.length})` },
-          { key: 'refunds', label: `Refunds (${refunds.length})` },
-          { key: 'payouts', label: `Host Payouts (${payouts.length})` },
-        ].map((tab) => (
+          { key: 'transactions', label: `Gateway Transactions (${tabCounts.transactions ?? 0})` },
+          { key: 'payouts', label: `Host Settlements (${tabCounts.payouts ?? 0})` },
+          { key: 'refunds', label: `Refund Audit (${tabCounts.refunds ?? 0})` },
+        ].map((t) => (
           <button
-            key={tab.key}
-            onClick={() => setActiveTab(tab.key)}
-            style={{
-              padding: '10px 18px',
-              border: 'none',
-              background: 'none',
-              borderBottom: activeTab === tab.key ? '2px solid #3A271C' : '2px solid transparent',
-              color: activeTab === tab.key ? '#3A271C' : '#6F665D',
-              fontWeight: activeTab === tab.key ? 600 : 500,
-              fontSize: '14px',
-              cursor: 'pointer',
-            }}
+            key={t.key}
+            type="button"
+            onClick={() => handleTabChange(t.key)}
+            className={`h-10 rounded-full border px-4 text-[13px] font-semibold ${
+              activeTab === t.key
+                ? 'border-[#1B1B1D] bg-[#1B1B1D] text-white'
+                : 'border-[#DBE4ED] bg-white text-[#47464A] hover:bg-[#ECF5FE]'
+            }`}
           >
-            {tab.label}
+            {t.label}
           </button>
         ))}
       </div>
 
-      {/* Tab 1: Driver Payments */}
-      {activeTab === 'payments' && (
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', overflow: 'hidden' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ background: '#F6F3EE', borderBottom: '1px solid #E4DED5', color: '#6F665D' }}>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Txn ID & Gateway Ref</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Booking</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Driver</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Amount</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Method</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payments.map((p) => (
-                <tr key={p.id} style={{ borderBottom: '1px solid #E4DED5' }}>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 600, color: '#3A271C' }}>{p.id}</div>
-                    <div style={{ fontSize: '11px', color: '#6F665D' }}>{p.gatewayRef || 'pay_OQ192Kj102'}</div>
-                  </td>
-                  <td style={{ padding: '12px 16px', fontWeight: 500 }}>{p.bookingId}</td>
-                  <td style={{ padding: '12px 16px' }}>{p.driverName}</td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                    ₹{p.amount}
-                  </td>
-                  <td style={{ padding: '12px 16px', color: '#6F665D' }}>{p.method || 'UPI AutoPay'}</td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        padding: '2px 8px',
-                        borderRadius: '4px',
-                        background: p.status === 'Success' ? '#EBF5EE' : p.status === 'Failed' ? '#FDE8E8' : '#FFF4E5',
-                        color: p.status === 'Success' ? '#2E7D4F' : p.status === 'Failed' ? '#9B2C1F' : '#9A5B00',
-                      }}
-                    >
-                      {p.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Tab 2: Refunds */}
-      {activeTab === 'refunds' && (
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', overflow: 'hidden' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ background: '#F6F3EE', borderBottom: '1px solid #E4DED5', color: '#6F665D' }}>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Refund ID</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Booking Ref</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Recipient</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Reason</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Amount</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {refunds.map((r) => (
-                <tr key={r.id} style={{ borderBottom: '1px solid #E4DED5' }}>
-                  <td style={{ padding: '12px 16px', fontWeight: 600, color: '#3A271C' }}>{r.id}</td>
-                  <td style={{ padding: '12px 16px' }}>{r.bookingId}</td>
-                  <td style={{ padding: '12px 16px' }}>{r.recipient}</td>
-                  <td style={{ padding: '12px 16px', color: '#6F665D', maxWidth: '300px' }}>{r.reason}</td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600, color: '#9B2C1F', fontVariantNumeric: 'tabular-nums' }}>
-                    -₹{r.amount}
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 600, padding: '2px 8px', borderRadius: '4px', background: '#EBF5EE', color: '#2E7D4F' }}>
-                      {r.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Tab 3: Host Payouts */}
-      {activeTab === 'payouts' && (
-        <div style={{ background: '#ffffff', border: '1px solid #E4DED5', borderRadius: '8px', overflow: 'hidden' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '13px' }}>
-            <thead>
-              <tr style={{ background: '#F6F3EE', borderBottom: '1px solid #E4DED5', color: '#6F665D' }}>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Payout ID</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Host & Account</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Period</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Net Amount</th>
-                <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
-                <th style={{ padding: '12px 16px', textAlign: 'right' }}>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {payouts.map((p) => (
-                <tr key={p.id} style={{ borderBottom: '1px solid #E4DED5' }}>
-                  <td style={{ padding: '12px 16px', fontWeight: 600, color: '#3A271C' }}>{p.id}</td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 500 }}>{p.hostName}</div>
-                    <div style={{ fontSize: '11px', color: '#6F665D' }}>{p.accountInfo || 'sundar.v@oksbi'}</div>
-                  </td>
-                  <td style={{ padding: '12px 16px', color: '#6F665D' }}>{p.period || 'Oct 24 - Oct 31, 2026'}</td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                    ₹{p.amount.toLocaleString('en-IN')}
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <span
-                      style={{
-                        fontSize: '11px',
-                        fontWeight: 600,
-                        padding: '2px 8px',
-                        borderRadius: '4px',
-                        background: p.status === 'Paid' ? '#EBF5EE' : '#FFF4E5',
-                        color: p.status === 'Paid' ? '#2E7D4F' : '#9A5B00',
-                      }}
-                    >
-                      {p.status}
-                    </span>
-                  </td>
-                  <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                    {p.status === 'Pending' ? (
-                      <button
-                        onClick={() => {
-                          setSelectedPayout(p)
-                          setShowPayoutModal(true)
-                        }}
-                        style={{
-                          height: '30px',
-                          padding: '0 12px',
-                          borderRadius: '4px',
-                          border: 'none',
-                          background: '#2E7D4F',
-                          color: '#ffffff',
-                          fontWeight: 600,
-                          fontSize: '12px',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Mark as Paid
-                      </button>
-                    ) : (
-                      <span style={{ fontSize: '11px', color: '#6F665D' }}>
-                        Ref: {p.utrReference || 'UTR-88192'}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Manual Refund Modal */}
-      {showRefundModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(30, 25, 21, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: '8px',
-              maxWidth: '480px',
-              width: '100%',
-              padding: '24px',
-              border: '1px solid #E4DED5',
-            }}
-          >
-            <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px 0', color: '#1E1915' }}>
-              Issue Manual Customer Refund
-            </h2>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginBottom: '20px' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>
-                  Booking Reference
-                </label>
-                <input
-                  type="text"
-                  value={refundBookingId}
-                  onChange={(e) => setRefundBookingId(e.target.value)}
-                  style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px', fontSize: '13px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>
-                  Refund Amount (₹)
-                </label>
-                <input
-                  type="number"
-                  value={refundAmount}
-                  onChange={(e) => setRefundAmount(e.target.value)}
-                  style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px', fontSize: '13px' }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>
-                  Mandatory Audit Reason (min 10 characters)
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="e.g. Host locked gate, driver was unable to connect..."
-                  value={refundReason}
-                  onChange={(e) => setRefundReason(e.target.value)}
-                  style={{ width: '100%', borderRadius: '6px', border: '1px solid #E4DED5', padding: '8px 10px', fontSize: '13px' }}
-                />
-                {refundReason.trim().length < 10 && (
-                  <span style={{ fontSize: '11px', color: '#9B2C1F' }}>
-                    Reason must be at least 10 characters.
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                onClick={() => setShowRefundModal(false)}
-                style={{
-                  height: '36px',
-                  padding: '0 16px',
-                  borderRadius: '6px',
-                  border: '1px solid #E4DED5',
-                  background: '#ffffff',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleIssueRefund}
-                disabled={refundReason.trim().length < 10}
-                style={{
-                  height: '36px',
-                  padding: '0 18px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  background: '#F0A500',
-                  color: '#1E1915',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  opacity: refundReason.trim().length < 10 ? 0.5 : 1,
-                }}
-              >
-                Confirm Refund
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Mark Payout as Paid Modal */}
-      {showPayoutModal && selectedPayout && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(30, 25, 21, 0.65)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-            padding: '20px',
-          }}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: '8px',
-              maxWidth: '480px',
-              width: '100%',
-              padding: '24px',
-              border: '1px solid #E4DED5',
-            }}
-          >
-            <h2 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 12px 0', color: '#1E1915' }}>
-              Confirm Host Bank Disbursement
-            </h2>
-            <p style={{ fontSize: '13px', color: '#6F665D', marginBottom: '16px' }}>
-              Mark payout of <strong>₹{selectedPayout.amount}</strong> to <strong>{selectedPayout.hostName}</strong> as completed.
-            </p>
-
-            <div style={{ marginBottom: '20px' }}>
-              <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '6px' }}>
-                Bank UTR / UPI Transaction Reference (Required)
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. UTR-631892019482 or UPI/918230192"
-                value={utrReference}
-                onChange={(e) => setUtrReference(e.target.value)}
-                style={{ width: '100%', height: '36px', borderRadius: '6px', border: '1px solid #E4DED5', padding: '0 10px', fontSize: '13px' }}
-              />
-              {utrReference.trim().length < 6 && (
-                <span style={{ fontSize: '11px', color: '#9B2C1F' }}>
-                  Please enter a valid banking reference.
-                </span>
+      {loading && rows.length === 0 ? (
+        <LoadingState label="Loading payment transactions and settlements…" />
+      ) : error && rows.length === 0 ? (
+        <ErrorState message={error} onRetry={loadPayments} />
+      ) : (
+        <div className={`flex flex-col gap-4 transition-opacity ${loading ? 'opacity-60' : 'opacity-100'}`}>
+          {activeTab === 'transactions' && (
+            <AdminCard className="overflow-hidden">
+              {rows.length === 0 ? (
+                <EmptyState icon={CreditCard} title="No payment records yet" subtitle="Completed charging sessions will create live Razorpay/UPI records here." />
+              ) : (
+                <div className="admin-scroll overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-[13px]">
+                    <thead>
+                      <tr className="border-b border-[#E6EFF8] bg-[#ECF5FE]/70 text-[11px] font-semibold text-[#47464A] uppercase">
+                        <th className="px-4 py-3.5">Payment Ref</th>
+                        <th className="px-4 py-3.5">Driver</th>
+                        <th className="px-4 py-3.5">Station</th>
+                        <th className="px-4 py-3.5">Method</th>
+                        <th className="px-4 py-3.5 text-right">Amount</th>
+                        <th className="px-4 py-3.5">Status</th>
+                        <th className="px-4 py-3.5">Timestamp</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6EFF8]">
+                      {rows.map((p) => (
+                        <tr
+                          key={p.id}
+                          onClick={() => p.bookingId && router.push(`/admin/bookings/${p.bookingId}`)}
+                          className="cursor-pointer hover:bg-[#F6FAFF]"
+                        >
+                          <td className="px-4 py-3.5 font-mono text-[12px] font-semibold text-[#141D23]">
+                            {p.razorpayPaymentId || String(p.id).slice(0, 8)}
+                          </td>
+                          <td className="px-4 py-3.5 font-medium text-[#141D23]">{p.driverName}</td>
+                          <td className="px-4 py-3.5 text-[#47464A]">{p.chargerTitle}</td>
+                          <td className="px-4 py-3.5 text-[#47464A]">{p.method}</td>
+                          <td className="px-4 py-3.5 text-right font-bold text-[#141D23] tabular-nums">
+                            {formatRupees(p.amount)}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusPill status={p.status} />
+                          </td>
+                          <td className="px-4 py-3.5 text-[#47464A]">{formatDateTime(p.createdAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
-            </div>
+            </AdminCard>
+          )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-              <button
-                onClick={() => setShowPayoutModal(false)}
-                style={{
-                  height: '36px',
-                  padding: '0 16px',
-                  borderRadius: '6px',
-                  border: '1px solid #E4DED5',
-                  background: '#ffffff',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  cursor: 'pointer',
-                }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleConfirmPayout}
-                disabled={utrReference.trim().length < 6}
-                style={{
-                  height: '36px',
-                  padding: '0 18px',
-                  borderRadius: '6px',
-                  border: 'none',
-                  background: '#2E7D4F',
-                  color: '#ffffff',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  opacity: utrReference.trim().length < 6 ? 0.5 : 1,
-                }}
-              >
-                Record Disbursement
-              </button>
-            </div>
-          </div>
+          {activeTab === 'payouts' && (
+            <AdminCard className="overflow-hidden">
+              {rows.length === 0 ? (
+                <EmptyState icon={CreditCard} title="No host settlements yet" subtitle="Host net payouts appear once captured payments exist." />
+              ) : (
+                <div className="admin-scroll overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-[13px]">
+                    <thead>
+                      <tr className="border-b border-[#E6EFF8] bg-[#ECF5FE]/70 text-[11px] font-semibold text-[#47464A] uppercase">
+                        <th className="px-4 py-3.5">Host</th>
+                        <th className="px-4 py-3.5">Paid Sessions</th>
+                        <th className="px-4 py-3.5 text-right">Gross Volume</th>
+                        <th className="px-4 py-3.5 text-right">Net Payout</th>
+                        <th className="px-4 py-3.5 text-right">Wallet Balance</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E6EFF8]">
+                      {rows.map((h) => (
+                        <tr
+                          key={h.hostId}
+                          onClick={() => router.push(`/admin/users/${h.hostId}`)}
+                          className="cursor-pointer hover:bg-[#F6FAFF]"
+                        >
+                          <td className="px-4 py-3.5">
+                            <p className="m-0 font-semibold text-[#141D23]">{h.hostName}</p>
+                            <p className="mt-0.5 mb-0 text-[11px] text-[#47464A]">{h.hostEmail}</p>
+                          </td>
+                          <td className="px-4 py-3.5 tabular-nums">{h.sessionsCount}</td>
+                          <td className="px-4 py-3.5 text-right tabular-nums">{formatRupees(h.grossAmount)}</td>
+                          <td className="px-4 py-3.5 text-right font-bold text-[#006E2A] tabular-nums">
+                            {formatRupees(h.netPayout)}
+                          </td>
+                          <td className="px-4 py-3.5 text-right font-semibold tabular-nums">
+                            {formatRupees(h.walletBalance)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </AdminCard>
+          )}
+
+          {activeTab === 'refunds' && (
+            <AdminCard className="p-5">
+              {rows.length === 0 ? (
+                <EmptyState icon={RotateCcw} title="No manual refunds issued" subtitle="Administrative wallet refunds will be tracked here." />
+              ) : (
+                <div className="flex flex-col divide-y divide-[#E6EFF8]">
+                  {rows.map((r) => (
+                    <div key={r.id} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <p className="m-0 text-[13px] font-bold text-[#141D23]">{r.targetEntity}</p>
+                        <p className="mt-0.5 mb-0 text-[12px] text-[#47464A]">{r.reason}</p>
+                      </div>
+                      <span className="text-[11px] text-[#47464A]">{formatDateTime(r.timestamp)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </AdminCard>
+          )}
+
+          <Pagination
+            pagination={pagination}
+            onPageChange={setPage}
+            loading={loading}
+            itemLabel={activeTab}
+          />
         </div>
       )}
+
+      <ModalShell
+        open={showRefundModal}
+        title="Issue Direct Wallet Refund"
+        subtitle="Credits the driver's wallet balance in PostgreSQL and logs an immutable audit event."
+        onClose={() => setShowRefundModal(false)}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowRefundModal(false)}
+              className="h-10 rounded-[10px] border border-[#DBE4ED] bg-white px-4 text-[13px] font-semibold text-[#141D23]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={submitting || !refundBookingId || refundReason.trim().length < 5}
+              onClick={handleIssueRefund}
+              className="h-10 rounded-[10px] border-0 bg-[#00C853] px-5 text-[13px] font-bold text-[#141D23] disabled:opacity-50"
+            >
+              {submitting ? 'Processing…' : 'Confirm Refund'}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <label className="text-[12px] font-semibold text-[#141D23]">
+            Target Booking
+            <select
+              value={refundBookingId}
+              onChange={(e) => setRefundBookingId(e.target.value)}
+              className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-white px-3 text-[13px] text-[#141D23]"
+            >
+              {bookings.length === 0 ? (
+                <option value="">No bookings available</option>
+              ) : (
+                bookings.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.chargerName} — {b.driverName} ({formatRupees(b.amount)})
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <label className="text-[12px] font-semibold text-[#141D23]">
+            Refund Amount (₹)
+            <input
+              type="number"
+              min={1}
+              value={refundAmount}
+              onChange={(e) => setRefundAmount(e.target.value)}
+              className="mt-1.5 box-border h-10 w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[13px]"
+            />
+          </label>
+          <label className="text-[12px] font-semibold text-[#141D23]">
+            Refund Justification
+            <textarea
+              rows={3}
+              value={refundReason}
+              onChange={(e) => setRefundReason(e.target.value)}
+              placeholder="Explain why this refund is being credited (min 5 chars)…"
+              className="mt-1.5 box-border w-full rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] p-3 text-[13px]"
+            />
+          </label>
+        </div>
+      </ModalShell>
     </div>
   )
 }
-
