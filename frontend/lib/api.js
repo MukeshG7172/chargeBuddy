@@ -119,6 +119,11 @@ export const cancelBooking = (bookingId, reason) =>
 export const verifyCheckinOtp = ({ checkinOtp, chargerId }) =>
   apiPost('/bookings/verify-otp', { checkinOtp, chargerId }).then(unwrap)
 
+/* ─── Trips ─── */
+export const planTrip = (payload) => apiPost('/trips/plan', payload).then(unwrap)
+export const getNearbyChargers = ({ lat, lng, radiusKm }) =>
+  apiGet(`/chargers/nearby?${new URLSearchParams({ lat, lng, radiusKm })}`).then(asList)
+
 /* ─── Payments ─── */
 export const getHostWallet = () => apiGet('/payments/wallet').then(unwrap)
 

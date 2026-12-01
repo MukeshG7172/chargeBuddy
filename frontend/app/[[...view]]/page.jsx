@@ -7,6 +7,7 @@ import Topbar from '@/components/common/Topbar'
 import PageNav from '@/components/common/PageNav'
 import DriverView from '@/views/DriverView'
 import BookingModal from '@/components/driver/BookingModal'
+import TripPlannerView from '@/views/TripPlannerView'
 import TicketView from '@/views/TicketView'
 import SessionCompleteView from '@/views/SessionCompleteView'
 import FleetView from '@/views/FleetView'
@@ -128,6 +129,15 @@ export default function Page() {
     )
   }
 
+  // Standalone trip planner (own header and footer)
+  if (view === 'driver' && subSection === 'trip-planner') {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <TripPlannerView />
+      </main>
+    )
+  }
+
   // Standalone booking pass (/booking/reschedule is handled above)
   const isDriverTicket =
     view === 'booking' ||
@@ -202,8 +212,7 @@ export default function Page() {
         subSection === 'reschedule' ||
         subSection === 'live-session' ||
         subSection === 'payment' ||
-        subSection === 'upi-payment' ||
-        subSection === 'trip-planner'
+        subSection === 'upi-payment'
       ) {
         const normalized =
           subSection === 'upi-payment'
