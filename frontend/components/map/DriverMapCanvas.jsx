@@ -7,7 +7,7 @@ const LEAFLET_SRC = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
 const BOLT =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>'
 
-function loadLeaflet() {
+export function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L)
   return new Promise((resolve, reject) => {
     let script = document.querySelector(`script[src="${LEAFLET_SRC}"]`)

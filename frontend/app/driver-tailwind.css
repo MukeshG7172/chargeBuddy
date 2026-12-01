@@ -20,6 +20,24 @@
 @source "../components/ticket/PassPanels.jsx";
 @source "../views/SessionCompleteView.jsx";
 @source "../components/session/SessionPanels.jsx";
+@source "../components/host/dashboard";
+@source "../views/ChargerSetupView.jsx";
+@source "../views/TripPlannerView.jsx";
+@source "../components/driver/trip";
+@source "../components/common/ui.jsx";
+@source "../components/common/EmptyState.jsx";
+@source "../components/common/ErrorState.jsx";
+@source "../components/common/PaymentErrorModal.jsx";
+@source "../components/common/PortalShell.jsx";
+@source "../components/host/ChargerFormModal.jsx";
+@source "../components/host/HostCheckinModal.jsx";
+@source "../views/HostChargersView.jsx";
+@source "../views/HostBookingsView.jsx";
+@source "../views/HostEarningsView.jsx";
+@source "../views/HostReviewsView.jsx";
+@source "../views/DisputesView.jsx";
+@source "../views/ProfileView.jsx";
+@source "../views/HostCheckinView.jsx";
 
 /* Minimal reset. :where() keeps specificity low so utilities still win. */
 :where(.driver-ui) {
@@ -39,6 +57,123 @@
 :where(.driver-ui) h2,
 :where(.driver-ui) p {
   margin: 0;
+}
+
+/* Host portal and account screens (.cb-ui sits next to .driver-ui). */
+.driver-ui.cb-ui {
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+:where(.cb-ui) h1,
+:where(.cb-ui) h2,
+:where(.cb-ui) h3 {
+  margin: 0;
+  font-family: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
+}
+:where(.cb-ui) :where(ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where(.cb-ui) :where(select, textarea) {
+  font-family: inherit;
+}
+.cb-ui .cb-num {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Trip planner: battery sliders */
+.cb-ui input.trip-range {
+  appearance: none;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.cb-ui input.trip-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, #006e2a var(--filled), #e5e7eb var(--filled));
+}
+.cb-ui input.trip-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #0f0f11;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+.cb-ui input.trip-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: #e5e7eb;
+}
+.cb-ui input.trip-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: #006e2a;
+}
+.cb-ui input.trip-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #0f0f11;
+}
+.cb-ui input.trip-range:focus-visible {
+  outline: 2px solid #0f0f11;
+  outline-offset: 2px;
+}
+
+/* Trip planner: dark route map */
+.trip-map {
+  isolation: isolate;
+}
+.trip-map .leaflet-tile-pane {
+  filter: grayscale(100%) invert(100%) brightness(0.8) contrast(0.9);
+}
+.trip-node {
+  position: relative;
+}
+.trip-node__dot {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  width: 16px;
+  height: 16px;
+  border: 3px solid #b9ffd2;
+  border-radius: 50%;
+  background: #00c853;
+  box-shadow: 0 0 14px #00c853;
+}
+.trip-node__label {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  transform: translateX(-50%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-shadow: 0 1px 4px #000;
+}
+.trip-node--stop .trip-node__dot {
+  top: -11px;
+  left: -11px;
+  width: 22px;
+  height: 22px;
+  border-color: #fff;
+}
+.trip-node--stop .trip-node__label {
+  top: auto;
+  bottom: 18px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: #0f0f11;
+  text-shadow: none;
 }
 
 /* Keep Leaflet's internal z-indexes below the search bar and panel. */

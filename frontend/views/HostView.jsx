@@ -1,23 +1,22 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import HostLayout from '@/components/host/HostLayout'
 import HostVerificationPage from '@/components/host/HostVerificationPage'
-import HostOverviewPage from '@/components/host/HostOverviewPage'
-import HostChargersPage from '@/components/host/HostChargersPage'
-import HostAddChargerPage from '@/components/host/HostAddChargerPage'
+import HostDashboard from '@/components/host/dashboard/HostDashboard'
 import HostChargerSettingsPage from '@/components/host/HostChargerSettingsPage'
 import ChargerSetupView from '@/views/ChargerSetupView'
 import HostAvailabilityPage from '@/components/host/HostAvailabilityPage'
-import HostBookingsPage from '@/components/host/HostBookingsPage'
 import HostBookingDetailPage from '@/components/host/HostBookingDetailPage'
-import HostEarningsPage from '@/components/host/HostEarningsPage'
-import HostReviewsPage from '@/components/host/HostReviewsPage'
-import HostDisputesPage from '@/components/host/HostDisputesPage'
-import HostProfilePage from '@/components/host/HostProfilePage'
-import { mockHostVerification, mockHostChargers, USE_MOCKS } from '@/src/mocks/host'
-import { apiGet } from '@/lib/api'
+import PortalShell from '@/components/common/PortalShell'
+import HostChargersView from '@/views/HostChargersView'
+import HostBookingsView from '@/views/HostBookingsView'
+import HostCheckinView from '@/views/HostCheckinView'
+import HostEarningsView from '@/views/HostEarningsView'
+import HostReviewsView from '@/views/HostReviewsView'
+import DisputesView from '@/views/DisputesView'
+import ProfileView from '@/views/ProfileView'
 
 export default function HostView({ section: propSection, segments: propSegments }) {
   const pathname = usePathname()
@@ -25,56 +24,9 @@ export default function HostView({ section: propSection, segments: propSegments 
   const searchParams = useSearchParams()
 
   // Track host-level KYC state across the portal
-  const [kycStatus, setKycStatus] = useState(mockHostVerification.status) // 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED'
-  const [hostChargers, setHostChargers] = useState([])
+  const [kycStatus, setKycStatus] = useState('APPROVED') // 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED'
   const [activeChargerId, setActiveChargerId] = useState(null)
-  const [activeCharger, setActiveCharger] = useState(null)
   const [toastNotification, setToastNotification] = useState(null)
-
-  // Fetch host's live chargers on mount
-  useEffect(() => {
-    let isMounted = true
-    async function loadHostChargers() {
-      try {
-        const res = await apiGet('/chargers/my-listings')
-        const list = res?.data || res
-        if (isMounted && Array.isArray(list) && list.length > 0) {
-          const mapped = list.map((c) => ({
-            id: c.id,
-            name: c.title || c.name || 'EV Charger',
-            title: c.title || c.name || 'EV Charger',
-            status: c.status === 'AVAILABLE' ? 'ACTIVE' : c.status || 'ACTIVE',
-            address: c.address,
-            pricePerKwh: c.pricePerKwh,
-            powerOutputKw: c.powerOutputKw,
-            ...c,
-          }))
-          setHostChargers(mapped)
-          setActiveChargerId((prev) => {
-            const matched = mapped.find((c) => c.id === prev)
-            const chosen = matched || mapped[0]
-            setActiveCharger(chosen)
-            return chosen.id
-          })
-        } else if (isMounted && USE_MOCKS) {
-          setHostChargers(mockHostChargers)
-          setActiveChargerId(mockHostChargers[0]?.id || 'ch-1')
-          setActiveCharger(mockHostChargers[0] || null)
-        }
-      } catch (err) {
-        console.warn('Failed to load host chargers in HostView:', err)
-        if (isMounted && USE_MOCKS) {
-          setHostChargers(mockHostChargers)
-          setActiveChargerId(mockHostChargers[0]?.id || 'ch-1')
-          setActiveCharger(mockHostChargers[0] || null)
-        }
-      }
-    }
-    loadHostChargers()
-    return () => {
-      isMounted = false
-    }
-  }, [])
 
   // Parse path segments: ['host', subSection, subId, subAction]
   const segments = (pathname || '').split('/').filter(Boolean)
@@ -95,13 +47,36 @@ export default function HostView({ section: propSection, segments: propSegments 
 
   // Accepts either (message, type) or ({ message, type }) so every child page
   // can raise a toast through the same channel.
-  const showToast = (toast, type) => {
+  const showToast = useCallback((toast, type) => {
     if (typeof toast === 'string') {
       setToastNotification({ message: toast, type: type || 'success' })
       return
     }
     setToastNotification(toast)
-  }
+  }, [])
+
+  const dismissToast = useCallback(() => setToastNotification(null), [])
+
+  // The overview and the pages below bring their own header and footer.
+  // Verification and the charger / booking detail pages still use HostLayout.
+  const isOverview = ![
+    'verification', 'chargers', 'bookings', 'checkin', 'earnings', 'reviews', 'disputes', 'profile',
+  ].includes(subSection)
+  const isShellPage =
+    ['checkin', 'earnings', 'reviews', 'disputes', 'profile'].includes(subSection) ||
+    (['chargers', 'bookings'].includes(subSection) && !subId)
+
+  // Charger setup (add or edit) also has its own header and footer:
+  // /host/chargers/new, /host/chargers/setup, /host/chargers/[id]/setup
+  const setupChargerId = subAction === 'setup' ? subId : null
+  const isSetup =
+    subSection === 'chargers' && (subId === 'new' || subId === 'setup' || Boolean(setupChargerId))
+
+  // Same verification gate HostLayout applies to the other host pages.
+  const isGated = (isOverview || isSetup || isShellPage) && kycStatus !== 'APPROVED'
+  useEffect(() => {
+    if (isGated) router.replace('/host/verification')
+  }, [isGated, router])
 
   // Render the matching sub-page
   const renderSubPage = () => {
@@ -122,21 +97,6 @@ export default function HostView({ section: propSection, segments: propSegments 
       )
     }
 
-    // H3: Add charger — redesigned 2-step wizard (/host/chargers/new)
-    if (subSection === 'chargers' && subId === 'new') {
-      return <HostAddChargerPage onShowToast={showToast} />
-    }
-
-    // H3b: Charger setup — edit an existing listing (/host/chargers/[id]/setup)
-    if (subSection === 'chargers' && subId && subAction === 'setup') {
-      return <ChargerSetupView chargerId={subId} onShowToast={showToast} />
-    }
-
-    // H3c: Charger setup — new listing (/host/chargers/setup)
-    if (subSection === 'chargers' && subId === 'setup') {
-      return <HostAddChargerPage onShowToast={showToast} />
-    }
-
     // H5: Availability & quiet hours (/host/chargers/[id]/availability)
     if (subSection === 'chargers' && subId && subAction === 'availability') {
       return <HostAvailabilityPage chargerId={subId} onShowToast={showToast} />
@@ -147,67 +107,90 @@ export default function HostView({ section: propSection, segments: propSegments 
       return <HostChargerSettingsPage chargerId={subId} onShowToast={showToast} />
     }
 
-    // H2: My chargers list (/host/chargers)
-    if (subSection === 'chargers' && !subId) {
-      return <HostChargersPage onShowToast={showToast} />
-    }
-
     // H7: Booking detail (/host/bookings/[id])
     if (subSection === 'bookings' && subId) {
       return <HostBookingDetailPage bookingId={subId} onShowToast={showToast} />
     }
 
-    // H6: Bookings list (/host/bookings)
-    if (subSection === 'bookings' && !subId) {
-      return <HostBookingsPage activeChargerId={activeChargerId} onShowToast={showToast} />
-    }
+    return null
+  }
 
-    // H8: Earnings (/host/earnings)
-    if (subSection === 'earnings') {
-      return <HostEarningsPage onShowToast={showToast} />
+  // Pages rendered inside the shared portal shell, keyed by sub-section.
+  const renderShellPage = () => {
+    const bookingId = searchParams?.get('bookingId') || ''
+    switch (subSection) {
+      case 'chargers': // /host/chargers
+        return <HostChargersView onShowToast={showToast} />
+      case 'bookings': // /host/bookings
+        return <HostBookingsView onShowToast={showToast} />
+      case 'checkin': // /host/checkin?bookingId=
+        return <HostCheckinView initialBookingId={bookingId} />
+      case 'earnings':
+        return <HostEarningsView />
+      case 'reviews':
+        return <HostReviewsView />
+      case 'disputes': // /host/disputes?bookingId=
+        return <DisputesView initialBookingId={bookingId} onShowToast={showToast} />
+      case 'profile':
+        return <ProfileView />
+      default:
+        return null
     }
+  }
 
-    // H9: Reviews (/host/reviews)
-    if (subSection === 'reviews') {
-      return <HostReviewsPage onShowToast={showToast} />
-    }
-
-    // H10: Disputes (/host/disputes)
-    if (subSection === 'disputes') {
-      const queryBookingId = searchParams?.get('bookingId') || ''
-      return <HostDisputesPage initialBookingId={queryBookingId} onShowToast={showToast} />
-    }
-
-    // H12: Profile (/host/profile)
-    if (subSection === 'profile') {
-      return <HostProfilePage onShowToast={showToast} />
-    }
-
-    // H1: Overview (/host or /host/overview)
+  if (isShellPage) {
+    if (isGated) return null
     return (
-      <HostOverviewPage
-        activeCharger={activeCharger}
+      <PortalShell
+        activeHref={`/host/${subSection}`}
+        kycStatus={kycStatus}
+        toast={toastNotification}
+        onDismissToast={dismissToast}
+        narrow={subSection === 'profile'}
+      >
+        {renderShellPage()}
+      </PortalShell>
+    )
+  }
+
+  if (isOverview) {
+    if (isGated) return null
+    return (
+      <HostDashboard
         activeChargerId={activeChargerId}
+        onChangeCharger={setActiveChargerId}
+        kycStatus={kycStatus}
+        toast={toastNotification}
         onShowToast={showToast}
+        onDismissToast={dismissToast}
       />
     )
   }
 
-  const handleSelectCharger = (id) => {
-    setActiveChargerId(id)
-    const found = hostChargers.find((c) => c.id === id)
-    if (found) setActiveCharger(found)
+  if (isSetup) {
+    if (isGated) return null
+    return (
+      <ChargerSetupView
+        chargerId={setupChargerId}
+        activeChargerId={activeChargerId}
+        onChangeCharger={setActiveChargerId}
+        kycStatus={kycStatus}
+        toast={toastNotification}
+        onShowToast={showToast}
+        onDismissToast={dismissToast}
+      />
+    )
   }
 
   return (
     <HostLayout
       currentSection={currentSidebarKey}
       activeChargerId={activeChargerId}
-      onChangeCharger={handleSelectCharger}
+      onChangeCharger={setActiveChargerId}
       kycStatus={kycStatus}
       onKycStatusChange={(status) => setKycStatus(status)}
       externalToast={toastNotification}
-      onDismissExternalToast={() => setToastNotification(null)}
+      onDismissExternalToast={dismissToast}
     >
       {renderSubPage()}
     </HostLayout>

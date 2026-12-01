@@ -7,12 +7,16 @@ import Topbar from '@/components/common/Topbar'
 import PageNav from '@/components/common/PageNav'
 import DriverView from '@/views/DriverView'
 import BookingModal from '@/components/driver/BookingModal'
+import TripPlannerView from '@/views/TripPlannerView'
 import TicketView from '@/views/TicketView'
 import SessionCompleteView from '@/views/SessionCompleteView'
 import DriverSectionView from '@/views/DriverSectionView'
 import HostView from '@/views/HostView'
 import AdminView from '@/views/AdminView'
 import InfoView from '@/views/InfoView'
+import PortalShell from '@/components/common/PortalShell'
+import ProfileView from '@/views/ProfileView'
+import DisputesView from '@/views/DisputesView'
 import LoginView, { SECTIONS } from '@/views/LoginView'
 
 export default function Page() {
@@ -120,6 +124,15 @@ export default function Page() {
     )
   }
 
+  // Standalone trip planner (own header and footer)
+  if (view === 'driver' && subSection === 'trip-planner') {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <TripPlannerView />
+      </main>
+    )
+  }
+
   // Standalone booking pass (/booking/reschedule is handled above)
   const isDriverTicket =
     view === 'booking' ||
@@ -139,6 +152,16 @@ export default function Page() {
       <main className="app-shell driver-standalone-shell">
         <SessionCompleteView />
       </main>
+    )
+  }
+
+  // Account screens shared by every role: /profile and /disputes (also under /driver)
+  const accountPage = view === 'driver' ? subSection : view
+  if (accountPage === 'profile' || accountPage === 'disputes') {
+    return (
+      <PortalShell narrow={accountPage === 'profile'}>
+        {accountPage === 'profile' ? <ProfileView /> : <DisputesView />}
+      </PortalShell>
     )
   }
 
@@ -171,8 +194,7 @@ export default function Page() {
         subSection === 'reschedule' ||
         subSection === 'live-session' ||
         subSection === 'payment' ||
-        subSection === 'upi-payment' ||
-        subSection === 'trip-planner'
+        subSection === 'upi-payment'
       ) {
         const normalized =
           subSection === 'upi-payment'
@@ -203,16 +225,6 @@ export default function Page() {
           eyebrow="ACCOUNT"
           description="Manage your preferences, notifications and connected vehicles."
           cards={['Profile preferences', 'Notifications', 'Vehicles and connectors']}
-        />
-      )
-    }
-    if (view === 'profile') {
-      return (
-        <InfoView
-          title={user?.fullName || 'Profile'}
-          eyebrow="PROFILE"
-          description={`Logged in as ${user?.email || 'user'}. Role: ${user?.role || 'DRIVER'}`}
-          cards={['Personal details', 'Saved chargers', 'Trip history']}
         />
       )
     }

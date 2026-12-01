@@ -5,7 +5,6 @@ import { ArrowLeft, Check, ChevronRight } from 'lucide-react'
 import ChargerDetailsView from '@/components/driver/ChargerDetailsView'
 import LiveSessionDashboard from '@/components/driver/LiveSessionDashboard'
 import DriverPaymentView from '@/components/driver/DriverPaymentView'
-import TripPlannerView from '@/components/driver/TripPlannerView'
 
 const SECTION_HEADINGS = {
   'charger-details': {
@@ -22,11 +21,6 @@ const SECTION_HEADINGS = {
     title: 'UPI payment',
     eyebrow: 'DIGITAL SETTLEMENT',
     description: 'Scan the UPI QR code or pay with any UPI app.',
-  },
-  'trip-planner': {
-    title: 'Trip planner',
-    eyebrow: 'ROUTE CHARGING',
-    description: 'Plan multi-stop routes with charging stops and arrival battery estimates.',
   },
 }
 
@@ -116,10 +110,6 @@ export default function DriverSectionView({ section }) {
 
       {section === 'payment' && (
         <DriverPaymentView />
-      )}
-
-      {section === 'trip-planner' && (
-        <TripPlannerView />
       )}
     </div>
   )
