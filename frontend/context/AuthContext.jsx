@@ -285,9 +285,9 @@ export function AuthProvider({ children }) {
 
   // Standard Login handler (email + password / Quick PIN)
   // options: { rememberMe } — persist across restarts (localStorage) or tab only (sessionStorage)
+  // Note: Does NOT toggle global `loading`, which would unmount LoginView and wipe form/error state.
   const login = async (email, passwordOrPin, explicitRoute = null, expectedRole = null, options = {}) => {
     const rememberMe = options?.rememberMe !== false
-    setLoading(true)
     setAuthError(null)
 
     try {
@@ -342,12 +342,10 @@ export function AuthProvider({ children }) {
       setToken(jwtToken)
       setUser(userProfile)
       setAuthStatus(status)
-      setLoading(false)
 
       await navigateByRole(userProfile, explicitRoute)
       return userProfile
     } catch (err) {
-      setLoading(false)
       setAuthError(err.message)
       throw err
     }
@@ -409,9 +407,8 @@ export function AuthProvider({ children }) {
     }
   }, [deriveAuthStatus])
 
-  // Registration handler
+  // Registration handler (keeps global `loading` untouched so modal/errors stay mounted)
   const register = async (registerData) => {
-    setLoading(true)
     setAuthError(null)
 
     try {
@@ -433,10 +430,8 @@ export function AuthProvider({ children }) {
         await navigateByRole(userProfile)
       }
 
-      setLoading(false)
       return userProfile
     } catch (err) {
-      setLoading(false)
       setAuthError(err.message)
       throw err
     }

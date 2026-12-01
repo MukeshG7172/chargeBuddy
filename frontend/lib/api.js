@@ -52,22 +52,32 @@ export async function apiRequest(endpoint, options = {}) {
       headers,
     })
 
-    // Handle session expiration or unauthorized
+    // Handle session expiration or unauthorized (skip redirect on credential login/register endpoints)
     if (response.status === 401) {
-      clearToken()
-      if (typeof window !== 'undefined') {
-        if (window.location.pathname !== '/login' && window.location.pathname !== '/') {
-          window.location.href = '/login'
+      const err = await response.json().catch(() => null)
+      const isCredentialAuth =
+        endpoint.startsWith('/auth/login') ||
+        endpoint.startsWith('/auth/register') ||
+        endpoint.startsWith('/auth/google')
+
+      if (!isCredentialAuth) {
+        clearToken()
+        if (typeof window !== 'undefined') {
+          if (window.location.pathname !== '/login' && window.location.pathname !== '/') {
+            window.location.href = '/login'
+          }
         }
       }
-      const err = await response.json().catch(() => null)
-      throw httpError(err?.message || 'Session expired or unauthorized', 401)
+      throw httpError(err?.message || 'Invalid credentials or unauthorized session', 401)
     }
 
     const data = await response.json().catch(() => null)
 
     if (!response.ok) {
-      const errorMsg = data?.message || data?.error || `Request failed with status ${response.status}`
+      const fieldError = data?.errors && typeof data.errors === 'object'
+        ? Object.values(data.errors).filter(Boolean).join('. ')
+        : ''
+      const errorMsg = fieldError || data?.message || data?.error || `Request failed with status ${response.status}`
       throw httpError(errorMsg, response.status)
     }
 

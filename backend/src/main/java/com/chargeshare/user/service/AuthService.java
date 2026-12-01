@@ -47,7 +47,7 @@ public class AuthService {
 
         // 2. Lookup user in Supabase database
         User user = userRepository.findByEmail(email)
-                .orElseThrow(() -> new BadCredentialsException("Invalid email or credentials"));
+                .orElseThrow(() -> new BadCredentialsException("No account found with email: " + email));
 
         // 3. Verify credentials (Password or PIN)
         boolean authenticated = false;
