@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ArrowRight, Link2, Loader2 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import { apiGet, apiPost } from '@/lib/api'
+import { apiGet, createReview, isEndpointPending } from '@/lib/api'
 import DriverHeader from '@/components/driver/DriverHeader'
 import DriverFooter from '@/components/driver/DriverFooter'
 import { CompletionHero, HostReviewCard, ImpactGrid } from '@/components/session/SessionPanels'
@@ -75,7 +75,7 @@ export default function SessionCompleteView() {
     if (!booking || !rating || submit.busy) return
     setSubmit({ busy: true, done: false, error: '' })
     try {
-      await apiPost('/reviews', {
+      await createReview({
         bookingId: booking.id,
         sessionId: session?.id ?? null,
         revieweeId: booking.hostId,
@@ -84,6 +84,11 @@ export default function SessionCompleteView() {
       })
       setSubmit({ busy: false, done: true, error: '' })
     } catch (err) {
+      if (isEndpointPending(err)) {
+        // Nothing was saved. Say so, and let the driver finish.
+        setSubmit({ busy: false, done: false, pending: true, error: '' })
+        return
+      }
       setSubmit({ busy: false, done: false, error: err.message || 'Could not submit your review.' })
     }
   }
@@ -135,8 +140,14 @@ export default function SessionCompleteView() {
             onRating={setRating}
             comment={comment}
             onComment={setComment}
-            disabled={!booking || submit.busy || submit.done}
+            disabled={!booking || submit.busy || submit.done || submit.pending}
           />
+
+          {submit.pending && (
+            <p role="status" className="mt-4 text-[14px] text-[#92400E]">
+              Reviews service is being connected. Your review was not saved.
+            </p>
+          )}
 
           {submit.error && (
             <p role="alert" className="mt-4 text-[14px] text-[#BA1A1A]">
@@ -148,7 +159,7 @@ export default function SessionCompleteView() {
           </p>
 
           <div className="mt-6 flex flex-col-reverse items-center justify-between gap-4 sm:flex-row">
-            {submit.done ? (
+            {submit.done || submit.pending ? (
               <button
                 key="finish"
                 type="button"

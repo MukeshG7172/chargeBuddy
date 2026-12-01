@@ -13,6 +13,13 @@ function readToken() {
   }
 }
 
+/** Error that keeps the HTTP status, so views can tell 404/501 from other faults. */
+function httpError(message, status) {
+  const error = new Error(message)
+  error.status = status
+  return error
+}
+
 /** Wipes any persisted credentials from both stores. */
 function clearToken() {
   if (typeof window === 'undefined') return
@@ -54,14 +61,14 @@ export async function apiRequest(endpoint, options = {}) {
         }
       }
       const err = await response.json().catch(() => null)
-      throw new Error(err?.message || 'Session expired or unauthorized')
+      throw httpError(err?.message || 'Session expired or unauthorized', 401)
     }
 
     const data = await response.json().catch(() => null)
 
     if (!response.ok) {
       const errorMsg = data?.message || data?.error || `Request failed with status ${response.status}`
-      throw new Error(errorMsg)
+      throw httpError(errorMsg, response.status)
     }
 
     return data
@@ -77,4 +84,47 @@ export const apiGet = (endpoint) => apiRequest(endpoint, { method: 'GET' })
 export const apiPost = (endpoint, body) => apiRequest(endpoint, { method: 'POST', body: JSON.stringify(body) })
 export const apiPut = (endpoint, body) => apiRequest(endpoint, { method: 'PUT', body: JSON.stringify(body) })
 export const apiDelete = (endpoint) => apiRequest(endpoint, { method: 'DELETE' })
+export const apiPatch = (endpoint, body) => apiRequest(endpoint, { method: 'PATCH', body: JSON.stringify(body) })
+
+/** Backend wraps payloads as { success, message, data }. */
+const unwrap = (res) => res?.data ?? res
+
+const asList = (res) => {
+  const data = unwrap(res)
+  if (Array.isArray(data)) return data
+  return Array.isArray(data?.content) ? data.content : []
+}
+
+const segment = (value) => encodeURIComponent(value)
+
+/**
+ * True when the server has no such endpoint yet. Spring Boot 3.3 reports an
+ * unmapped route as 500 through the catch-all handler, so 500 counts here too.
+ * Only use this for endpoints that are still pending on the backend.
+ */
+export const isEndpointPending = (error) => [404, 500, 501].includes(error?.status)
+
+/* ─── Chargers ─── */
+export const getHostChargers = () => apiGet('/chargers/my-listings').then(asList)
+export const createCharger = (payload) => apiPost('/chargers', payload).then(unwrap)
+export const updateCharger = (chargerId, payload) => apiPut(`/chargers/${segment(chargerId)}`, payload).then(unwrap)
+export const updateChargerStatus = (chargerId, status) =>
+  apiPatch(`/chargers/${segment(chargerId)}/status`, { status }).then(unwrap)
+
+/* ─── Bookings ─── */
+export const getHostBookings = () => apiGet('/bookings/host-bookings').then(asList)
+export const getDriverBookings = () => apiGet('/bookings/my-bookings').then(asList)
+export const cancelBooking = (bookingId, reason) =>
+  apiPost(`/bookings/${segment(bookingId)}/cancel`, { reason }).then(unwrap)
+export const verifyCheckinOtp = ({ checkinOtp, chargerId }) =>
+  apiPost('/bookings/verify-otp', { checkinOtp, chargerId }).then(unwrap)
+
+/* ─── Payments ─── */
+export const getHostWallet = () => apiGet('/payments/wallet').then(unwrap)
+
+/* ─── Reviews and disputes (backend pending) ─── */
+export const getReviews = () => apiGet('/reviews').then(asList)
+export const createReview = (payload) => apiPost('/reviews', payload).then(unwrap)
+export const getDisputes = () => apiGet('/disputes').then(asList)
+export const createDispute = (payload) => apiPost('/disputes', payload).then(unwrap)
 

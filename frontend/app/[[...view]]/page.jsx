@@ -15,6 +15,9 @@ import DriverSectionView from '@/views/DriverSectionView'
 import HostView from '@/views/HostView'
 import AdminView from '@/views/AdminView'
 import InfoView from '@/views/InfoView'
+import PortalShell from '@/components/common/PortalShell'
+import ProfileView from '@/views/ProfileView'
+import DisputesView from '@/views/DisputesView'
 import LoginView, { SECTIONS } from '@/views/LoginView'
 
 export default function Page() {
@@ -147,6 +150,16 @@ export default function Page() {
     )
   }
 
+  // Account screens shared by every role: /profile and /disputes (also under /driver)
+  const accountPage = view === 'driver' ? subSection : view
+  if (accountPage === 'profile' || accountPage === 'disputes') {
+    return (
+      <PortalShell narrow={accountPage === 'profile'}>
+        {accountPage === 'profile' ? <ProfileView /> : <DisputesView />}
+      </PortalShell>
+    )
+  }
+
   // Standalone Host Portal View (Desktop-first top bar + 240px sidebar layout)
   if (view === 'host') {
     return <HostView section={subSection || 'overview'} segments={segments} />
@@ -221,16 +234,6 @@ export default function Page() {
           eyebrow="ACCOUNT"
           description="Manage your preferences, notifications and connected vehicles."
           cards={['Profile preferences', 'Notifications', 'Vehicles and connectors']}
-        />
-      )
-    }
-    if (view === 'profile') {
-      return (
-        <InfoView
-          title={user?.fullName || 'Profile'}
-          eyebrow="PROFILE"
-          description={`Logged in as ${user?.email || 'user'}. Role: ${user?.role || 'DRIVER'}`}
-          cards={['Personal details', 'Saved chargers', 'Trip history']}
         />
       )
     }

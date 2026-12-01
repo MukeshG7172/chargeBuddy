@@ -5,17 +5,18 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import HostLayout from '@/components/host/HostLayout'
 import HostVerificationPage from '@/components/host/HostVerificationPage'
 import HostDashboard from '@/components/host/dashboard/HostDashboard'
-import HostChargersPage from '@/components/host/HostChargersPage'
-import HostAddChargerPage from '@/components/host/HostAddChargerPage'
 import HostChargerSettingsPage from '@/components/host/HostChargerSettingsPage'
 import ChargerSetupView from '@/views/ChargerSetupView'
 import HostAvailabilityPage from '@/components/host/HostAvailabilityPage'
-import HostBookingsPage from '@/components/host/HostBookingsPage'
 import HostBookingDetailPage from '@/components/host/HostBookingDetailPage'
-import HostEarningsPage from '@/components/host/HostEarningsPage'
-import HostReviewsPage from '@/components/host/HostReviewsPage'
-import HostDisputesPage from '@/components/host/HostDisputesPage'
-import HostProfilePage from '@/components/host/HostProfilePage'
+import PortalShell from '@/components/common/PortalShell'
+import HostChargersView from '@/views/HostChargersView'
+import HostBookingsView from '@/views/HostBookingsView'
+import HostCheckinView from '@/views/HostCheckinView'
+import HostEarningsView from '@/views/HostEarningsView'
+import HostReviewsView from '@/views/HostReviewsView'
+import DisputesView from '@/views/DisputesView'
+import ProfileView from '@/views/ProfileView'
 
 export default function HostView({ section: propSection, segments: propSegments }) {
   const pathname = usePathname()
@@ -56,13 +57,23 @@ export default function HostView({ section: propSection, segments: propSegments 
 
   const dismissToast = useCallback(() => setToastNotification(null), [])
 
-  // The overview has its own header and footer; every other page uses HostLayout.
+  // The overview and the pages below bring their own header and footer.
+  // Verification and the charger / booking detail pages still use HostLayout.
   const isOverview = ![
-    'verification', 'chargers', 'bookings', 'earnings', 'reviews', 'disputes', 'profile',
+    'verification', 'chargers', 'bookings', 'checkin', 'earnings', 'reviews', 'disputes', 'profile',
   ].includes(subSection)
+  const isShellPage =
+    ['checkin', 'earnings', 'reviews', 'disputes', 'profile'].includes(subSection) ||
+    (['chargers', 'bookings'].includes(subSection) && !subId)
+
+  // Charger setup (add or edit) also has its own header and footer:
+  // /host/chargers/new, /host/chargers/setup, /host/chargers/[id]/setup
+  const setupChargerId = subAction === 'setup' ? subId : null
+  const isSetup =
+    subSection === 'chargers' && (subId === 'new' || subId === 'setup' || Boolean(setupChargerId))
 
   // Same verification gate HostLayout applies to the other host pages.
-  const isGated = isOverview && kycStatus !== 'APPROVED'
+  const isGated = (isOverview || isSetup || isShellPage) && kycStatus !== 'APPROVED'
   useEffect(() => {
     if (isGated) router.replace('/host/verification')
   }, [isGated, router])
@@ -86,21 +97,6 @@ export default function HostView({ section: propSection, segments: propSegments 
       )
     }
 
-    // H3: Add charger — redesigned 2-step wizard (/host/chargers/new)
-    if (subSection === 'chargers' && subId === 'new') {
-      return <HostAddChargerPage onShowToast={showToast} />
-    }
-
-    // H3b: Charger setup — edit an existing listing (/host/chargers/[id]/setup)
-    if (subSection === 'chargers' && subId && subAction === 'setup') {
-      return <ChargerSetupView chargerId={subId} onShowToast={showToast} />
-    }
-
-    // H3c: Charger setup — new listing (/host/chargers/setup)
-    if (subSection === 'chargers' && subId === 'setup') {
-      return <HostAddChargerPage onShowToast={showToast} />
-    }
-
     // H5: Availability & quiet hours (/host/chargers/[id]/availability)
     if (subSection === 'chargers' && subId && subAction === 'availability') {
       return <HostAvailabilityPage chargerId={subId} onShowToast={showToast} />
@@ -111,49 +107,71 @@ export default function HostView({ section: propSection, segments: propSegments 
       return <HostChargerSettingsPage chargerId={subId} onShowToast={showToast} />
     }
 
-    // H2: My chargers list (/host/chargers)
-    if (subSection === 'chargers' && !subId) {
-      return <HostChargersPage onShowToast={showToast} />
-    }
-
     // H7: Booking detail (/host/bookings/[id])
     if (subSection === 'bookings' && subId) {
       return <HostBookingDetailPage bookingId={subId} onShowToast={showToast} />
     }
 
-    // H6: Bookings list (/host/bookings)
-    if (subSection === 'bookings' && !subId) {
-      return <HostBookingsPage activeChargerId={activeChargerId} onShowToast={showToast} />
-    }
-
-    // H8: Earnings (/host/earnings)
-    if (subSection === 'earnings') {
-      return <HostEarningsPage onShowToast={showToast} />
-    }
-
-    // H9: Reviews (/host/reviews)
-    if (subSection === 'reviews') {
-      return <HostReviewsPage onShowToast={showToast} />
-    }
-
-    // H10: Disputes (/host/disputes)
-    if (subSection === 'disputes') {
-      const queryBookingId = searchParams?.get('bookingId') || ''
-      return <HostDisputesPage initialBookingId={queryBookingId} onShowToast={showToast} />
-    }
-
-    // H12: Profile (/host/profile)
-    if (subSection === 'profile') {
-      return <HostProfilePage onShowToast={showToast} />
-    }
-
     return null
+  }
+
+  // Pages rendered inside the shared portal shell, keyed by sub-section.
+  const renderShellPage = () => {
+    const bookingId = searchParams?.get('bookingId') || ''
+    switch (subSection) {
+      case 'chargers': // /host/chargers
+        return <HostChargersView onShowToast={showToast} />
+      case 'bookings': // /host/bookings
+        return <HostBookingsView onShowToast={showToast} />
+      case 'checkin': // /host/checkin?bookingId=
+        return <HostCheckinView initialBookingId={bookingId} />
+      case 'earnings':
+        return <HostEarningsView />
+      case 'reviews':
+        return <HostReviewsView />
+      case 'disputes': // /host/disputes?bookingId=
+        return <DisputesView initialBookingId={bookingId} onShowToast={showToast} />
+      case 'profile':
+        return <ProfileView />
+      default:
+        return null
+    }
+  }
+
+  if (isShellPage) {
+    if (isGated) return null
+    return (
+      <PortalShell
+        activeHref={`/host/${subSection}`}
+        kycStatus={kycStatus}
+        toast={toastNotification}
+        onDismissToast={dismissToast}
+        narrow={subSection === 'profile'}
+      >
+        {renderShellPage()}
+      </PortalShell>
+    )
   }
 
   if (isOverview) {
     if (isGated) return null
     return (
       <HostDashboard
+        activeChargerId={activeChargerId}
+        onChangeCharger={setActiveChargerId}
+        kycStatus={kycStatus}
+        toast={toastNotification}
+        onShowToast={showToast}
+        onDismissToast={dismissToast}
+      />
+    )
+  }
+
+  if (isSetup) {
+    if (isGated) return null
+    return (
+      <ChargerSetupView
+        chargerId={setupChargerId}
         activeChargerId={activeChargerId}
         onChangeCharger={setActiveChargerId}
         kycStatus={kycStatus}

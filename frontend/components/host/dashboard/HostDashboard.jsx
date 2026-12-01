@@ -10,7 +10,8 @@ import { HostFooter, HostHeader } from './HostChrome'
 import MetricsBar from './MetricsBar'
 import StationPanel from './StationPanel'
 import DriverSlots from './DriverSlots'
-import { ConfirmStatusModal, OtpModal } from './DashboardModals'
+import HostCheckinModal from '@/components/host/HostCheckinModal'
+import { ConfirmStatusModal } from './DashboardModals'
 import useHostDashboard from './useHostDashboard'
 import {
   exportBookingsCsv,
@@ -40,7 +41,6 @@ export default function HostDashboard({
   const [period, setPeriod] = useState('month')
   const [tab, setTab] = useState('today')
   const [otpBooking, setOtpBooking] = useState(null)
-  const [otpLock, setOtpLock] = useState({ attempts: 0, until: 0 })
   const [confirmStatus, setConfirmStatus] = useState(null)
   const [now, setNow] = useState(() => new Date())
 
@@ -214,11 +214,8 @@ export default function HostDashboard({
       <HostFooter />
 
       {otpBooking && (
-        <OtpModal
+        <HostCheckinModal
           booking={otpBooking}
-          lock={otpLock}
-          onLockChange={setOtpLock}
-          now={now.getTime()}
           onClose={() => setOtpBooking(null)}
           onVerified={handleVerified}
         />

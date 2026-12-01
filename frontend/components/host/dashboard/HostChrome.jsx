@@ -10,10 +10,12 @@ const NAV_LINKS = [
   { href: '/host/bookings', label: 'Sessions' },
   { href: '/host/chargers', label: 'Chargers' },
   { href: '/host/earnings', label: 'Earnings' },
+  { href: '/host/chargers/setup', label: 'Setup & Quiet Hours' },
   { href: '/host/profile', label: 'Settings' },
 ]
 
 const MENU_LINKS = [
+  { href: '/host/checkin', label: 'Driver check-in' },
   { href: '/host/reviews', label: 'Reviews' },
   { href: '/host/disputes', label: 'Disputes' },
   { href: '/host/verification', label: 'Verification' },
@@ -30,7 +32,16 @@ const KYC_LABEL = {
 const menuItem =
   'block w-full rounded-[8px] px-3 py-2 text-left text-[13px] text-[#141D23] no-underline hover:bg-[#ECF5FE]'
 
-export function HostHeader({ user, onLogout, kycStatus, chargers, charger, onSelectCharger, alerts }) {
+export function HostHeader({
+  user,
+  onLogout,
+  kycStatus,
+  chargers = [],
+  charger,
+  onSelectCharger,
+  alerts,
+  activeHref = '/host',
+}) {
   const [openMenu, setOpenMenu] = useState(null) // 'charger' | 'alerts' | 'profile'
   const toggle = (name) => setOpenMenu((current) => (current === name ? null : name))
   const status = STATUS_META[charger?.status]
@@ -55,7 +66,7 @@ export function HostHeader({ user, onLogout, kycStatus, chargers, charger, onSel
 
         <nav aria-label="Host" className="order-last flex w-full gap-1 overflow-x-auto pb-2 md:order-none md:w-auto md:pb-0">
           {NAV_LINKS.map((link) => {
-            const active = link.href === '/host'
+            const active = link.href === activeHref
             return (
               <Link
                 key={link.href}
@@ -111,6 +122,7 @@ export function HostHeader({ user, onLogout, kycStatus, chargers, charger, onSel
             </div>
           )}
 
+          {alerts && (
           <div className="relative">
             <button
               type="button"
@@ -137,6 +149,7 @@ export function HostHeader({ user, onLogout, kycStatus, chargers, charger, onSel
               </div>
             )}
           </div>
+          )}
 
           <div className="relative">
             <button
@@ -153,7 +166,7 @@ export function HostHeader({ user, onLogout, kycStatus, chargers, charger, onSel
                 <div className="border-0 border-b border-solid border-[#E6EFF8] px-3 py-2">
                   <p className="truncate text-[13px] font-semibold">{user?.fullName || user?.name || 'Host'}</p>
                   <p className="truncate text-[12px] text-[#47464A]">{user?.email}</p>
-                  <p className="mt-1 text-[12px] font-semibold text-[#006E2A]">{KYC_LABEL[kycStatus] || kycStatus}</p>
+                  <p className="mt-1 text-[12px] font-semibold text-[#006E2A]">{KYC_LABEL[kycStatus] || kycStatus || ''}</p>
                 </div>
                 {MENU_LINKS.map((link) => (
                   <Link key={link.href} href={link.href} className={menuItem}>

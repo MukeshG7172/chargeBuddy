@@ -21,6 +21,21 @@
 @source "../views/SessionCompleteView.jsx";
 @source "../components/session/SessionPanels.jsx";
 @source "../components/host/dashboard";
+@source "../views/ChargerSetupView.jsx";
+@source "../components/common/ui.jsx";
+@source "../components/common/EmptyState.jsx";
+@source "../components/common/ErrorState.jsx";
+@source "../components/common/PaymentErrorModal.jsx";
+@source "../components/common/PortalShell.jsx";
+@source "../components/host/ChargerFormModal.jsx";
+@source "../components/host/HostCheckinModal.jsx";
+@source "../views/HostChargersView.jsx";
+@source "../views/HostBookingsView.jsx";
+@source "../views/HostEarningsView.jsx";
+@source "../views/HostReviewsView.jsx";
+@source "../views/DisputesView.jsx";
+@source "../views/ProfileView.jsx";
+@source "../views/HostCheckinView.jsx";
 
 /* Minimal reset. :where() keeps specificity low so utilities still win. */
 :where(.driver-ui) {
@@ -40,6 +55,29 @@
 :where(.driver-ui) h2,
 :where(.driver-ui) p {
   margin: 0;
+}
+
+/* Host portal and account screens (.cb-ui sits next to .driver-ui). */
+.driver-ui.cb-ui {
+  font-family: var(--font-inter), system-ui, sans-serif;
+}
+:where(.cb-ui) h1,
+:where(.cb-ui) h2,
+:where(.cb-ui) h3 {
+  margin: 0;
+  font-family: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
+}
+:where(.cb-ui) :where(ul, dl, dd) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:where(.cb-ui) :where(select, textarea) {
+  font-family: inherit;
+}
+.cb-ui .cb-num {
+  font-family: var(--font-jetbrains), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Keep Leaflet's internal z-indexes below the search bar and panel. */
