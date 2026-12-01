@@ -41,7 +41,7 @@ async function getForBooking(path, bookingId) {
  * adding session telemetry and the payment receipt once they can exist.
  * An empty ID picks a booking; null waits until the caller knows the ID.
  */
-export default function useTicketBooking(requestedId) {
+export default function useTicketBooking(requestedId, { includeSession = true } = {}) {
   const [state, setState] = useState(EMPTY)
   const [attempt, setAttempt] = useState(0)
   // Remembered so a refresh never jumps to another booking.
@@ -86,7 +86,7 @@ export default function useTicketBooking(requestedId) {
         status = booking.status
 
         const [session, receipt] = await Promise.all([
-          status === 'IN_PROGRESS' || status === 'COMPLETED'
+          includeSession && (status === 'IN_PROGRESS' || status === 'COMPLETED')
             ? getForBooking(`/sessions/active?bookingId=${encoded}`, id)
             : null,
           status === 'COMPLETED' ? getForBooking(`/payments/session/${encoded}`, id) : null,
@@ -112,7 +112,7 @@ export default function useTicketBooking(requestedId) {
       live = false
       clearTimeout(timer)
     }
-  }, [requestedId, attempt])
+  }, [requestedId, attempt, includeSession])
 
   return { ...state, refresh }
 }

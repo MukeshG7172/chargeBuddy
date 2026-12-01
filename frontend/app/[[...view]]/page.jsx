@@ -1,23 +1,45 @@
 'use client'
 
 import { useEffect } from 'react'
+import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
-import Topbar from '@/components/common/Topbar'
-import PageNav from '@/components/common/PageNav'
-import DriverView from '@/views/DriverView'
-import BookingModal from '@/components/driver/BookingModal'
-import TripPlannerView from '@/views/TripPlannerView'
-import TicketView from '@/views/TicketView'
-import SessionCompleteView from '@/views/SessionCompleteView'
-import DriverSectionView from '@/views/DriverSectionView'
-import HostView from '@/views/HostView'
-import AdminView from '@/views/AdminView'
-import InfoView from '@/views/InfoView'
-import PortalShell from '@/components/common/PortalShell'
-import ProfileView from '@/views/ProfileView'
-import DisputesView from '@/views/DisputesView'
-import LoginView, { SECTIONS } from '@/views/LoginView'
+
+function ViewFallback() {
+  return (
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'grid',
+        placeItems: 'center',
+        background: '#F6FAFF',
+        color: '#47464A',
+        fontSize: '13px',
+        fontWeight: 600,
+      }}
+    >
+      Loading workspace…
+    </div>
+  )
+}
+
+const Topbar = dynamic(() => import('@/components/common/Topbar'))
+const PageNav = dynamic(() => import('@/components/common/PageNav'))
+const PortalShell = dynamic(() => import('@/components/common/PortalShell'))
+const DriverView = dynamic(() => import('@/views/DriverView'), { loading: ViewFallback })
+const BookingModal = dynamic(() => import('@/components/driver/BookingModal'), { loading: ViewFallback })
+const TripPlannerView = dynamic(() => import('@/views/TripPlannerView'), { loading: ViewFallback })
+const TicketView = dynamic(() => import('@/views/TicketView'), { loading: ViewFallback })
+const SessionCompleteView = dynamic(() => import('@/views/SessionCompleteView'), { loading: ViewFallback })
+const DriverSectionView = dynamic(() => import('@/views/DriverSectionView'), { loading: ViewFallback })
+const HostView = dynamic(() => import('@/views/HostView'), { loading: ViewFallback })
+const AdminView = dynamic(() => import('@/views/AdminView'), { loading: ViewFallback })
+const InfoView = dynamic(() => import('@/views/InfoView'), { loading: ViewFallback })
+const ProfileView = dynamic(() => import('@/views/ProfileView'), { loading: ViewFallback })
+const DisputesView = dynamic(() => import('@/views/DisputesView'), { loading: ViewFallback })
+const LoginView = dynamic(() => import('@/views/LoginView'), { loading: ViewFallback })
+
+const LOGIN_SECTIONS = new Set(['driver', 'host', 'admin'])
 
 export default function Page() {
   const pathname = usePathname()
@@ -95,7 +117,7 @@ export default function Page() {
 
   // If not authenticated or on login route, display the full LoginView
   if (!isAuthenticated || isLoginPage) {
-    const initialSection = view && SECTIONS && SECTIONS[view] ? view : 'driver'
+    const initialSection = LOGIN_SECTIONS.has(view) ? view : 'driver'
     return <LoginView initialSection={initialSection} />
   }
 

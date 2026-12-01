@@ -65,7 +65,7 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
     setTimeout(() => setSuccessToast(''), 4000)
   }
 
-  const { booking: liveBooking } = useTicketBooking(session?.bookingId || null)
+  const { booking: liveBooking } = useTicketBooking(session?.bookingId || null, { includeSession: false })
 
   const applySession = (data) => {
     setSession(data)
@@ -128,11 +128,12 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
     fetchActiveSession(true)
   }, [bookingId])
 
-  // Periodic polling from server every 6 seconds while a session is shown
+  // Periodic polling from server every 6 seconds while tab is visible and session is active
   const hasSession = Boolean(session)
   useEffect(() => {
     if (!hasSession) return
     const pollInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       fetchActiveSession(false)
     }, 6000)
     return () => clearInterval(pollInterval)

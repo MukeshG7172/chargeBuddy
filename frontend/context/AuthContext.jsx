@@ -99,7 +99,15 @@ export function AuthProvider({ children }) {
     return '/driver'
   }, [])
 
-  // Call the appropriate backend role-verification endpoint
+  // Derive synchronous authStatus from role string without blocking on an extra /test network hop
+  const deriveAuthStatus = useCallback((role) => {
+    const norm = (role || '').toUpperCase().replace('ROLE_', '')
+    if (norm === 'ADMIN') return 'AUTHENTICATED_ADMIN'
+    if (norm.includes('HOST')) return 'AUTHENTICATED_HOST'
+    return 'AUTHENTICATED_DRIVER'
+  }, [])
+
+  // Kept for explicit callers; boot and login paths no longer block on extra /test round-trips
   const validateBackendRoleEndpoint = useCallback(async (role, jwtToken) => {
     const norm = (role || '').toUpperCase().replace('ROLE_', '')
     const headers = jwtToken ? { Authorization: `Bearer ${jwtToken}` } : {}
@@ -124,15 +132,36 @@ export function AuthProvider({ children }) {
     return 'AUTHENTICATED_DRIVER'
   }, [])
 
-  // Session validation and role resolution
+  // Session validation and role resolution (non-blocking when cached credentials exist)
   const validateAndSyncSession = useCallback(async (existingToken = null, existingUser = null, explicitSupabaseSession = null) => {
     if (isValidatingRef.current) return
     isValidatingRef.current = true
 
     try {
-      // 1. Check Supabase session first
+      const persisted = readPersistedSession()
+      if (explicitSupabaseSession) {
+        storageModeRef.current = 'local'
+      } else if (persisted.token) {
+        storageModeRef.current = persisted.mode
+      }
+
+      // Fast-path: if we already have a stored token & user profile, hydrate immediately so the UI
+      // and real data fetches start without waiting on Supabase + /test waterfalls.
+      let activeToken = existingToken || persisted.token
+      let profile = existingUser || (activeToken && persisted.token === activeToken ? persisted.user : null)
+
+      if (activeToken && profile?.role) {
+        setToken(activeToken)
+        setUser(profile)
+        setAuthStatus(deriveAuthStatus(profile.role))
+        setAuthError(null)
+        setLoading(false)
+        return profile
+      }
+
+      // Slow-path (e.g. OAuth callback or fresh token without cached profile)
       let currentSupabaseSession = explicitSupabaseSession
-      if (!currentSupabaseSession) {
+      if (!currentSupabaseSession && !activeToken) {
         const { data: { session: sbSession }, error: sbError } = await supabase.auth.getSession().catch(() => ({ data: {}, error: null }))
         if (sbSession && !sbError) {
           currentSupabaseSession = sbSession
@@ -141,15 +170,6 @@ export function AuthProvider({ children }) {
 
       setSession(currentSupabaseSession || null)
 
-      // 2. Determine JWT token to use for backend communication
-      const persisted = readPersistedSession()
-      if (explicitSupabaseSession) {
-        storageModeRef.current = 'local'
-      } else if (persisted.token) {
-        storageModeRef.current = persisted.mode
-      }
-
-      let activeToken = existingToken || persisted.token
       if (!activeToken && currentSupabaseSession?.access_token) {
         activeToken = currentSupabaseSession.access_token
       }
@@ -162,8 +182,6 @@ export function AuthProvider({ children }) {
         return null
       }
 
-      // 3. Fetch authenticated user profile from backend
-      let profile = existingUser
       if (!profile || !profile.role) {
         try {
           const res = await apiRequest('/auth/me', {
@@ -187,19 +205,8 @@ export function AuthProvider({ children }) {
         return null
       }
 
-      // 4. Validate user role against backend endpoint
-      let calculatedStatus = 'AUTHENTICATED_DRIVER'
-      try {
-        calculatedStatus = await validateBackendRoleEndpoint(profile.role, activeToken)
-      } catch (roleErr) {
-        console.error('[AUTH] Role validation failed:', roleErr.message)
-        setAuthError(roleErr.message)
-        setAuthStatus('ERROR')
-        setLoading(false)
-        return null
-      }
+      const calculatedStatus = deriveAuthStatus(profile.role)
 
-      // 5. Update persisted storage and context state
       persistSession(storageModeRef.current, {
         token: activeToken,
         user: profile,
@@ -227,7 +234,7 @@ export function AuthProvider({ children }) {
       setLoading(false)
       isValidatingRef.current = false
     }
-  }, [validateBackendRoleEndpoint])
+  }, [deriveAuthStatus])
 
   // Initialize session on mount using Supabase getSession & onAuthStateChange
   useEffect(() => {
@@ -268,20 +275,12 @@ export function AuthProvider({ children }) {
     }
   }, [validateAndSyncSession])
 
-  // Centralized Navigation helper based on validated role
+  // Centralized Navigation helper based on validated role (client-side transition, no full reload)
   const navigateByRole = useCallback(async (userProfile, explicitRoute = null) => {
     if (!userProfile?.role) return
 
-    const normRole = (userProfile.role || '').toUpperCase().replace('ROLE_', '')
     const destination = explicitRoute || getRoleRoute(userProfile.role)
-
-    if (typeof window !== 'undefined') {
-      if (window.location.pathname !== destination) {
-        window.location.href = destination
-      }
-    } else {
-      router.push(destination)
-    }
+    router.replace(destination)
   }, [getRoleRoute, router])
 
   // Standard Login handler (email + password / Quick PIN)
@@ -325,8 +324,7 @@ export function AuthProvider({ children }) {
         }
       }
 
-      // Validate against the backend role endpoint
-      const status = await validateBackendRoleEndpoint(userProfile.role, jwtToken)
+      const status = deriveAuthStatus(userProfile.role)
 
       storageModeRef.current = rememberMe ? 'local' : 'session'
       persistSession(storageModeRef.current, {
@@ -383,8 +381,7 @@ export function AuthProvider({ children }) {
         role: authData.role,
       }
 
-      // Validate role with backend endpoint before completing navigation
-      const status = await validateBackendRoleEndpoint(userProfile.role, jwtToken)
+      const status = deriveAuthStatus(userProfile.role)
 
       storageModeRef.current = 'local'
       persistSession('local', {
@@ -410,7 +407,7 @@ export function AuthProvider({ children }) {
       setAuthError(err.message)
       throw err
     }
-  }, [validateBackendRoleEndpoint])
+  }, [deriveAuthStatus])
 
   // Registration handler
   const register = async (registerData) => {
@@ -432,7 +429,7 @@ export function AuthProvider({ children }) {
         persistSession('local', { token: jwtToken, user: userProfile })
         setToken(jwtToken)
         setUser(userProfile)
-        setAuthStatus(await validateBackendRoleEndpoint(userProfile.role, jwtToken))
+        setAuthStatus(deriveAuthStatus(userProfile.role))
         await navigateByRole(userProfile)
       }
 

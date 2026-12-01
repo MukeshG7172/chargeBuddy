@@ -1,24 +1,26 @@
 'use client'
 
 import { useState } from 'react'
+import dynamic from 'next/dynamic'
 import { usePathname } from 'next/navigation'
 import '@/app/admin-tailwind.css'
 import AdminLayout from '@/components/admin/AdminLayout'
-import AdminOverviewPage from '@/components/admin/AdminOverviewPage'
-import AdminVerificationsPage from '@/components/admin/AdminVerificationsPage'
-import AdminVerificationDetailPage from '@/components/admin/AdminVerificationDetailPage'
-import AdminUsersPage from '@/components/admin/AdminUsersPage'
-import AdminUserDetailPage from '@/components/admin/AdminUserDetailPage'
-import AdminChargersPage from '@/components/admin/AdminChargersPage'
-import AdminChargerDetailPage from '@/components/admin/AdminChargerDetailPage'
-import AdminBookingsPage from '@/components/admin/AdminBookingsPage'
-import AdminBookingDetailPage from '@/components/admin/AdminBookingDetailPage'
-import AdminDisputesPage from '@/components/admin/AdminDisputesPage'
-import AdminDisputeDetailPage from '@/components/admin/AdminDisputeDetailPage'
-import AdminPaymentsPage from '@/components/admin/AdminPaymentsPage'
-import AdminAnalyticsPage from '@/components/admin/AdminAnalyticsPage'
-import AdminSettingsPage from '@/components/admin/AdminSettingsPage'
-import AdminAuditLogPage from '@/components/admin/AdminAuditLogPage'
+
+const AdminOverviewPage = dynamic(() => import('@/components/admin/AdminOverviewPage'))
+const AdminVerificationsPage = dynamic(() => import('@/components/admin/AdminVerificationsPage'))
+const AdminVerificationDetailPage = dynamic(() => import('@/components/admin/AdminVerificationDetailPage'))
+const AdminUsersPage = dynamic(() => import('@/components/admin/AdminUsersPage'))
+const AdminUserDetailPage = dynamic(() => import('@/components/admin/AdminUserDetailPage'))
+const AdminChargersPage = dynamic(() => import('@/components/admin/AdminChargersPage'))
+const AdminChargerDetailPage = dynamic(() => import('@/components/admin/AdminChargerDetailPage'))
+const AdminBookingsPage = dynamic(() => import('@/components/admin/AdminBookingsPage'))
+const AdminBookingDetailPage = dynamic(() => import('@/components/admin/AdminBookingDetailPage'))
+const AdminDisputesPage = dynamic(() => import('@/components/admin/AdminDisputesPage'))
+const AdminDisputeDetailPage = dynamic(() => import('@/components/admin/AdminDisputeDetailPage'))
+const AdminPaymentsPage = dynamic(() => import('@/components/admin/AdminPaymentsPage'))
+const AdminAnalyticsPage = dynamic(() => import('@/components/admin/AdminAnalyticsPage'))
+const AdminSettingsPage = dynamic(() => import('@/components/admin/AdminSettingsPage'))
+const AdminAuditLogPage = dynamic(() => import('@/components/admin/AdminAuditLogPage'))
 
 export default function AdminView() {
   const pathname = usePathname() || '/admin'

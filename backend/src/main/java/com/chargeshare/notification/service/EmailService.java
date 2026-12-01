@@ -6,6 +6,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -34,6 +35,11 @@ public class EmailService {
 
     public EmailService(ObjectProvider<JavaMailSender> mailSenderProvider) {
         this.mailSender = mailSenderProvider.getIfAvailable();
+    }
+
+    @Async("emailExecutor")
+    public void sendOtpEmailAsync(String toEmail, String otp, String recipientName) {
+        sendOtpEmail(toEmail, otp, recipientName);
     }
 
     /**

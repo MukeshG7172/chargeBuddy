@@ -1,7 +1,5 @@
 package com.chargeshare.security;
 
-import com.chargeshare.user.dto.UserProfileDto;
-import com.chargeshare.user.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,7 +24,6 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider tokenProvider;
     private final TokenBlacklistService blacklistService;
-    private final UserRepository userRepository;
 
     @Override
     protected void doFilterInternal(
@@ -40,30 +37,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)) {
                 String jti = tokenProvider.getJtiFromToken(jwt);
 
-                // Check Redis revocation blacklist
+                // Check Redis revocation blacklist (single Redis round-trip per request)
                 if (!blacklistService.isTokenBlacklisted(jti)) {
                     String userId = tokenProvider.getUserIdFromToken(jwt);
                     String role = tokenProvider.getRoleFromToken(jwt);
-
-                    // Check Redis session cache first
-                    UserProfileDto cachedProfile = blacklistService.getCachedUserSession(userId);
-                    
-                    if (cachedProfile == null) {
-                        // Cache miss: verify user exists in database and update Redis cache
-                        userRepository.findById(userId).ifPresent(user -> {
-                            UserProfileDto profile = UserProfileDto.builder()
-                                    .id(user.getId())
-                                    .email(user.getEmail())
-                                    .fullName(user.getFullName())
-                                    .phoneNumber(user.getPhoneNumber())
-                                    .role(user.getRole())
-                                    .isVerified(user.getIsVerified())
-                                    .walletBalance(user.getWalletBalance())
-                                    .createdAt(user.getCreatedAt())
-                                    .build();
-                            blacklistService.cacheUserSession(userId, profile);
-                        });
-                    }
 
                     if (!role.startsWith("ROLE_")) {
                         role = "ROLE_" + role;

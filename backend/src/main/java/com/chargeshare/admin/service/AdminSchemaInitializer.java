@@ -107,7 +107,15 @@ public class AdminSchemaInitializer {
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_audit_action ON admin_audit_logs (action)");
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_disputes_opened_at ON admin_disputes (opened_at DESC, id ASC)");
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_disputes_status ON admin_disputes (status)");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_disputes_booking_status ON admin_disputes (booking_id, status)");
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_verif_user_id ON host_verifications (user_id)");
+
+            // Core discovery, booking & association indexes to avoid seq scans and N+1 bottlenecks
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_chargers_status_lat_lng ON chargers (status, latitude, longitude)");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_bookings_driver_start ON bookings (\"driverId\", \"startTime\" DESC)");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_bookings_charger_status ON bookings (\"chargerId\", status)");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_avail_slots_charger ON availability_slots (\"chargerId\")");
+            jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_quiet_hours_charger ON quiet_hours (\"chargerId\")");
 
             log.info("[ADMIN] Verified auxiliary admin governance tables in PostgreSQL");
         } catch (Exception ex) {

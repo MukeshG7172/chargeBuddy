@@ -6,22 +6,28 @@ import com.chargeshare.charger.entity.AvailabilitySlot;
 import com.chargeshare.charger.entity.Charger;
 import com.chargeshare.charger.entity.ChargerStatus;
 import com.chargeshare.charger.entity.QuietHours;
+import com.chargeshare.charger.repository.AvailabilitySlotRepository;
 import com.chargeshare.charger.repository.ChargerRepository;
+import com.chargeshare.charger.repository.QuietHoursRepository;
 import com.chargeshare.exception.ApiException;
-import com.chargeshare.user.entity.Role;
 import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
 import com.chargeshare.vehicle.entity.ConnectorType;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -30,18 +36,23 @@ import java.util.stream.Collectors;
 public class ChargerService {
 
     private final ChargerRepository chargerRepository;
+    private final AvailabilitySlotRepository availabilitySlotRepository;
+    private final QuietHoursRepository quietHoursRepository;
     private final UserRepository userRepository;
     private final BookingRepository bookingRepository;
-    private final RedisTemplate<String, Object> redisTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
+    private final ObjectMapper objectMapper;
 
-    private static final String CACHE_PREFIX = "charger:nearby:";
-    private static final Duration CACHE_TTL = Duration.ofMinutes(5);
+    private static final String NEARBY_VERSION_KEY = "cb:v1:charger:nearby:ver";
+    private static final String NEARBY_CACHE_PREFIX = "cb:v1:charger:nearby:";
+    private static final String DETAIL_CACHE_PREFIX = "cb:v1:charger:detail:";
+    private static final long BASE_CACHE_TTL_SECONDS = 300;
+    private static final TypeReference<List<ChargerResponseDTO>> CHARGER_LIST_TYPE = new TypeReference<>() {};
 
     /**
-     * Geo-spatial search for nearby chargers with Haversine distance and dynamic filters.
-     * Results are cached in Redis with a 5-minute TTL.
+     * Geo-spatial search for nearby chargers with bounding-box index pre-filter,
+     * Haversine distance, batch-loaded associations, and versioned Redis caching.
      */
-    @SuppressWarnings("unchecked")
     @Transactional(readOnly = true)
     public List<ChargerResponseDTO> findNearbyChargers(
             double lat,
@@ -55,33 +66,41 @@ public class ChargerService {
 
         // 1. Try reading from Redis cache
         try {
-            Object cached = redisTemplate.opsForValue().get(cacheKey);
-            if (cached instanceof List<?>) {
+            String cachedJson = stringRedisTemplate.opsForValue().get(cacheKey);
+            if (cachedJson != null && !cachedJson.isBlank()) {
                 log.debug("Redis Cache HIT for key: {}", cacheKey);
-                return (List<ChargerResponseDTO>) cached;
+                return objectMapper.readValue(cachedJson, CHARGER_LIST_TYPE);
             }
         } catch (Exception ex) {
             log.warn("Redis read exception for key {}: {}", cacheKey, ex.getMessage());
         }
 
-        // 2. Query Database with Haversine distance bounding
+        // 2. Query Database with bounding box + Haversine distance + LIMIT 100
+        double latDelta = radiusKm / 111.045;
+        double cosLat = Math.max(0.01, Math.abs(Math.cos(Math.toRadians(lat))));
+        double lngDelta = radiusKm / (111.321 * cosLat);
+
         String connectorStr = connectorType != null ? connectorType.name() : null;
         List<Charger> chargers = chargerRepository.findNearbyChargersWithFilters(
-                lat, lng, radiusKm, connectorStr, minPowerKw, maxPrice
+                lat, lng, radiusKm,
+                lat - latDelta, lat + latDelta,
+                lng - lngDelta, lng + lngDelta,
+                connectorStr, minPowerKw, maxPrice
         );
 
-        List<ChargerResponseDTO> results = chargers.stream()
-                .map(charger -> {
-                    ChargerResponseDTO dto = mapToDTO(charger);
-                    dto.setDistanceKm(calculateDistanceKm(lat, lng, charger.getLatitude(), charger.getLongitude()));
-                    return dto;
-                })
+        List<ChargerResponseDTO> results = mapBatchToDTOs(chargers, false).stream()
+                .peek(dto -> dto.setDistanceKm(calculateDistanceKm(lat, lng, dto.getLatitude(), dto.getLongitude())))
                 .sorted(Comparator.comparingDouble(dto -> dto.getDistanceKm() != null ? dto.getDistanceKm() : Double.MAX_VALUE))
                 .collect(Collectors.toList());
 
-        // 3. Store in Redis cache with 5-minute TTL
+        // 3. Store in Redis cache with 5-minute TTL + jitter to prevent synchronized stampedes
         try {
-            redisTemplate.opsForValue().set(cacheKey, results, CACHE_TTL);
+            long ttlSeconds = BASE_CACHE_TTL_SECONDS + ThreadLocalRandom.current().nextInt(45);
+            stringRedisTemplate.opsForValue().set(
+                    cacheKey,
+                    objectMapper.writeValueAsString(results),
+                    Duration.ofSeconds(ttlSeconds)
+            );
             log.debug("Stored {} nearby chargers in Redis cache for key: {}", results.size(), cacheKey);
         } catch (Exception ex) {
             log.warn("Redis write exception for key {}: {}", cacheKey, ex.getMessage());
@@ -91,16 +110,40 @@ public class ChargerService {
     }
 
     /**
-     * Get charger details by ID.
+     * Get charger details by ID (with Redis detail cache).
      */
     @Transactional(readOnly = true)
     public ChargerResponseDTO getChargerById(String id, Double userLat, Double userLng) {
-        Charger charger = chargerRepository.findById(id)
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + id));
+        ChargerResponseDTO dto = null;
+        String detailKey = DETAIL_CACHE_PREFIX + id;
 
-        ChargerResponseDTO dto = mapToDTO(charger);
-        if (userLat != null && userLng != null) {
-            dto.setDistanceKm(calculateDistanceKm(userLat, userLng, charger.getLatitude(), charger.getLongitude()));
+        try {
+            String cachedJson = stringRedisTemplate.opsForValue().get(detailKey);
+            if (cachedJson != null && !cachedJson.isBlank()) {
+                dto = objectMapper.readValue(cachedJson, ChargerResponseDTO.class);
+            }
+        } catch (Exception ex) {
+            log.warn("Redis read exception for detail key {}: {}", detailKey, ex.getMessage());
+        }
+
+        if (dto == null) {
+            Charger charger = chargerRepository.findByIdWithHost(id)
+                    .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + id));
+            dto = mapToDTO(charger);
+            try {
+                long ttlSeconds = BASE_CACHE_TTL_SECONDS + ThreadLocalRandom.current().nextInt(45);
+                stringRedisTemplate.opsForValue().set(
+                        detailKey,
+                        objectMapper.writeValueAsString(dto),
+                        Duration.ofSeconds(ttlSeconds)
+                );
+            } catch (Exception ex) {
+                log.warn("Redis write exception for detail key {}: {}", detailKey, ex.getMessage());
+            }
+        }
+
+        if (userLat != null && userLng != null && dto.getLatitude() != null && dto.getLongitude() != null) {
+            dto.setDistanceKm(calculateDistanceKm(userLat, userLng, dto.getLatitude(), dto.getLongitude()));
         }
         return dto;
     }
@@ -175,7 +218,7 @@ public class ChargerService {
         }
 
         Charger saved = chargerRepository.save(charger);
-        evictNearbyCache();
+        evictChargerCacheAfterCommit(saved.getId());
         log.info("Charger registered successfully: id={}, title={}, host={}", saved.getId(), saved.getTitle(), hostEmail);
 
         return mapToDTO(saved);
@@ -190,7 +233,7 @@ public class ChargerService {
             AvailabilityUpdateRequestDTO req,
             String hostEmail
     ) {
-        Charger charger = chargerRepository.findById(chargerId)
+        Charger charger = chargerRepository.findByIdWithHost(chargerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + chargerId));
 
         if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
@@ -227,7 +270,7 @@ public class ChargerService {
         }
 
         Charger updated = chargerRepository.save(charger);
-        evictNearbyCache();
+        evictChargerCacheAfterCommit(chargerId);
         log.info("Updated availability for charger: id={}, host={}", chargerId, hostEmail);
 
         return mapToDTO(updated);
@@ -242,7 +285,7 @@ public class ChargerService {
             ChargerCreateRequestDTO req,
             String hostEmail
     ) {
-        Charger charger = chargerRepository.findById(chargerId)
+        Charger charger = chargerRepository.findByIdWithHost(chargerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + chargerId));
 
         if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
@@ -300,7 +343,7 @@ public class ChargerService {
         }
 
         Charger saved = chargerRepository.save(charger);
-        evictNearbyCache();
+        evictChargerCacheAfterCommit(chargerId);
         log.info("Charger updated successfully: id={}, title={}, host={}", saved.getId(), saved.getTitle(), hostEmail);
 
         return mapToDTO(saved);
@@ -312,7 +355,7 @@ public class ChargerService {
      */
     @Transactional
     public ChargerResponseDTO updateChargerStatus(String chargerId, ChargerStatus status, String hostEmail) {
-        Charger charger = chargerRepository.findById(chargerId)
+        Charger charger = chargerRepository.findByIdWithHost(chargerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + chargerId));
 
         if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
@@ -321,7 +364,7 @@ public class ChargerService {
 
         charger.setStatus(status != null ? status : ChargerStatus.AVAILABLE);
         Charger saved = chargerRepository.save(charger);
-        evictNearbyCache();
+        evictChargerCacheAfterCommit(chargerId);
         log.info("Charger status updated: id={}, status={}, host={}", chargerId, charger.getStatus(), hostEmail);
 
         return mapToDTO(saved);
@@ -332,7 +375,7 @@ public class ChargerService {
      */
     @Transactional
     public void deleteCharger(String chargerId, String hostEmail) {
-        Charger charger = chargerRepository.findById(chargerId)
+        Charger charger = chargerRepository.findByIdWithHost(chargerId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + chargerId));
 
         if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
@@ -340,18 +383,17 @@ public class ChargerService {
         }
 
         chargerRepository.delete(charger);
-        evictNearbyCache();
+        evictChargerCacheAfterCommit(chargerId);
         log.info("Charger deleted successfully: id={}, host={}", chargerId, hostEmail);
     }
 
     /**
-     * Get all chargers owned by the host.
+     * Get all chargers owned by the host (batch-loaded without N+1 queries).
      */
     @Transactional(readOnly = true)
     public List<ChargerResponseDTO> getHostChargers(String hostEmail) {
-        return chargerRepository.findByHostEmail(hostEmail).stream()
-                .map(this::mapToDTO)
-                .collect(Collectors.toList());
+        List<Charger> chargers = chargerRepository.findByHostEmailWithHost(hostEmail);
+        return mapBatchToDTOs(chargers, true);
     }
 
     /**
@@ -362,7 +404,7 @@ public class ChargerService {
         User host = userRepository.findByEmail(hostEmail)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found: " + hostEmail));
 
-        List<Charger> chargers = chargerRepository.findByHostEmail(hostEmail);
+        List<Charger> chargers = chargerRepository.findByHostEmailWithHost(hostEmail);
         long totalChargers = chargers.size();
         long activeChargers = chargers.stream()
                 .filter(c -> c.getStatus() == ChargerStatus.AVAILABLE)
@@ -371,9 +413,7 @@ public class ChargerService {
         long totalBookings = bookingRepository.countByChargerHostId(host.getId());
         BigDecimal totalEarnings = host.getWalletBalance() != null ? host.getWalletBalance() : BigDecimal.ZERO;
 
-        List<ChargerResponseDTO> dtoList = chargers.stream()
-                .map(this::mapToDTO)
-                .collect(Collectors.toList());
+        List<ChargerResponseDTO> dtoList = mapBatchToDTOs(chargers, true);
 
         return HostDashboardDTO.builder()
                 .totalChargers(totalChargers)
@@ -385,17 +425,37 @@ public class ChargerService {
     }
 
     /**
-     * Invalidate all nearby charger geo caches.
+     * Schedule O(1) cache invalidation after DB transaction commits (or immediately if no tx active).
+     */
+    public void evictChargerCacheAfterCommit(String chargerId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    evictNearbyCache(chargerId);
+                }
+            });
+        } else {
+            evictNearbyCache(chargerId);
+        }
+    }
+
+    /**
+     * O(1) invalidation via Redis namespace version bump + single-key detail delete (no KEYS * scan).
      */
     public void evictNearbyCache() {
+        evictNearbyCache(null);
+    }
+
+    public void evictNearbyCache(String chargerId) {
         try {
-            Set<String> keys = redisTemplate.keys(CACHE_PREFIX + "*");
-            if (keys != null && !keys.isEmpty()) {
-                redisTemplate.delete(keys);
-                log.info("Evicted {} cached geo queries matching '{}*'", keys.size(), CACHE_PREFIX);
+            Long nextVersion = stringRedisTemplate.opsForValue().increment(NEARBY_VERSION_KEY);
+            if (chargerId != null && !chargerId.isBlank()) {
+                stringRedisTemplate.delete(DETAIL_CACHE_PREFIX + chargerId);
             }
+            log.debug("Bumped nearby charger cache version to {} (chargerId={})", nextVersion, chargerId);
         } catch (Exception ex) {
-            log.warn("Failed to evict Redis nearby cache: {}", ex.getMessage());
+            log.warn("Failed to invalidate Redis charger cache: {}", ex.getMessage());
         }
     }
 
@@ -413,6 +473,15 @@ public class ChargerService {
         return Math.round(R * c * 100.0) / 100.0;
     }
 
+    private String getNearbyCacheVersion() {
+        try {
+            String ver = stringRedisTemplate.opsForValue().get(NEARBY_VERSION_KEY);
+            return (ver != null && !ver.isBlank()) ? ver : "1";
+        } catch (Exception ex) {
+            return "1";
+        }
+    }
+
     private String buildCacheKey(
             double lat,
             double lng,
@@ -421,9 +490,11 @@ public class ChargerService {
             Double minPowerKw,
             Double maxPrice
     ) {
+        String ver = getNearbyCacheVersion();
         return String.format(
-                "%s%.3f:%.3f:%.1f:%s:%s:%s",
-                CACHE_PREFIX,
+                "%sv%s:%.3f:%.3f:%.1f:%s:%s:%s",
+                NEARBY_CACHE_PREFIX,
+                ver,
                 lat,
                 lng,
                 radiusKm,
@@ -431,6 +502,77 @@ public class ChargerService {
                 minPowerKw != null ? minPowerKw.toString() : "ALL",
                 maxPrice != null ? maxPrice.toString() : "ALL"
         );
+    }
+
+    /**
+     * Batch-loads host, availability slots, and quiet hours in at most 3 flat queries,
+     * eliminating the 3N+1 lazy loading storm.
+     */
+    private List<ChargerResponseDTO> mapBatchToDTOs(List<Charger> chargers, boolean includePrivateHostFields) {
+        if (chargers == null || chargers.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<String> ids = chargers.stream().map(Charger::getId).toList();
+
+        // Batch load hosts if not already initialized (e.g. from native SQL query)
+        Map<String, User> hostByChargerId = new HashMap<>();
+        boolean needsHostFetch = chargers.stream().anyMatch(c -> c.getHost() == null || !org.hibernate.Hibernate.isInitialized(c.getHost()));
+        if (needsHostFetch) {
+            for (Charger withHost : chargerRepository.findByIdInWithHost(ids)) {
+                hostByChargerId.put(withHost.getId(), withHost.getHost());
+            }
+        } else {
+            for (Charger c : chargers) {
+                hostByChargerId.put(c.getId(), c.getHost());
+            }
+        }
+
+        Map<String, List<AvailabilitySlotDTO>> slotsByCharger = availabilitySlotRepository.findByChargerIdIn(ids).stream()
+                .collect(Collectors.groupingBy(
+                        s -> s.getCharger().getId(),
+                        Collectors.mapping(s -> AvailabilitySlotDTO.builder()
+                                .dayOfWeek(s.getDayOfWeek())
+                                .startTime(s.getStartTime())
+                                .endTime(s.getEndTime())
+                                .build(), Collectors.toList())
+                ));
+
+        Map<String, List<QuietHoursDTO>> quietByCharger = quietHoursRepository.findByChargerIdIn(ids).stream()
+                .collect(Collectors.groupingBy(
+                        q -> q.getCharger().getId(),
+                        Collectors.mapping(q -> QuietHoursDTO.builder()
+                                .dayOfWeek(q.getDayOfWeek())
+                                .quietStart(q.getQuietStart())
+                                .quietEnd(q.getQuietEnd())
+                                .reason(q.getReason())
+                                .build(), Collectors.toList())
+                ));
+
+        return chargers.stream().map(charger -> {
+            User host = hostByChargerId.get(charger.getId());
+            return ChargerResponseDTO.builder()
+                    .id(charger.getId())
+                    .hostId(host != null ? host.getId() : null)
+                    .hostName(host != null ? host.getFullName() : null)
+                    .hostEmail(includePrivateHostFields && host != null ? host.getEmail() : null)
+                    .hostPhone(includePrivateHostFields && host != null ? host.getPhoneNumber() : null)
+                    .title(charger.getTitle())
+                    .address(charger.getAddress())
+                    .latitude(charger.getLatitude())
+                    .longitude(charger.getLongitude())
+                    .connectorType(charger.getConnectorType())
+                    .powerOutputKw(charger.getPowerOutputKw())
+                    .pricePerHour(charger.getPricePerHour())
+                    .pricePerKwh(charger.getPricePerKwh())
+                    .pricingModel(charger.getPricingModel())
+                    .status(charger.getStatus())
+                    .accessInstructions(includePrivateHostFields ? charger.getAccessInstructions() : null)
+                    .availabilitySlots(slotsByCharger.getOrDefault(charger.getId(), Collections.emptyList()))
+                    .quietHours(quietByCharger.getOrDefault(charger.getId(), Collections.emptyList()))
+                    .createdAt(charger.getCreatedAt())
+                    .build();
+        }).collect(Collectors.toList());
     }
 
     private ChargerResponseDTO mapToDTO(Charger charger) {

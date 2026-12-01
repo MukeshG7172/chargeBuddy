@@ -9,8 +9,11 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.Date;
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
@@ -818,6 +821,321 @@ public class AdminQueryRepository {
                 params
         );
         return new PagedResult(mapAuditRows(rows), pagination, meta);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 9. SQL-Aggregated Overview, Analytics & Targeted Detail Lookups
+    // ──────────────────────────────────────────────────────────────────────────
+
+    public Map<String, Object> computeOverviewMetrics(String period, LocalDateTime cutoff, double commissionPct) {
+        MapSqlParameterSource cutoffParams = new MapSqlParameterSource("cutoff", Timestamp.valueOf(cutoff));
+
+        Map<String, Object> userStats = jdbc.queryForMap(
+                "SELECT COUNT(*) FILTER (WHERE role::text <> 'FLEET_DISPATCHER') AS total_users, " +
+                "COUNT(*) FILTER (WHERE role::text IN ('DRIVER', 'HOST')) AS active_drivers_hosts, " +
+                "COUNT(*) FILTER (WHERE role::text = 'HOST' AND \"isVerified\" = true) AS verified_hosts " +
+                "FROM users",
+                new MapSqlParameterSource()
+        );
+
+        Map<String, Object> chargerStats = jdbc.queryForMap(
+                "SELECT COUNT(*) AS total_chargers, " +
+                "COUNT(*) FILTER (WHERE status::text IN ('AVAILABLE', 'BUSY')) AS online_chargers " +
+                "FROM chargers",
+                new MapSqlParameterSource()
+        );
+
+        Map<String, Object> bookingStats = jdbc.queryForMap(
+                "SELECT COUNT(*) FILTER (WHERE \"createdAt\" IS NULL OR \"createdAt\" >= :cutoff) AS total_bookings, " +
+                "COUNT(*) FILTER (WHERE (\"createdAt\" IS NULL OR \"createdAt\" >= :cutoff) AND status::text = 'COMPLETED') AS completed_bookings, " +
+                "COUNT(*) FILTER (WHERE (\"createdAt\" IS NULL OR \"createdAt\" >= :cutoff) AND status::text = 'CANCELLED') AS cancelled_bookings, " +
+                "COALESCE(SUM(CASE WHEN (\"createdAt\" IS NULL OR \"createdAt\" >= :cutoff) AND status::text = 'COMPLETED' " +
+                "THEN COALESCE(\"finalCost\", \"estimatedCost\", 0) ELSE 0 END), 0) AS completed_booking_gmv " +
+                "FROM bookings",
+                cutoffParams
+        );
+
+        Double energyObj = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(COALESCE(\"energyDeliveredKwh\", 0.0)), 0.0) " +
+                "FROM charging_sessions WHERE \"actualStartTime\" IS NULL OR \"actualStartTime\" >= :cutoff",
+                cutoffParams, Double.class
+        );
+        double totalKwh = energyObj != null ? energyObj : 0.0;
+
+        Map<String, Object> paymentStats = jdbc.queryForMap(
+                "SELECT COALESCE(SUM(CASE WHEN \"paymentStatus\"::text IN ('CAPTURED', 'AUTHORIZED') " +
+                "AND (\"createdAt\" IS NULL OR \"createdAt\" >= :cutoff) THEN amount ELSE 0 END), 0) AS payment_gmv, " +
+                "COUNT(*) FILTER (WHERE \"paymentStatus\"::text = 'FAILED') AS failed_payments " +
+                "FROM payments",
+                cutoffParams
+        );
+
+        Double co2Obj = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(COALESCE(\"co2SavedKg\", 0.0)), 0.0) FROM green_impact_metrics",
+                new MapSqlParameterSource(), Double.class
+        );
+        double co2SavedKg = co2Obj != null ? co2Obj : 0.0;
+        if (co2SavedKg == 0.0 && totalKwh > 0) {
+            co2SavedKg = Math.round(totalKwh * 0.71 * 10.0) / 10.0;
+        }
+
+        String effStatus = "COALESCE(NULLIF(UPPER(hv.status), ''), CASE WHEN u.\"isVerified\" = true THEN 'APPROVED' ELSE 'PENDING' END)";
+        Map<String, Object> verifStats = jdbc.queryForMap(
+                "SELECT COUNT(*) FILTER (WHERE " + effStatus + " = 'PENDING') AS pending_verifs, " +
+                "COUNT(*) FILTER (WHERE " + effStatus + " = 'PENDING' " +
+                "AND COALESCE(hv.submitted_at, u.\"createdAt\", CURRENT_TIMESTAMP) <= CURRENT_TIMESTAMP - INTERVAL '48 hours') AS overdue_verifs " +
+                "FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id WHERE u.role::text = 'HOST'",
+                new MapSqlParameterSource()
+        );
+
+        Map<String, Object> disputeStats = jdbc.queryForMap(
+                "SELECT COUNT(*) FILTER (WHERE UPPER(status) <> 'RESOLVED') AS open_disputes, " +
+                "COUNT(*) FILTER (WHERE UPPER(status) <> 'RESOLVED' AND opened_at <= CURRENT_TIMESTAMP - INTERVAL '48 hours') AS overdue_disputes " +
+                "FROM admin_disputes",
+                new MapSqlParameterSource()
+        );
+
+        // Last 7 days daily series grouped in SQL
+        LocalDate startDay = LocalDate.now().minusDays(6);
+        List<Map<String, Object>> seriesRows = jdbc.queryForList(
+                "SELECT DATE(\"startTime\") AS day_date, " +
+                "COUNT(*) FILTER (WHERE status::text IN ('COMPLETED', 'CONFIRMED', 'IN_PROGRESS')) AS completed, " +
+                "COUNT(*) FILTER (WHERE status::text = 'CANCELLED') AS cancelled " +
+                "FROM bookings WHERE \"startTime\" >= :startDay GROUP BY DATE(\"startTime\")",
+                new MapSqlParameterSource("startDay", Timestamp.valueOf(startDay.atStartOfDay()))
+        );
+        Map<LocalDate, Map<String, Object>> byDate = new HashMap<>();
+        for (Map<String, Object> sr : seriesRows) {
+            Object rawDate = sr.get("day_date");
+            LocalDate d = rawDate instanceof Date sd ? sd.toLocalDate() : LocalDate.parse(String.valueOf(rawDate));
+            byDate.put(d, sr);
+        }
+        DateTimeFormatter dayFmt = DateTimeFormatter.ofPattern("MMM dd");
+        List<Map<String, Object>> dailySeries = new ArrayList<>();
+        for (int i = 6; i >= 0; i--) {
+            LocalDate date = LocalDate.now().minusDays(i);
+            Map<String, Object> row = byDate.get(date);
+            Map<String, Object> pt = new LinkedHashMap<>();
+            pt.put("day", date.format(dayFmt));
+            pt.put("completed", row != null ? ((Number) row.get("completed")).longValue() : 0L);
+            pt.put("cancelled", row != null ? ((Number) row.get("cancelled")).longValue() : 0L);
+            dailySeries.add(pt);
+        }
+
+        // Map chargers (bounded projection instead of full JPA entity graph)
+        List<Map<String, Object>> mapChargers = jdbc.queryForList(
+                "SELECT id, title, address, latitude, longitude, " +
+                "COALESCE(status::text, 'AVAILABLE') AS status, \"powerOutputKw\" AS \"powerOutputKw\", " +
+                "COALESCE(\"connectorType\"::text, 'TYPE_2') AS \"connectorType\" " +
+                "FROM chargers ORDER BY \"createdAt\" DESC NULLS LAST LIMIT 200",
+                new MapSqlParameterSource()
+        );
+
+        List<Map<String, Object>> recentAudits = mapAuditRows(jdbc.queryForList(
+                "SELECT id, admin_id, admin_name, action, target_entity, target_type, reason, before_val, after_val, created_at " +
+                "FROM admin_audit_logs ORDER BY created_at DESC, id ASC LIMIT 6",
+                new MapSqlParameterSource()
+        ));
+
+        long completedBookings = ((Number) bookingStats.get("completed_bookings")).longValue();
+        long cancelledBookings = ((Number) bookingStats.get("cancelled_bookings")).longValue();
+        long periodBookingsCount = ((Number) bookingStats.get("total_bookings")).longValue();
+        double fulfillmentRate = periodBookingsCount == 0
+                ? 100.0
+                : Math.round(((double) completedBookings / Math.max(1, completedBookings + cancelledBookings)) * 1000.0) / 10.0;
+
+        BigDecimal gmv = (BigDecimal) paymentStats.get("payment_gmv");
+        if (gmv == null || gmv.compareTo(BigDecimal.ZERO) == 0) {
+            gmv = (BigDecimal) bookingStats.get("completed_booking_gmv");
+        }
+        if (gmv == null) gmv = BigDecimal.ZERO;
+        BigDecimal platformFee = gmv.multiply(BigDecimal.valueOf(commissionPct / 100.0)).setScale(2, RoundingMode.HALF_UP);
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("period", period);
+        res.put("activeDriversAndHosts", ((Number) userStats.get("active_drivers_hosts")).longValue());
+        res.put("totalUsers", ((Number) userStats.get("total_users")).longValue());
+        res.put("verifiedHosts", ((Number) userStats.get("verified_hosts")).longValue());
+        res.put("totalChargers", ((Number) chargerStats.get("total_chargers")).longValue());
+        res.put("onlineChargers", ((Number) chargerStats.get("online_chargers")).longValue());
+        res.put("completedBookings", completedBookings);
+        res.put("totalBookings", periodBookingsCount);
+        res.put("fulfillmentRate", fulfillmentRate);
+        res.put("energyDispensedKwh", Math.round(totalKwh * 100.0) / 100.0);
+        res.put("grossPlatformValue", gmv);
+        res.put("platformFee", platformFee);
+        res.put("commissionPct", commissionPct);
+        res.put("co2SavedKg", Math.round(co2SavedKg * 10.0) / 10.0);
+        res.put("queues", Map.of(
+                "pendingVerifications", ((Number) verifStats.get("pending_verifs")).longValue(),
+                "overdueVerifications", ((Number) verifStats.get("overdue_verifs")).longValue(),
+                "openDisputes", ((Number) disputeStats.get("open_disputes")).longValue(),
+                "overdueDisputes", ((Number) disputeStats.get("overdue_disputes")).longValue(),
+                "failedPayments", ((Number) paymentStats.get("failed_payments")).longValue()
+        ));
+        res.put("dailySeries", dailySeries);
+        res.put("mapChargers", mapChargers);
+        res.put("recentAudits", recentAudits);
+        return res;
+    }
+
+    public Map<String, Object> computeAnalyticsSummary(String range, LocalDateTime cutoff, double commissionPct) {
+        MapSqlParameterSource cutoffParams = new MapSqlParameterSource("cutoff", Timestamp.valueOf(cutoff));
+
+        Map<String, Object> chargerStats = jdbc.queryForMap(
+                "SELECT COUNT(*) AS total_chargers, " +
+                "COUNT(*) FILTER (WHERE status::text <> 'OFFLINE') AS active_chargers " +
+                "FROM chargers",
+                new MapSqlParameterSource()
+        );
+
+        Map<String, Object> bookingStats = jdbc.queryForMap(
+                "SELECT COUNT(*) FILTER (WHERE \"createdAt\" IS NULL OR \"createdAt\" >= :cutoff) AS total_bookings, " +
+                "COALESCE(SUM(CASE WHEN (\"createdAt\" IS NULL OR \"createdAt\" >= :cutoff) AND status::text = 'COMPLETED' " +
+                "THEN COALESCE(\"finalCost\", \"estimatedCost\", 0) ELSE 0 END), 0) AS completed_booking_gmv " +
+                "FROM bookings",
+                cutoffParams
+        );
+
+        BigDecimal paymentGmv = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(amount), 0) FROM payments " +
+                "WHERE \"paymentStatus\"::text IN ('CAPTURED', 'AUTHORIZED') AND (\"createdAt\" IS NULL OR \"createdAt\" >= :cutoff)",
+                cutoffParams, BigDecimal.class
+        );
+
+        Double energyObj = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(COALESCE(\"energyDeliveredKwh\", 0.0)), 0.0) " +
+                "FROM charging_sessions WHERE \"actualStartTime\" IS NULL OR \"actualStartTime\" >= :cutoff",
+                cutoffParams, Double.class
+        );
+        double energyDelivered = energyObj != null ? energyObj : 0.0;
+
+        BigDecimal gmv = (paymentGmv != null && paymentGmv.compareTo(BigDecimal.ZERO) > 0)
+                ? paymentGmv
+                : (BigDecimal) bookingStats.get("completed_booking_gmv");
+        if (gmv == null) gmv = BigDecimal.ZERO;
+        BigDecimal netCommission = gmv.multiply(BigDecimal.valueOf(commissionPct / 100.0)).setScale(2, RoundingMode.HALF_UP);
+
+        long totalChargers = ((Number) chargerStats.get("total_chargers")).longValue();
+        long activeChargers = ((Number) chargerStats.get("active_chargers")).longValue();
+        long bookingsCount = ((Number) bookingStats.get("total_bookings")).longValue();
+        double utilizationPct = totalChargers == 0
+                ? 0.0
+                : Math.min(100.0, Math.round(((double) bookingsCount / Math.max(1, totalChargers * 4)) * 1000.0) / 10.0);
+
+        List<Map<String, Object>> bucketRows = jdbc.queryForList(
+                "SELECT (EXTRACT(HOUR FROM \"startTime\")::int / 2) * 2 AS bucket, COUNT(*) AS cnt " +
+                "FROM bookings WHERE (\"createdAt\" IS NULL OR \"createdAt\" >= :cutoff) AND \"startTime\" IS NOT NULL " +
+                "GROUP BY bucket",
+                cutoffParams
+        );
+        Map<Integer, Long> hourCounts = new HashMap<>();
+        long maxHourCount = 1;
+        for (Map<String, Object> br : bucketRows) {
+            int b = ((Number) br.get("bucket")).intValue();
+            long cnt = ((Number) br.get("cnt")).longValue();
+            hourCounts.put(b, cnt);
+            if (cnt > maxHourCount) maxHourCount = cnt;
+        }
+        int[] hours = {6, 8, 10, 12, 14, 16, 18, 20, 22};
+        List<Map<String, Object>> hourlyLoad = new ArrayList<>();
+        for (int h : hours) {
+            long cnt = hourCounts.getOrDefault(h, 0L);
+            int pct = (int) Math.round((cnt * 100.0) / maxHourCount);
+            hourlyLoad.add(Map.of("hour", String.format("%02d:00", h), "count", cnt, "pct", pct));
+        }
+
+        List<Map<String, Object>> connRows = jdbc.queryForList(
+                "SELECT COALESCE(\"connectorType\"::text, 'TYPE_2') AS connector, COUNT(*) AS cnt FROM chargers GROUP BY connector",
+                new MapSqlParameterSource()
+        );
+        Map<String, Long> connectorCounts = new LinkedHashMap<>();
+        for (Map<String, Object> cr : connRows) {
+            connectorCounts.put(String.valueOf(cr.get("connector")), ((Number) cr.get("cnt")).longValue());
+        }
+
+        Map<String, Object> summaryMeta = new LinkedHashMap<>();
+        summaryMeta.put("range", range);
+        summaryMeta.put("gmv", gmv);
+        summaryMeta.put("netCommission", netCommission);
+        summaryMeta.put("commissionPct", commissionPct);
+        summaryMeta.put("energyDeliveredKwh", Math.round(energyDelivered * 100.0) / 100.0);
+        summaryMeta.put("co2SavedKg", Math.round(energyDelivered * 0.71 * 10.0) / 10.0);
+        summaryMeta.put("networkUtilizationPct", utilizationPct);
+        summaryMeta.put("activeChargers", activeChargers);
+        summaryMeta.put("totalChargers", totalChargers);
+        summaryMeta.put("hourlyLoad", hourlyLoad);
+        summaryMeta.put("connectorCounts", connectorCounts);
+        return summaryMeta;
+    }
+
+    public List<Map<String, Object>> findRecentAuditsMatching(List<String> tokens, int limit) {
+        List<String> cleanTokens = tokens == null ? List.of() : tokens.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .toList();
+        if (cleanTokens.isEmpty()) return List.of();
+
+        MapSqlParameterSource params = new MapSqlParameterSource("limit", limit);
+        StringBuilder where = new StringBuilder(" WHERE (");
+        for (int i = 0; i < cleanTokens.size(); i++) {
+            if (i > 0) where.append(" OR ");
+            String key = "t" + i;
+            where.append("target_entity LIKE :").append(key);
+            params.addValue(key, "%" + cleanTokens.get(i) + "%");
+        }
+        where.append(")");
+
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, admin_id, admin_name, action, target_entity, target_type, reason, before_val, after_val, created_at " +
+                "FROM admin_audit_logs " + where + " ORDER BY created_at DESC, id ASC LIMIT :limit",
+                params
+        );
+        return mapAuditRows(rows);
+    }
+
+    public List<Map<String, Object>> findUserRelatedBookings(String userId, int limit) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("uid", userId)
+                .addValue("limit", limit);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT b.id, c.title AS charger_name, b.\"startTime\" AS start_time, b.\"endTime\" AS end_time, " +
+                "COALESCE(b.status::text, 'CONFIRMED') AS status, COALESCE(b.\"finalCost\", b.\"estimatedCost\") AS amount " +
+                "FROM bookings b LEFT JOIN chargers c ON c.id = b.\"chargerId\" " +
+                "WHERE b.\"driverId\" = :uid OR c.\"hostId\" = :uid " +
+                "ORDER BY b.\"startTime\" DESC NULLS LAST LIMIT :limit",
+                params
+        );
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> bm = new LinkedHashMap<>();
+            bm.put("id", r.get("id"));
+            bm.put("chargerName", r.get("charger_name") != null ? r.get("charger_name") : "Charger");
+            bm.put("startTime", toLocalDateTime(r.get("start_time")));
+            bm.put("endTime", toLocalDateTime(r.get("end_time")));
+            bm.put("status", r.get("status"));
+            bm.put("amount", r.get("amount"));
+            items.add(bm);
+        }
+        return items;
+    }
+
+    public long countUserRelatedBookings(String userId) {
+        Long cnt = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM bookings b LEFT JOIN chargers c ON c.id = b.\"chargerId\" " +
+                "WHERE b.\"driverId\" = :uid OR c.\"hostId\" = :uid",
+                new MapSqlParameterSource("uid", userId), Long.class
+        );
+        return cnt != null ? cnt : 0L;
+    }
+
+    public boolean hasOpenDisputeForBooking(String bookingId) {
+        Long cnt = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM admin_disputes WHERE booking_id = :bid AND UPPER(status) <> 'RESOLVED'",
+                new MapSqlParameterSource("bid", bookingId), Long.class
+        );
+        return cnt != null && cnt > 0;
     }
 
     private List<Map<String, Object>> mapAuditRows(List<Map<String, Object>> rows) {

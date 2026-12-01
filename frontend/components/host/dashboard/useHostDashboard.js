@@ -52,7 +52,10 @@ export default function useHostDashboard() {
   useEffect(() => {
     mounted.current = true
     refresh()
-    const timer = setInterval(refresh, REFRESH_MS)
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      refresh()
+    }, REFRESH_MS)
     return () => {
       mounted.current = false
       clearInterval(timer)

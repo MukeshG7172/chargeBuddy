@@ -100,7 +100,7 @@ export default function LoginView({ initialSection = 'driver' }) {
   const [regError, setRegError]         = useState('')
   const [isRegistering, setIsRegistering] = useState(false)
 
-  /* Background video ref */
+  /* Background video ref (deferred playback so it doesn't compete with initial paint/hydration) */
   const videoRef = useRef(null)
   useEffect(() => {
     const play = () => {
@@ -109,8 +109,11 @@ export default function LoginView({ initialSection = 'driver' }) {
       videoRef.current.muted = true
       videoRef.current.play().catch(() => {})
     }
-    play()
-    const t = setTimeout(play, 150)
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      const id = window.requestIdleCallback(play, { timeout: 500 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const t = setTimeout(play, 250)
     return () => clearTimeout(t)
   }, [])
 
@@ -215,7 +218,7 @@ export default function LoginView({ initialSection = 'driver' }) {
           loop
           muted
           playsInline
-          preload="auto"
+          preload="metadata"
           className="cb-login-video"
         >
           <source src="/gemini_generated_video_d74b510f.mp4" type="video/mp4" />

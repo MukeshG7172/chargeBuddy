@@ -1,5 +1,6 @@
 package com.chargeshare.trip.service;
 
+import com.chargeshare.charger.entity.ChargerStatus;
 import com.chargeshare.charger.repository.ChargerRepository;
 import com.chargeshare.trip.dto.CorridorRouteDTO;
 import com.chargeshare.trip.dto.TripPlanRequestDTO;
@@ -46,7 +47,7 @@ public class TripServiceUnitTest {
     @Test
     @DisplayName("planTrip should calculate battery depletion and schedule required fast-charge stops")
     void testPlanTripWithStops() {
-        when(chargerRepository.findAll()).thenReturn(Collections.emptyList());
+        when(chargerRepository.findTop10ByStatusOrderByCreatedAtAsc(ChargerStatus.AVAILABLE)).thenReturn(Collections.emptyList());
 
         TripPlanRequestDTO request = TripPlanRequestDTO.builder()
                 .corridorId("chennai-bengaluru")
@@ -78,7 +79,7 @@ public class TripServiceUnitTest {
     @Test
     @DisplayName("planTrip with high battery capacity should succeed with 0 stops")
     void testPlanTripHighCapacityShortCorridor() {
-        when(chargerRepository.findAll()).thenReturn(Collections.emptyList());
+        when(chargerRepository.findTop10ByStatusOrderByCreatedAtAsc(ChargerStatus.AVAILABLE)).thenReturn(Collections.emptyList());
 
         // BYD Seal or large battery 82.5 kWh on short 155km Pondicherry route
         TripPlanRequestDTO request = TripPlanRequestDTO.builder()
@@ -102,7 +103,7 @@ public class TripServiceUnitTest {
     @Test
     @DisplayName("planTrip with custom origin and destination should dynamically calculate route and waypoints")
     void testPlanTripCustomOriginDestination() {
-        when(chargerRepository.findAll()).thenReturn(Collections.emptyList());
+        when(chargerRepository.findTop10ByStatusOrderByCreatedAtAsc(ChargerStatus.AVAILABLE)).thenReturn(Collections.emptyList());
 
         TripPlanRequestDTO request = TripPlanRequestDTO.builder()
                 .customOrigin("Madurai")
@@ -129,7 +130,7 @@ public class TripServiceUnitTest {
     @Test
     @DisplayName("planTrip with reverse of predefined corridor should invert waypoints accurately")
     void testPlanTripReverseCorridor() {
-        when(chargerRepository.findAll()).thenReturn(Collections.emptyList());
+        when(chargerRepository.findTop10ByStatusOrderByCreatedAtAsc(ChargerStatus.AVAILABLE)).thenReturn(Collections.emptyList());
 
         TripPlanRequestDTO request = TripPlanRequestDTO.builder()
                 .customOrigin("Bengaluru")
@@ -150,7 +151,7 @@ public class TripServiceUnitTest {
     @Test
     @DisplayName("planTrip with exact coordinates from map selection should compute distance and interpolate waypoints")
     void testPlanTripWithMapCoordinates() {
-        when(chargerRepository.findAll()).thenReturn(Collections.emptyList());
+        when(chargerRepository.findTop10ByStatusOrderByCreatedAtAsc(ChargerStatus.AVAILABLE)).thenReturn(Collections.emptyList());
 
         // E.g. Coimbatore (11.0168, 76.9558) to Madurai (9.9252, 78.1198)
         TripPlanRequestDTO request = TripPlanRequestDTO.builder()

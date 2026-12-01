@@ -3,6 +3,7 @@ package com.chargeshare.booking.repository;
 import com.chargeshare.booking.entity.Booking;
 import com.chargeshare.booking.entity.BookingStatus;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -16,11 +17,15 @@ import java.util.Optional;
 @Repository
 public interface BookingRepository extends JpaRepository<Booking, String> {
     List<Booking> findByDriverId(String driverId);
+
+    @EntityGraph(attributePaths = {"driver", "charger", "charger.host", "vehicle"})
     List<Booking> findByDriverIdOrderByStartTimeDesc(String driverId);
+
     List<Booking> findByChargerId(String chargerId);
     List<Booking> findByChargerHostId(String hostId);
     long countByChargerHostId(String hostId);
 
+    @EntityGraph(attributePaths = {"driver", "charger", "charger.host", "vehicle"})
     @Query("SELECT b FROM Booking b WHERE (b.charger.host.id = :hostId OR LOWER(b.charger.host.email) = LOWER(:email)) " +
            "AND (:chargerId IS NULL OR b.charger.id = :chargerId) " +
            "ORDER BY b.startTime DESC")

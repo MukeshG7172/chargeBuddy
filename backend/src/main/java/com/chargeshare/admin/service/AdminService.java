@@ -8,13 +8,10 @@ import com.chargeshare.booking.repository.BookingRepository;
 import com.chargeshare.charger.entity.Charger;
 import com.chargeshare.charger.entity.ChargerStatus;
 import com.chargeshare.charger.repository.ChargerRepository;
+import com.chargeshare.charger.service.ChargerService;
 import com.chargeshare.exception.ApiException;
-import com.chargeshare.impact.entity.GreenImpactMetric;
-import com.chargeshare.impact.repository.GreenImpactRepository;
 import com.chargeshare.payment.entity.PaymentRecord;
-import com.chargeshare.payment.entity.PaymentStatus;
 import com.chargeshare.payment.repository.PaymentRepository;
-import com.chargeshare.review.entity.Review;
 import com.chargeshare.review.repository.ReviewRepository;
 import com.chargeshare.security.TokenBlacklistService;
 import com.chargeshare.security.UserPrincipal;
@@ -23,21 +20,23 @@ import com.chargeshare.session.repository.SessionRepository;
 import com.chargeshare.user.entity.Role;
 import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.stream.Collectors;
+import java.util.concurrent.ThreadLocalRandom;
 
 @Slf4j
 @Service
@@ -50,7 +49,6 @@ public class AdminService {
     private final SessionRepository sessionRepository;
     private final PaymentRepository paymentRepository;
     private final ReviewRepository reviewRepository;
-    private final GreenImpactRepository greenImpactRepository;
     private final AdminAuditLogRepository auditLogRepository;
     private final AdminDisputeRepository disputeRepository;
     private final PlatformSettingsRepository settingsRepository;
@@ -58,6 +56,12 @@ public class AdminService {
     private final HostVerificationRepository verificationRepository;
     private final AdminQueryRepository adminQueryRepository;
     private final TokenBlacklistService blacklistService;
+    private final ChargerService chargerService;
+    private final StringRedisTemplate stringRedisTemplate;
+    private final ObjectMapper objectMapper;
+
+    private static final String OVERVIEW_CACHE_PREFIX = "cb:v1:admin:overview:";
+    private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
     // ──────────────────────────────────────────────────────────────────────────
     // Helpers
@@ -137,230 +141,64 @@ public class AdminService {
     }
 
     // ──────────────────────────────────────────────────────────────────────────
-    // 1. Overview & Telemetry
+    // 1. Overview & Telemetry (SQL-aggregated + 60s Redis cache with lock)
     // ──────────────────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
     public Map<String, Object> getOverview(String period) {
-        LocalDateTime cutoff = switch (period != null ? period.toUpperCase() : "7_DAYS") {
+        String normalizedPeriod = period != null ? period.toUpperCase() : "7_DAYS";
+        String cacheKey = OVERVIEW_CACHE_PREFIX + normalizedPeriod;
+
+        try {
+            String cached = stringRedisTemplate.opsForValue().get(cacheKey);
+            if (cached != null && !cached.isBlank()) {
+                return objectMapper.readValue(cached, MAP_TYPE);
+            }
+        } catch (Exception ex) {
+            log.warn("Redis read failed for admin overview {}: {}", normalizedPeriod, ex.getMessage());
+        }
+
+        LocalDateTime cutoff = switch (normalizedPeriod) {
             case "TODAY" -> LocalDate.now().atStartOfDay();
             case "30_DAYS" -> LocalDateTime.now().minusDays(30);
             case "ALL" -> LocalDateTime.of(2020, 1, 1, 0, 0);
             default -> LocalDateTime.now().minusDays(7);
         };
 
-        List<User> users = userRepository.findAll().stream()
-                .filter(u -> u.getRole() != Role.FLEET_DISPATCHER)
-                .toList();
-        List<Charger> chargers = chargerRepository.findAll();
-        List<Booking> allBookings = bookingRepository.findAll();
-        List<ChargingSession> allSessions = sessionRepository.findAll();
-        List<PaymentRecord> allPayments = paymentRepository.findAll();
-        List<GreenImpactMetric> impacts = greenImpactRepository.findAll();
         PlatformSettings settings = getOrCreateSettings();
-
-        List<Booking> periodBookings = allBookings.stream()
-                .filter(b -> b.getCreatedAt() == null || !b.getCreatedAt().isBefore(cutoff))
-                .toList();
-
-        long activeDriversAndHosts = users.stream()
-                .filter(u -> u.getRole() == Role.DRIVER || u.getRole() == Role.HOST)
-                .count();
-        long verifiedHosts = users.stream()
-                .filter(u -> u.getRole() == Role.HOST && Boolean.TRUE.equals(u.getIsVerified()))
-                .count();
-        long onlineChargers = chargers.stream()
-                .filter(c -> c.getStatus() == ChargerStatus.AVAILABLE || c.getStatus() == ChargerStatus.BUSY)
-                .count();
-        long completedBookings = periodBookings.stream()
-                .filter(b -> b.getStatus() == BookingStatus.COMPLETED)
-                .count();
-        long cancelledBookings = periodBookings.stream()
-                .filter(b -> b.getStatus() == BookingStatus.CANCELLED)
-                .count();
-
-        double fulfillmentRate = periodBookings.isEmpty()
-                ? 100.0
-                : Math.round(((double) completedBookings / Math.max(1, completedBookings + cancelledBookings)) * 1000.0) / 10.0;
-
-        double totalKwh = allSessions.stream()
-                .filter(s -> s.getActualStartTime() == null || !s.getActualStartTime().isBefore(cutoff))
-                .mapToDouble(s -> s.getEnergyDeliveredKwh() != null ? s.getEnergyDeliveredKwh() : 0.0)
-                .sum();
-
-        BigDecimal gmv = allPayments.stream()
-                .filter(p -> p.getPaymentStatus() == PaymentStatus.CAPTURED || p.getPaymentStatus() == PaymentStatus.AUTHORIZED)
-                .filter(p -> p.getCreatedAt() == null || !p.getCreatedAt().isBefore(cutoff))
-                .map(PaymentRecord::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        if (gmv.compareTo(BigDecimal.ZERO) == 0) {
-            gmv = periodBookings.stream()
-                    .filter(b -> b.getStatus() == BookingStatus.COMPLETED)
-                    .map(b -> b.getFinalCost() != null ? b.getFinalCost() : b.getEstimatedCost())
-                    .filter(Objects::nonNull)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-        }
-
         double commissionPct = settings.getCommissionPct() != null ? settings.getCommissionPct() : 12.0;
-        BigDecimal platformFee = gmv.multiply(BigDecimal.valueOf(commissionPct / 100.0)).setScale(2, RoundingMode.HALF_UP);
 
-        double co2SavedKg = impacts.stream()
-                .mapToDouble(m -> m.getCo2SavedKg() != null ? m.getCo2SavedKg() : 0.0)
-                .sum();
-        if (co2SavedKg == 0.0 && totalKwh > 0) {
-            co2SavedKg = Math.round(totalKwh * 0.71 * 10.0) / 10.0;
+        String lockKey = cacheKey + ":lock";
+        boolean lockAcquired = false;
+        try {
+            lockAcquired = Boolean.TRUE.equals(
+                    stringRedisTemplate.opsForValue().setIfAbsent(lockKey, "1", Duration.ofSeconds(5))
+            );
+        } catch (Exception ignored) {}
+
+        try {
+            Map<String, Object> res = adminQueryRepository.computeOverviewMetrics(normalizedPeriod, cutoff, commissionPct);
+            if (lockAcquired) {
+                try {
+                    long ttlSeconds = 60 + ThreadLocalRandom.current().nextInt(15);
+                    stringRedisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(res), Duration.ofSeconds(ttlSeconds));
+                } catch (Exception ex) {
+                    log.warn("Redis write failed for admin overview {}: {}", normalizedPeriod, ex.getMessage());
+                }
+            }
+            return res;
+        } finally {
+            if (lockAcquired) {
+                try {
+                    stringRedisTemplate.delete(lockKey);
+                } catch (Exception ignored) {}
+            }
         }
-
-        // Queue badges (use pre-fetched collections to avoid extra DB roundtrips)
-        Map<String, List<Charger>> chargersByHost = chargers.stream()
-                .filter(c -> c.getHost() != null)
-                .collect(Collectors.groupingBy(c -> c.getHost().getId()));
-        Map<String, HostVerification> existingVerifMap = verificationRepository.findAll().stream()
-                .collect(Collectors.toMap(HostVerification::getUserId, v -> v, (a, b) -> a));
-        List<Map<String, Object>> verifications = buildVerifications(
-                users.stream().filter(u -> u.getRole() == Role.HOST).toList(),
-                chargersByHost,
-                existingVerifMap
-        );
-        long pendingVerifications = verifications.stream()
-                .filter(v -> "PENDING".equalsIgnoreCase(String.valueOf(v.get("status"))))
-                .count();
-        long overdueVerifications = verifications.stream()
-                .filter(v -> "PENDING".equalsIgnoreCase(String.valueOf(v.get("status"))))
-                .filter(v -> Boolean.TRUE.equals(v.get("isOverdue")))
-                .count();
-
-        List<AdminDispute> allDisputes = disputeRepository.findAllByOrderByOpenedAtDesc();
-        long openDisputes = allDisputes.stream()
-                .filter(d -> !"RESOLVED".equalsIgnoreCase(d.getStatus()))
-                .count();
-        long overdueDisputes = allDisputes.stream()
-                .filter(d -> !"RESOLVED".equalsIgnoreCase(d.getStatus()))
-                .filter(d -> ChronoUnit.HOURS.between(d.getOpenedAt(), LocalDateTime.now()) >= 48)
-                .count();
-        long failedPayments = allPayments.stream()
-                .filter(p -> p.getPaymentStatus() == PaymentStatus.FAILED)
-                .count();
-
-        // Daily chart series (last 7 days)
-        DateTimeFormatter dayFmt = DateTimeFormatter.ofPattern("MMM dd");
-        List<Map<String, Object>> dailySeries = new ArrayList<>();
-        for (int i = 6; i >= 0; i--) {
-            LocalDate date = LocalDate.now().minusDays(i);
-            long dayCompleted = allBookings.stream()
-                    .filter(b -> b.getStartTime() != null && b.getStartTime().toLocalDate().equals(date))
-                    .filter(b -> b.getStatus() == BookingStatus.COMPLETED || b.getStatus() == BookingStatus.CONFIRMED || b.getStatus() == BookingStatus.IN_PROGRESS)
-                    .count();
-            long dayCancelled = allBookings.stream()
-                    .filter(b -> b.getStartTime() != null && b.getStartTime().toLocalDate().equals(date))
-                    .filter(b -> b.getStatus() == BookingStatus.CANCELLED)
-                    .count();
-            Map<String, Object> pt = new LinkedHashMap<>();
-            pt.put("day", date.format(dayFmt));
-            pt.put("completed", dayCompleted);
-            pt.put("cancelled", dayCancelled);
-            dailySeries.add(pt);
-        }
-
-        // Charger points for live map
-        List<Map<String, Object>> mapChargers = chargers.stream().map(c -> {
-            Map<String, Object> cm = new LinkedHashMap<>();
-            cm.put("id", c.getId());
-            cm.put("title", c.getTitle());
-            cm.put("address", c.getAddress());
-            cm.put("latitude", c.getLatitude());
-            cm.put("longitude", c.getLongitude());
-            cm.put("status", c.getStatus() != null ? c.getStatus().name() : "AVAILABLE");
-            cm.put("powerOutputKw", c.getPowerOutputKw());
-            cm.put("connectorType", c.getConnectorType() != null ? c.getConnectorType().name() : "TYPE_2");
-            return cm;
-        }).toList();
-
-        List<Map<String, Object>> recentAudits = auditLogRepository.findAllByOrderByCreatedAtDesc()
-                .stream().limit(6).map(this::mapAuditDto).toList();
-
-        Map<String, Object> res = new LinkedHashMap<>();
-        res.put("period", period);
-        res.put("activeDriversAndHosts", activeDriversAndHosts);
-        res.put("totalUsers", users.size());
-        res.put("verifiedHosts", verifiedHosts);
-        res.put("totalChargers", chargers.size());
-        res.put("onlineChargers", onlineChargers);
-        res.put("completedBookings", completedBookings);
-        res.put("totalBookings", periodBookings.size());
-        res.put("fulfillmentRate", fulfillmentRate);
-        res.put("energyDispensedKwh", Math.round(totalKwh * 100.0) / 100.0);
-        res.put("grossPlatformValue", gmv);
-        res.put("platformFee", platformFee);
-        res.put("commissionPct", commissionPct);
-        res.put("co2SavedKg", Math.round(co2SavedKg * 10.0) / 10.0);
-        res.put("queues", Map.of(
-                "pendingVerifications", pendingVerifications,
-                "overdueVerifications", overdueVerifications,
-                "openDisputes", openDisputes,
-                "overdueDisputes", overdueDisputes,
-                "failedPayments", failedPayments
-        ));
-        res.put("dailySeries", dailySeries);
-        res.put("mapChargers", mapChargers);
-        res.put("recentAudits", recentAudits);
-        return res;
     }
 
     // ──────────────────────────────────────────────────────────────────────────
     // 2. Host Verifications (KYC)
     // ──────────────────────────────────────────────────────────────────────────
-
-    private List<Map<String, Object>> buildVerifications(
-            List<User> hosts,
-            Map<String, List<Charger>> chargersByHost,
-            Map<String, HostVerification> existingMap
-    ) {
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (User host : hosts) {
-            HostVerification hv = existingMap.get(host.getId());
-            List<Charger> hostChargers = chargersByHost.getOrDefault(host.getId(), List.of());
-            String chargerAddress = hostChargers.isEmpty() ? "Residential address on file" : hostChargers.get(0).getAddress();
-
-            String effectiveStatus;
-            if (hv != null && StringUtils.hasText(hv.getStatus())) {
-                effectiveStatus = hv.getStatus();
-            } else {
-                effectiveStatus = Boolean.TRUE.equals(host.getIsVerified()) ? "APPROVED" : "PENDING";
-            }
-
-            LocalDateTime submittedAt = hv != null && hv.getSubmittedAt() != null
-                    ? hv.getSubmittedAt()
-                    : (host.getCreatedAt() != null ? host.getCreatedAt() : LocalDateTime.now());
-
-            long waitingHours = Math.max(0, ChronoUnit.HOURS.between(submittedAt, LocalDateTime.now()));
-
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("id", hv != null ? hv.getId() : "VER-" + host.getId().substring(0, Math.min(8, host.getId().length())).toUpperCase());
-            item.put("userId", host.getId());
-            item.put("hostName", host.getFullName());
-            item.put("hostEmail", host.getEmail());
-            item.put("hostPhone", host.getPhoneNumber() != null ? host.getPhoneNumber() : "Not provided");
-            item.put("idType", hv != null && hv.getIdType() != null ? hv.getIdType() : "Aadhaar / EB KYC");
-            item.put("maskedIdNumber", hv != null && hv.getMaskedIdNumber() != null ? hv.getMaskedIdNumber() : "•••• •••• " + Math.abs(host.getId().hashCode() % 9000 + 1000));
-            item.put("ebConsumerNo", hv != null && hv.getEbConsumerNo() != null ? hv.getEbConsumerNo() : "TNEB-VERIFIED-REF");
-            item.put("address", hv != null && hv.getAddress() != null ? hv.getAddress() : chargerAddress);
-            item.put("pincode", hv != null && hv.getPincode() != null ? hv.getPincode() : "600001");
-            item.put("status", effectiveStatus);
-            item.put("reviewNote", hv != null ? hv.getReviewNote() : null);
-            item.put("submittedAt", submittedAt);
-            item.put("reviewedAt", hv != null ? hv.getReviewedAt() : null);
-            item.put("reviewedBy", hv != null ? hv.getReviewedBy() : null);
-            item.put("waitingHours", waitingHours);
-            item.put("isOverdue", "PENDING".equalsIgnoreCase(effectiveStatus) && waitingHours >= 48);
-            item.put("chargersListedCount", hostChargers.size());
-            item.put("chargerAddress", chargerAddress);
-            item.put("isVerifiedUser", Boolean.TRUE.equals(host.getIsVerified()));
-            result.add(item);
-        }
-        return result;
-    }
 
     @Transactional(readOnly = true)
     public AdminQueryRepository.PagedResult getVerificationsPaged(String status, String search, int page, int limit) {
@@ -441,12 +279,7 @@ public class AdminService {
 
         String uid = host.getId();
         String hName = host.getFullName();
-        List<Map<String, Object>> audits = auditLogRepository.findAllByOrderByCreatedAtDesc().stream()
-                .filter(a -> a.getTargetEntity().contains(uid)
-                        || a.getTargetEntity().contains(verifId)
-                        || a.getTargetEntity().contains(hName))
-                .map(this::mapAuditDto)
-                .toList();
+        List<Map<String, Object>> audits = adminQueryRepository.findRecentAuditsMatching(List.of(uid, verifId, hName), 20);
 
         resp.put("chargers", chargers);
         resp.put("audits", audits);
@@ -553,10 +386,7 @@ public class AdminService {
         UserModerationState mod = moderationRepository.findById(userId).orElse(null);
         boolean suspended = mod != null && Boolean.TRUE.equals(mod.getIsSuspended());
         Double avgRating = reviewRepository.getAverageRatingForUser(userId);
-        List<Booking> relatedBookings = bookingRepository.findAll().stream()
-                .filter(b -> (b.getDriver() != null && userId.equals(b.getDriver().getId()))
-                        || (b.getCharger() != null && b.getCharger().getHost() != null && userId.equals(b.getCharger().getHost().getId())))
-                .toList();
+        long bookingsCount = adminQueryRepository.countUserRelatedBookings(userId);
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("id", u.getId());
@@ -568,7 +398,7 @@ public class AdminService {
         detail.put("isVerified", Boolean.TRUE.equals(u.getIsVerified()));
         detail.put("walletBalance", u.getWalletBalance() != null ? u.getWalletBalance() : BigDecimal.ZERO);
         detail.put("joined", u.getCreatedAt());
-        detail.put("bookingsCount", relatedBookings.size());
+        detail.put("bookingsCount", bookingsCount);
         detail.put("rating", avgRating != null ? Math.round(avgRating * 10.0) / 10.0 : null);
         detail.put("status", suspended ? "Suspended" : "Active");
         detail.put("suspensionReason", mod != null ? mod.getSuspensionReason() : null);
@@ -585,24 +415,8 @@ public class AdminService {
             return cm;
         }).toList();
 
-        List<Map<String, Object>> userBookings = relatedBookings.stream()
-                .sorted(Comparator.comparing(Booking::getStartTime).reversed())
-                .limit(20)
-                .map(b -> {
-                    Map<String, Object> bm = new LinkedHashMap<>();
-                    bm.put("id", b.getId());
-                    bm.put("chargerName", b.getCharger() != null ? b.getCharger().getTitle() : "Charger");
-                    bm.put("startTime", b.getStartTime());
-                    bm.put("endTime", b.getEndTime());
-                    bm.put("status", b.getStatus() != null ? b.getStatus().name() : "CONFIRMED");
-                    bm.put("amount", b.getFinalCost() != null ? b.getFinalCost() : b.getEstimatedCost());
-                    return bm;
-                }).toList();
-
-        List<Map<String, Object>> userAudits = auditLogRepository.findAllByOrderByCreatedAtDesc().stream()
-                .filter(a -> a.getTargetEntity().contains(userId) || a.getTargetEntity().contains(u.getFullName()))
-                .map(this::mapAuditDto)
-                .toList();
+        List<Map<String, Object>> userBookings = adminQueryRepository.findUserRelatedBookings(userId, 20);
+        List<Map<String, Object>> userAudits = adminQueryRepository.findRecentAuditsMatching(List.of(userId, u.getFullName()), 20);
 
         detail.put("chargers", userChargers);
         detail.put("bookings", userBookings);
@@ -726,10 +540,7 @@ public class AdminService {
                     return bm;
                 }).toList();
 
-        List<Map<String, Object>> audits = auditLogRepository.findAllByOrderByCreatedAtDesc().stream()
-                .filter(a -> a.getTargetEntity().contains(chargerId) || a.getTargetEntity().contains(c.getTitle()))
-                .map(this::mapAuditDto)
-                .toList();
+        List<Map<String, Object>> audits = adminQueryRepository.findRecentAuditsMatching(List.of(chargerId, c.getTitle()), 20);
 
         detail.put("accessInstructions", c.getAccessInstructions());
         detail.put("bookings", bookings);
@@ -749,6 +560,7 @@ public class AdminService {
 
         c.setStatus(nextStatus);
         chargerRepository.save(c);
+        chargerService.evictChargerCacheAfterCommit(chargerId);
 
         String auditAction = (nextStatus == ChargerStatus.OFFLINE || nextStatus == ChargerStatus.MAINTENANCE)
                 ? "CHARGER_TAKEN_OFFLINE"
@@ -784,8 +596,7 @@ public class AdminService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Booking not found"));
 
         ChargingSession sess = sessionRepository.findByBookingId(bookingId).orElse(null);
-        boolean isDisputed = disputeRepository.findAll().stream()
-                .anyMatch(d -> bookingId.equals(d.getBookingId()) && !"RESOLVED".equalsIgnoreCase(d.getStatus()));
+        boolean isDisputed = adminQueryRepository.hasOpenDisputeForBooking(bookingId);
 
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("id", b.getId());
@@ -821,10 +632,7 @@ public class AdminService {
             pm.put("completedAt", p.getCompletedAt());
             detail.put("payment", pm);
         });
-        detail.put("audits", auditLogRepository.findAllByOrderByCreatedAtDesc().stream()
-                .filter(a -> a.getTargetEntity().contains(bookingId))
-                .map(this::mapAuditDto)
-                .toList());
+        detail.put("audits", adminQueryRepository.findRecentAuditsMatching(List.of(bookingId), 20));
         return detail;
     }
 
@@ -1058,87 +866,18 @@ public class AdminService {
 
     @Transactional(readOnly = true)
     public AdminQueryRepository.PagedResult getAnalyticsPaged(String range, int page, int limit) {
-        LocalDateTime cutoff = switch (range != null ? range.toLowerCase() : "30d") {
+        String normalizedRange = range != null ? range.toLowerCase() : "30d";
+        LocalDateTime cutoff = switch (normalizedRange) {
             case "7d" -> LocalDateTime.now().minusDays(7);
             case "90d" -> LocalDateTime.now().minusDays(90);
             case "all" -> LocalDateTime.of(2020, 1, 1, 0, 0);
             default -> LocalDateTime.now().minusDays(30);
         };
 
-        List<Charger> chargers = chargerRepository.findAll();
-        List<Booking> bookings = bookingRepository.findAll().stream()
-                .filter(b -> b.getCreatedAt() == null || !b.getCreatedAt().isBefore(cutoff))
-                .toList();
-        List<ChargingSession> sessions = sessionRepository.findAll().stream()
-                .filter(s -> s.getActualStartTime() == null || !s.getActualStartTime().isBefore(cutoff))
-                .toList();
-        List<PaymentRecord> payments = paymentRepository.findAll().stream()
-                .filter(p -> p.getCreatedAt() == null || !p.getCreatedAt().isBefore(cutoff))
-                .toList();
         PlatformSettings settings = getOrCreateSettings();
-
-        BigDecimal gmv = payments.stream()
-                .filter(p -> p.getPaymentStatus() == PaymentStatus.CAPTURED || p.getPaymentStatus() == PaymentStatus.AUTHORIZED)
-                .map(PaymentRecord::getAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (gmv.compareTo(BigDecimal.ZERO) == 0) {
-            gmv = bookings.stream()
-                    .filter(b -> b.getStatus() == BookingStatus.COMPLETED)
-                    .map(b -> b.getFinalCost() != null ? b.getFinalCost() : b.getEstimatedCost())
-                    .filter(Objects::nonNull)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-        }
-
         double commissionPct = settings.getCommissionPct() != null ? settings.getCommissionPct() : 12.0;
-        BigDecimal netCommission = gmv.multiply(BigDecimal.valueOf(commissionPct / 100.0)).setScale(2, RoundingMode.HALF_UP);
-        double energyDelivered = sessions.stream()
-                .mapToDouble(s -> s.getEnergyDeliveredKwh() != null ? s.getEnergyDeliveredKwh() : 0.0)
-                .sum();
-        double co2Prevented = Math.round(energyDelivered * 0.71 * 10.0) / 10.0;
-
-        long activeChargers = chargers.stream().filter(c -> c.getStatus() != ChargerStatus.OFFLINE).count();
-        double utilizationPct = chargers.isEmpty() ? 0.0 : Math.min(100.0, Math.round(((double) bookings.size() / Math.max(1, chargers.size() * 4)) * 1000.0) / 10.0);
-
-        int[] hours = {6, 8, 10, 12, 14, 16, 18, 20, 22};
-        Map<Integer, Long> hourCounts = new HashMap<>();
-        long maxHourCount = 1;
-        for (Booking b : bookings) {
-            if (b.getStartTime() == null) continue;
-            int bucket = (b.getStartTime().getHour() / 2) * 2;
-            long val = hourCounts.merge(bucket, 1L, Long::sum);
-            if (val > maxHourCount) maxHourCount = val;
-        }
-        List<Map<String, Object>> hourlyLoad = new ArrayList<>();
-        for (int h : hours) {
-            long cnt = hourCounts.getOrDefault(h, 0L);
-            int pct = (int) Math.round((cnt * 100.0) / maxHourCount);
-            hourlyLoad.add(Map.of(
-                    "hour", String.format("%02d:00", h),
-                    "count", cnt,
-                    "pct", pct
-            ));
-        }
-
-        Map<String, Long> connectorCounts = chargers.stream()
-                .collect(Collectors.groupingBy(
-                        c -> c.getConnectorType() != null ? c.getConnectorType().name() : "TYPE_2",
-                        Collectors.counting()
-                ));
-
+        Map<String, Object> summaryMeta = adminQueryRepository.computeAnalyticsSummary(normalizedRange, cutoff, commissionPct);
         AdminQueryRepository.PagedResult stationsPage = adminQueryRepository.findStationUtilizationPaged(cutoff, page, limit);
-
-        Map<String, Object> summaryMeta = new LinkedHashMap<>();
-        summaryMeta.put("range", range);
-        summaryMeta.put("gmv", gmv);
-        summaryMeta.put("netCommission", netCommission);
-        summaryMeta.put("commissionPct", commissionPct);
-        summaryMeta.put("energyDeliveredKwh", Math.round(energyDelivered * 100.0) / 100.0);
-        summaryMeta.put("co2SavedKg", co2Prevented);
-        summaryMeta.put("networkUtilizationPct", utilizationPct);
-        summaryMeta.put("activeChargers", activeChargers);
-        summaryMeta.put("totalChargers", chargers.size());
-        summaryMeta.put("hourlyLoad", hourlyLoad);
-        summaryMeta.put("connectorCounts", connectorCounts);
 
         return new AdminQueryRepository.PagedResult(stationsPage.rows(), stationsPage.pagination(), summaryMeta);
     }

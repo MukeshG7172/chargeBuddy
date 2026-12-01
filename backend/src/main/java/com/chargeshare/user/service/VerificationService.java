@@ -10,7 +10,7 @@ import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 public class VerificationService {
 
     private final UserRepository userRepository;
-    private final RedisTemplate<String, Object> redisTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
     private final TokenBlacklistService blacklistService;
     private final EmailService emailService;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -56,23 +56,22 @@ public class VerificationService {
         String redisKey = OTP_EMAIL_PREFIX + targetEmail;
 
         try {
-            redisTemplate.opsForValue().set(redisKey, otp, OTP_TTL_MINUTES, TimeUnit.MINUTES);
+            stringRedisTemplate.opsForValue().set(redisKey, otp, OTP_TTL_MINUTES, TimeUnit.MINUTES);
         } catch (Exception e) {
             log.warn("Redis unavailable while storing email OTP for {}: {}", targetEmail, e.getMessage());
         }
 
-        // Dispatch real email via SMTP if configured
+        // Dispatch real email asynchronously via SMTP executor so request thread is never blocked
         String recipientName = user != null && StringUtils.hasText(user.getFullName()) ? user.getFullName() : null;
-        boolean emailSent = false;
         try {
-            emailSent = emailService.sendOtpEmail(targetEmail, otp, recipientName);
+            emailService.sendOtpEmailAsync(targetEmail, otp, recipientName);
         } catch (Exception e) {
-            log.warn("EmailService dispatch error for [{}]: {}", targetEmail, e.getMessage());
+            log.warn("EmailService async dispatch error for [{}]: {}", targetEmail, e.getMessage());
         }
 
         log.info("[OTP DISPATCH] ══════════════════════════════════════════════════");
         log.info("[OTP DISPATCH] Email OTP generated for [{}]: {}", targetEmail, otp);
-        log.info("[OTP DISPATCH] SMTP Delivery Status: {}", emailSent ? "SENT via SMTP" : "LOCAL/LOG (Configure SMTP in backend/.env to deliver to inbox)");
+        log.info("[OTP DISPATCH] SMTP Delivery: Dispatched asynchronously");
         log.info("[OTP DISPATCH] Quick Dev PIN [{}] is also accepted.", MASTER_DEV_PIN);
         log.info("[OTP DISPATCH] ══════════════════════════════════════════════════");
 
@@ -116,7 +115,7 @@ public class VerificationService {
         String redisKey = OTP_PHONE_PREFIX + targetPhone;
 
         try {
-            redisTemplate.opsForValue().set(redisKey, otp, OTP_TTL_MINUTES, TimeUnit.MINUTES);
+            stringRedisTemplate.opsForValue().set(redisKey, otp, OTP_TTL_MINUTES, TimeUnit.MINUTES);
         } catch (Exception e) {
             log.warn("Redis unavailable while storing phone OTP for {}: {}", targetPhone, e.getMessage());
         }
@@ -162,9 +161,9 @@ public class VerificationService {
         String storedOtp = null;
 
         try {
-            Object val = redisTemplate.opsForValue().get(redisKey);
+            String val = stringRedisTemplate.opsForValue().get(redisKey);
             if (val != null) {
-                storedOtp = val.toString().trim();
+                storedOtp = val.trim();
             }
         } catch (Exception e) {
             log.warn("Redis lookup failed for email OTP: {}", e.getMessage());
@@ -180,8 +179,8 @@ public class VerificationService {
 
         // Mark email verified in Redis state
         try {
-            redisTemplate.opsForValue().set(STATE_EMAIL_PREFIX + user.getId(), "VERIFIED", STATE_TTL_DAYS, TimeUnit.DAYS);
-            redisTemplate.delete(redisKey);
+            stringRedisTemplate.opsForValue().set(STATE_EMAIL_PREFIX + user.getId(), "VERIFIED", STATE_TTL_DAYS, TimeUnit.DAYS);
+            stringRedisTemplate.delete(redisKey);
         } catch (Exception e) {
             log.warn("Redis update failed for email state: {}", e.getMessage());
         }
@@ -223,9 +222,9 @@ public class VerificationService {
         String storedOtp = null;
 
         try {
-            Object val = redisTemplate.opsForValue().get(redisKey);
+            String val = stringRedisTemplate.opsForValue().get(redisKey);
             if (val != null) {
-                storedOtp = val.toString().trim();
+                storedOtp = val.trim();
             }
         } catch (Exception e) {
             log.warn("Redis lookup failed for phone OTP: {}", e.getMessage());
@@ -247,8 +246,8 @@ public class VerificationService {
 
         // Mark phone verified in Redis state
         try {
-            redisTemplate.opsForValue().set(STATE_PHONE_PREFIX + user.getId(), "VERIFIED", STATE_TTL_DAYS, TimeUnit.DAYS);
-            redisTemplate.delete(redisKey);
+            stringRedisTemplate.opsForValue().set(STATE_PHONE_PREFIX + user.getId(), "VERIFIED", STATE_TTL_DAYS, TimeUnit.DAYS);
+            stringRedisTemplate.delete(redisKey);
         } catch (Exception e) {
             log.warn("Redis update failed for phone state: {}", e.getMessage());
         }
@@ -303,12 +302,10 @@ public class VerificationService {
         String phonePreview = null;
         try {
             if (StringUtils.hasText(user.getEmail())) {
-                Object val = redisTemplate.opsForValue().get(OTP_EMAIL_PREFIX + user.getEmail());
-                if (val != null) emailPreview = val.toString();
+                emailPreview = stringRedisTemplate.opsForValue().get(OTP_EMAIL_PREFIX + user.getEmail());
             }
             if (StringUtils.hasText(user.getPhoneNumber())) {
-                Object val = redisTemplate.opsForValue().get(OTP_PHONE_PREFIX + user.getPhoneNumber());
-                if (val != null) phonePreview = val.toString();
+                phonePreview = stringRedisTemplate.opsForValue().get(OTP_PHONE_PREFIX + user.getPhoneNumber());
             }
         } catch (Exception ignored) {}
 
@@ -360,7 +357,7 @@ public class VerificationService {
 
     private boolean isEmailVerifiedInRedis(String userId) {
         try {
-            return "VERIFIED".equals(redisTemplate.opsForValue().get(STATE_EMAIL_PREFIX + userId));
+            return "VERIFIED".equals(stringRedisTemplate.opsForValue().get(STATE_EMAIL_PREFIX + userId));
         } catch (Exception e) {
             return false;
         }
@@ -368,7 +365,7 @@ public class VerificationService {
 
     private boolean isPhoneVerifiedInRedis(String userId) {
         try {
-            return "VERIFIED".equals(redisTemplate.opsForValue().get(STATE_PHONE_PREFIX + userId));
+            return "VERIFIED".equals(stringRedisTemplate.opsForValue().get(STATE_PHONE_PREFIX + userId));
         } catch (Exception e) {
             return false;
         }

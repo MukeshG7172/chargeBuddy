@@ -1,22 +1,24 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import dynamic from 'next/dynamic'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import HostLayout from '@/components/host/HostLayout'
-import HostVerificationPage from '@/components/host/HostVerificationPage'
-import HostDashboard from '@/components/host/dashboard/HostDashboard'
-import HostChargerSettingsPage from '@/components/host/HostChargerSettingsPage'
-import ChargerSetupView from '@/views/ChargerSetupView'
-import HostAvailabilityPage from '@/components/host/HostAvailabilityPage'
-import HostBookingDetailPage from '@/components/host/HostBookingDetailPage'
-import PortalShell from '@/components/common/PortalShell'
-import HostChargersView from '@/views/HostChargersView'
-import HostBookingsView from '@/views/HostBookingsView'
-import HostCheckinView from '@/views/HostCheckinView'
-import HostEarningsView from '@/views/HostEarningsView'
-import HostReviewsView from '@/views/HostReviewsView'
-import DisputesView from '@/views/DisputesView'
-import ProfileView from '@/views/ProfileView'
+
+const HostLayout = dynamic(() => import('@/components/host/HostLayout'))
+const HostVerificationPage = dynamic(() => import('@/components/host/HostVerificationPage'))
+const HostDashboard = dynamic(() => import('@/components/host/dashboard/HostDashboard'))
+const HostChargerSettingsPage = dynamic(() => import('@/components/host/HostChargerSettingsPage'))
+const ChargerSetupView = dynamic(() => import('@/views/ChargerSetupView'))
+const HostAvailabilityPage = dynamic(() => import('@/components/host/HostAvailabilityPage'))
+const HostBookingDetailPage = dynamic(() => import('@/components/host/HostBookingDetailPage'))
+const PortalShell = dynamic(() => import('@/components/common/PortalShell'))
+const HostChargersView = dynamic(() => import('@/views/HostChargersView'))
+const HostBookingsView = dynamic(() => import('@/views/HostBookingsView'))
+const HostCheckinView = dynamic(() => import('@/views/HostCheckinView'))
+const HostEarningsView = dynamic(() => import('@/views/HostEarningsView'))
+const HostReviewsView = dynamic(() => import('@/views/HostReviewsView'))
+const DisputesView = dynamic(() => import('@/views/DisputesView'))
+const ProfileView = dynamic(() => import('@/views/ProfileView'))
 
 export default function HostView({ section: propSection, segments: propSegments }) {
   const pathname = usePathname()

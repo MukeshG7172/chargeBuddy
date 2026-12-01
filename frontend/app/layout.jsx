@@ -1,5 +1,6 @@
 import './globals.css'
 import { AuthProvider } from '@/context/AuthContext'
+import { fontVars } from '@/components/common/fonts'
 
 export const metadata = {
   title: 'Charge Buddy — EV charging operations',
@@ -10,7 +11,7 @@ export const viewport = { themeColor: '#351c15', colorScheme: 'light' }
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={fontVars} suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{

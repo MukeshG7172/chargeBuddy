@@ -1,6 +1,7 @@
 package com.chargeshare.trip.service;
 
 import com.chargeshare.charger.entity.Charger;
+import com.chargeshare.charger.entity.ChargerStatus;
 import com.chargeshare.charger.repository.ChargerRepository;
 import com.chargeshare.trip.dto.CorridorRouteDTO;
 import com.chargeshare.trip.dto.TripPlanRequestDTO;
@@ -115,8 +116,8 @@ public class TripService {
         boolean isFeasible = true;
         int plannedStopsCount = 0;
 
-        // Try to match available chargers from DB if any exist
-        List<Charger> dbChargers = chargerRepository.findAll();
+        // Try to match available chargers from DB (bounded query instead of full-table findAll)
+        List<Charger> dbChargers = chargerRepository.findTop10ByStatusOrderByCreatedAtAsc(ChargerStatus.AVAILABLE);
         Map<String, String> realChargerMapping = new HashMap<>();
         if (!dbChargers.isEmpty()) {
             for (int i = 0; i < dbChargers.size(); i++) {

@@ -69,8 +69,8 @@ public class BookingService {
         // 2. Time boundary validation
         validateBookingInterval(request.getStartTime(), request.getEndTime());
 
-        // 3. Fetch Charger
-        Charger charger = chargerRepository.findById(request.getChargerId())
+        // 3. Fetch & lock Charger row to serialize concurrent interval checks on the same charger
+        Charger charger = chargerRepository.findByIdForBookingLock(request.getChargerId())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charger not found with ID: " + request.getChargerId()));
 
         if (charger.getStatus() == ChargerStatus.OFFLINE || charger.getStatus() == ChargerStatus.MAINTENANCE) {

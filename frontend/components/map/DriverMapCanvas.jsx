@@ -1,28 +1,12 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { loadLeaflet } from './loadLeaflet'
 
-const LEAFLET_SRC = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
+export { loadLeaflet }
 
 const BOLT =
   '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>'
-
-export function loadLeaflet() {
-  if (window.L) return Promise.resolve(window.L)
-  return new Promise((resolve, reject) => {
-    let script = document.querySelector(`script[src="${LEAFLET_SRC}"]`)
-    if (!script) {
-      script = document.createElement('script')
-      script.src = LEAFLET_SRC
-      document.head.appendChild(script)
-    }
-    script.addEventListener('load', () => resolve(window.L))
-    script.addEventListener('error', () => {
-      script.remove()
-      reject(new Error('Map library failed to load'))
-    })
-  })
-}
 
 // Only numbers are interpolated into this HTML, never API strings.
 function pinHtml(charger, selected) {
@@ -46,6 +30,10 @@ export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
+  const markersRef = useRef(new Map())
+  const prevSelectedRef = useRef(null)
+  const onSelectRef = useRef(onSelect)
+  onSelectRef.current = onSelect
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
 
@@ -74,20 +62,22 @@ export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect
 
     return () => {
       cancelled = true
+      markersRef.current.clear()
       mapRef.current?.remove()
       mapRef.current = null
     }
   }, [origin.lat, origin.lng])
 
-  // Redraw pins when the data or selection changes.
+  // Rebuild markers only when the visible chargers list changes (avoid DOM thrash on pin selection).
   useEffect(() => {
     if (!ready) return
     const L = window.L
     layerRef.current.clearLayers()
+    markersRef.current.clear()
     chargers.forEach((charger) => {
       if (charger.lat == null || charger.lng == null) return
       const selected = charger.id === selectedId
-      L.marker([charger.lat, charger.lng], {
+      const marker = L.marker([charger.lat, charger.lng], {
         icon: L.divIcon({
           className: 'driver-pin',
           html: pinHtml(charger, selected),
@@ -97,10 +87,36 @@ export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect
         title: charger.title,
         zIndexOffset: selected ? 1000 : 0,
       })
-        .on('click', () => onSelect(charger.id))
+        .on('click', () => onSelectRef.current?.(charger.id))
         .addTo(layerRef.current)
+      markersRef.current.set(charger.id, { marker, charger })
     })
-  }, [ready, chargers, selectedId, onSelect])
+    prevSelectedRef.current = selectedId
+  }, [ready, chargers])
+
+  // Update only the previous and newly selected pin icons in O(1) when selection changes.
+  useEffect(() => {
+    if (!ready || !window.L) return
+    const L = window.L
+    const updatePin = (id, selected) => {
+      const entry = id ? markersRef.current.get(id) : null
+      if (!entry) return
+      entry.marker.setIcon(
+        L.divIcon({
+          className: 'driver-pin',
+          html: pinHtml(entry.charger, selected),
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        })
+      )
+      entry.marker.setZIndexOffset(selected ? 1000 : 0)
+    }
+    if (prevSelectedRef.current !== selectedId) {
+      updatePin(prevSelectedRef.current, false)
+      updatePin(selectedId, true)
+      prevSelectedRef.current = selectedId
+    }
+  }, [ready, selectedId])
 
   // Keep the selected charger in the part of the map the panels don't cover.
   useEffect(() => {

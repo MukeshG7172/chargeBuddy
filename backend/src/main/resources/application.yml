@@ -2,6 +2,10 @@ server:
   port: ${PORT:8080}
   servlet:
     context-path: /
+  compression:
+    enabled: true
+    min-response-size: 1024
+    mime-types: application/json,text/plain,text/css,application/javascript
 
 spring:
   application:
@@ -13,7 +17,7 @@ spring:
     password: ${DB_PASSWORD:chargebuddydb@69}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: ${HIKARI_MAX_POOL:5}
+      maximum-pool-size: ${HIKARI_MAX_POOL:10}
       minimum-idle: ${HIKARI_MIN_IDLE:2}
       idle-timeout: 30000
       max-lifetime: 600000
@@ -28,7 +32,10 @@ spring:
     open-in-view: false
     properties:
       hibernate:
-        format_sql: true
+        format_sql: false
+        default_batch_fetch_size: 50
+        jdbc:
+          batch_size: 25
         dialect: org.hibernate.dialect.PostgreSQLDialect
 
   rabbitmq:
@@ -41,7 +48,12 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6380}
-      timeout: 2000ms
+      timeout: 500ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
 
   mail:
     host: ${SMTP_HOST:${MAIL_HOST:smtp.gmail.com}}

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
+import { loadLeaflet } from './loadLeaflet'
 
 // Mock fleet vans and depot for Fleet Logistics view
 const fleetVehicles = [
@@ -121,25 +122,7 @@ export default function OpenStreetMap({
     if (!containerRef.current) return
     let isMounted = true
 
-    const getLeaflet = () => {
-      if (typeof window === 'undefined') return Promise.resolve(null)
-      if (window.L) return Promise.resolve(window.L)
-      return new Promise((resolve) => {
-        let script = document.querySelector('script[src*="leaflet.js"]')
-        if (script) {
-          script.addEventListener('load', () => resolve(window.L))
-          if (window.L) resolve(window.L)
-          return
-        }
-        script = document.createElement('script')
-        script.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
-        script.crossOrigin = ''
-        script.onload = () => resolve(window.L)
-        document.head.appendChild(script)
-      })
-    }
-
-    getLeaflet().then((L) => {
+    loadLeaflet().then((L) => {
       if (!L || !isMounted || !containerRef.current) return
 
       if (mapInstanceRef.current) {
