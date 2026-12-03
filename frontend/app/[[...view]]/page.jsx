@@ -1,10 +1,14 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
 import AppLoader from '@/components/common/AppLoader'
+import PortalShell from '@/components/common/PortalShell'
+import ProfileView from '@/views/ProfileView'
+import DisputesView from '@/views/DisputesView'
+import HelpView from '@/views/HelpView'
 
 function ViewFallback() {
   return <AppLoader message="Loading workspace…" />
@@ -12,7 +16,6 @@ function ViewFallback() {
 
 const Topbar = dynamic(() => import('@/components/common/Topbar'))
 const PageNav = dynamic(() => import('@/components/common/PageNav'))
-const PortalShell = dynamic(() => import('@/components/common/PortalShell'))
 const DriverView = dynamic(() => import('@/views/DriverView'), { loading: ViewFallback })
 const BookingModal = dynamic(() => import('@/components/driver/BookingModal'), { loading: ViewFallback })
 const TripPlannerView = dynamic(() => import('@/views/TripPlannerView'), { loading: ViewFallback })
@@ -22,8 +25,6 @@ const DriverSectionView = dynamic(() => import('@/views/DriverSectionView'), { l
 const HostView = dynamic(() => import('@/views/HostView'), { loading: ViewFallback })
 const AdminView = dynamic(() => import('@/views/AdminView'), { loading: ViewFallback })
 const InfoView = dynamic(() => import('@/views/InfoView'), { loading: ViewFallback })
-const ProfileView = dynamic(() => import('@/views/ProfileView'), { loading: ViewFallback })
-const DisputesView = dynamic(() => import('@/views/DisputesView'), { loading: ViewFallback })
 const LoginView = dynamic(() => import('@/views/LoginView'), { loading: ViewFallback })
 
 const LOGIN_SECTIONS = new Set(['driver', 'host', 'admin'])
@@ -31,7 +32,9 @@ const LOGIN_SECTIONS = new Set(['driver', 'host', 'admin'])
 export default function Page() {
   const pathname = usePathname()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { user, isAuthenticated, loading, logout, getRoleRoute } = useAuth()
+  const [accountToast, setAccountToast] = useState(null)
 
   const segments = pathname.split('/').filter(Boolean)
   const view = segments[0] || ''
@@ -39,13 +42,14 @@ export default function Page() {
   const go = (path) => router.push(path)
 
   const isLoginPage = pathname === '/login' || pathname === '/' || view === 'login' || view === ''
+  const isHelpPage = view === 'help'
 
   // Unauthenticated route guard: redirect to login if attempting to access protected route
   useEffect(() => {
-    if (!loading && !isAuthenticated && !isLoginPage) {
+    if (!loading && !isAuthenticated && !isLoginPage && !isHelpPage) {
       router.replace('/login')
     }
-  }, [loading, isAuthenticated, isLoginPage, router])
+  }, [loading, isAuthenticated, isLoginPage, isHelpPage, router])
 
   // Automatically forward authenticated users from login/root to their respective dashboard
   useEffect(() => {
@@ -79,6 +83,15 @@ export default function Page() {
   // Initial startup splash screen
   if (loading) {
     return <AppLoader message="Starting ChargeBuddy…" />
+  }
+
+  // Unified Help Center (/help), accessible both before and after sign-in
+  if (isHelpPage) {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <HelpView />
+      </main>
+    )
   }
 
   // If not authenticated or on login route, display the full LoginView
@@ -146,9 +159,21 @@ export default function Page() {
   // Account screens shared by every role: /profile and /disputes (also under /driver)
   const accountPage = view === 'driver' ? subSection : view
   if (accountPage === 'profile' || accountPage === 'disputes') {
+    const bookingId = searchParams?.get('bookingId') || ''
     return (
-      <PortalShell narrow={accountPage === 'profile'}>
-        {accountPage === 'profile' ? <ProfileView /> : <DisputesView />}
+      <PortalShell
+        narrow={accountPage === 'profile'}
+        toast={accountToast}
+        onDismissToast={() => setAccountToast(null)}
+      >
+        {accountPage === 'profile' ? (
+          <ProfileView />
+        ) : (
+          <DisputesView
+            initialBookingId={bookingId}
+            onShowToast={(message, type = 'success') => setAccountToast({ message, type })}
+          />
+        )}
       </PortalShell>
     )
   }
@@ -196,16 +221,6 @@ export default function Page() {
     }
 
     // Generic Info Pages
-    if (view === 'help') {
-      return (
-        <InfoView
-          title="Help center"
-          eyebrow="SUPPORT"
-          description="Find answers about charging, bookings, payments and host operations."
-          cards={['Getting started', 'Booking support', 'Contact ChargeBuddy']}
-        />
-      )
-    }
     if (view === 'settings') {
       return (
         <InfoView

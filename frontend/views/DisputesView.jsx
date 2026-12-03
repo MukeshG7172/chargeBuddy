@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { LifeBuoy, Ticket } from 'lucide-react'
+import { CheckCircle2, LifeBuoy, Ticket } from 'lucide-react'
 import { createDispute, getDisputes, getDriverBookings, getHostBookings, isEndpointPending } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import useApi from '@/components/common/useApi'
@@ -19,7 +19,7 @@ const CATEGORIES = [
 ]
 
 const RESOLVED = ['RESOLVED', 'CLOSED', 'REJECTED', 'WITHDRAWN']
-const MIN_DESCRIPTION = 20
+const MIN_DESCRIPTION = 5
 
 const isResolved = (ticket) => RESOLVED.includes(String(ticket.status || '').toUpperCase())
 
@@ -28,6 +28,7 @@ function ReportForm({ bookings, initialBookingId, unavailable, onCreated }) {
   const [category, setCategory] = useState('')
   const [description, setDescription] = useState('')
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [busy, setBusy] = useState(false)
   const [notSent, setNotSent] = useState(false)
 
@@ -36,6 +37,7 @@ function ReportForm({ bookings, initialBookingId, unavailable, onCreated }) {
 
   const submit = async (event) => {
     event.preventDefault()
+    setSuccess('')
     if (!selected) return setError('Choose the booking this is about.')
     if (!category) return setError('Choose a category.')
     if (description.trim().length < MIN_DESCRIPTION) {
@@ -49,6 +51,7 @@ function ReportForm({ bookings, initialBookingId, unavailable, onCreated }) {
       setBookingId('')
       setCategory('')
       setDescription('')
+      setSuccess('Dispute reported successfully.')
       onCreated()
     } catch (err) {
       if (isEndpointPending(err)) setNotSent(true)
@@ -101,14 +104,24 @@ function ReportForm({ bookings, initialBookingId, unavailable, onCreated }) {
           {error}
         </p>
       )}
+      {success && (
+        <p
+          role="status"
+          className="flex items-center gap-2 rounded-[12px] border border-solid border-[#00C853]/30 bg-[#00C853]/10 px-3.5 py-2.5 text-[13px] font-semibold text-[#00692C]"
+        >
+          <CheckCircle2 size={16} className="shrink-0" aria-hidden="true" />
+          <span>{success}</span>
+        </p>
+      )}
       {(unavailable || notSent) && (
         <p role="status" className="text-[13px] text-[#8A5A00]">
-          Disputes service is being connected.{' '}
-          {notSent ? 'Your report was not sent. Your text is still here.' : 'Reports cannot be sent yet.'}
+          {notSent
+            ? 'Disputes service did not respond (restart the backend server to activate /api/v1/disputes). Your text is still here.'
+            : 'Disputes service is connecting — restart the backend server if this persists.'}
         </p>
       )}
 
-      <button type="submit" disabled={busy || unavailable || !list.length} className={cx(primaryButton, 'w-full')}>
+      <button type="submit" disabled={busy || !list.length} className={cx(primaryButton, 'w-full')}>
         {busy && <Spinner />}
         Submit report
       </button>
@@ -194,7 +207,7 @@ export default function DisputesView({ initialBookingId = '', onShowToast }) {
   const tickets = useApi(getDisputes)
 
   const handleCreated = () => {
-    onShowToast?.('Report sent.', 'success')
+    onShowToast?.('Dispute reported successfully.', 'success')
     tickets.reload()
   }
 

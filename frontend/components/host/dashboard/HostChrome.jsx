@@ -20,6 +20,7 @@ const MENU_LINKS = [
   { href: '/host/disputes', label: 'Disputes' },
   { href: '/host/verification', label: 'Verification' },
   { href: '/host/chargers/new', label: 'Add charger' },
+  { href: '/help', label: 'Help Center' },
 ]
 
 const KYC_LABEL = {
