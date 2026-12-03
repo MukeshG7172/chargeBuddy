@@ -4,23 +4,10 @@ import { useEffect } from 'react'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
+import AppLoader from '@/components/common/AppLoader'
 
 function ViewFallback() {
-  return (
-    <div
-      style={{
-        minHeight: '100vh',
-        display: 'grid',
-        placeItems: 'center',
-        background: '#F6FAFF',
-        color: '#47464A',
-        fontSize: '13px',
-        fontWeight: 600,
-      }}
-    >
-      Loading workspace…
-    </div>
-  )
+  return <AppLoader message="Loading workspace…" />
 }
 
 const Topbar = dynamic(() => import('@/components/common/Topbar'))
@@ -89,30 +76,9 @@ export default function Page() {
     }
   }, [loading, isAuthenticated, user, view, isLoginPage, router])
 
-  // Initial authentication check splash screen (prevents flash of login screen)
+  // Initial startup splash screen
   if (loading) {
-    return (
-      <div
-        suppressHydrationWarning
-        style={{
-          minHeight: '100vh',
-          display: 'grid',
-          placeItems: 'center',
-          background: '#2a160f',
-          color: '#ffb500',
-          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-        }}
-      >
-        <div style={{ textAlign: 'center' }} suppressHydrationWarning>
-          <div style={{ fontSize: '24px', fontWeight: '800', marginBottom: '8px' }} suppressHydrationWarning>
-            ⚡ ChargeBuddy
-          </div>
-          <div style={{ fontSize: '13px', color: '#ded9d3' }} suppressHydrationWarning>
-            Connecting to charging network…
-          </div>
-        </div>
-      </div>
-    )
+    return <AppLoader message="Starting ChargeBuddy…" />
   }
 
   // If not authenticated or on login route, display the full LoginView

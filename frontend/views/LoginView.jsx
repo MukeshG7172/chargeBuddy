@@ -13,7 +13,6 @@ import RolePillToggle   from '@/components/auth/RolePillToggle'
 import RoleHintBanner   from '@/components/auth/RoleHintBanner'
 import EmailPinForm     from '@/components/auth/EmailPinForm'
 import SocialButtons    from '@/components/auth/SocialButtons'
-import DemoAccessPanel  from '@/components/auth/DemoAccessPanel'
 
 /* ─── Section data ─────────────────────────────────────────────────────────── */
 export const SECTIONS = {
@@ -23,8 +22,6 @@ export const SECTIONS = {
     name: 'Driver App',
     roleTitle: 'EV Driver',
     expectedRole: 'DRIVER',
-    defaultEmail: 'driver@chargebuddy.in',
-    defaultPin: '482917',
     targetPath: '/driver',
     description: 'Find, reserve and charge at verified neighbourhood stations.',
   },
@@ -34,8 +31,6 @@ export const SECTIONS = {
     name: 'Host Portal',
     roleTitle: 'Host',
     expectedRole: 'HOST',
-    defaultEmail: 'host@chargebuddy.in',
-    defaultPin: '482917',
     targetPath: '/host',
     description: 'Manage your charging stations, earnings and arriving bookings.',
   },
@@ -45,22 +40,10 @@ export const SECTIONS = {
     name: 'Admin Console',
     roleTitle: 'Administrator',
     expectedRole: 'ADMIN',
-    defaultEmail: 'admin@chargebuddy.in',
-    defaultPin: '482917',
     targetPath: '/admin',
     description: 'Platform oversight, host approvals and KYC compliance.',
   },
 }
-
-/* ─── Demo accounts shown in the one-click demo panel ─────────────────────── */
-const DEMO_ACCOUNTS = [SECTIONS.driver, SECTIONS.host, SECTIONS.admin]
-
-/* ─── Trust badges ─────────────────────────────────────────────────────────── */
-const TRUST_BADGES = [
-  { icon: '🔐', text: '256-Bit Encrypted' },
-  { icon: '⚡', text: '0% Idle Platform Fee' },
-  { icon: '✅', text: 'Host Verified' },
-]
 
 /* ─── Main component ───────────────────────────────────────────────────────── */
 export default function LoginView({ initialSection = 'driver' }) {
@@ -81,7 +64,6 @@ export default function LoginView({ initialSection = 'driver' }) {
   const [rememberMe, setRememberMe] = useState(true)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [demoRole, setDemoRole]         = useState(null)
   const [error, setError]               = useState('')
   const [infoNotice, setInfoNotice]     = useState('')
 
@@ -142,9 +124,15 @@ export default function LoginView({ initialSection = 'driver' }) {
     }
 
     setIsSubmitting(true)
-    const sec = SECTIONS[section]
+    const enforceAdmin = initialSection === 'admin'
     try {
-      await login(email, password, sec.targetPath, sec.expectedRole, { rememberMe })
+      await login(
+        email,
+        password,
+        enforceAdmin ? '/admin' : null,
+        enforceAdmin ? 'ADMIN' : null,
+        { rememberMe },
+      )
     } catch (err) {
       setError(err.message || 'Authentication failed. Please verify your credentials.')
     } finally {
@@ -160,25 +148,6 @@ export default function LoginView({ initialSection = 'driver' }) {
     const scope = encodeURIComponent('openid email profile')
     window.location.href =
       `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scope}&access_type=offline&prompt=select_account`
-  }
-
-  /* One-click demo sign-in — jumps straight into the selected portal */
-  const handleDemoLogin = async (roleKey) => {
-    clearMessages()
-    const sec = SECTIONS[roleKey] || SECTIONS.driver
-
-    setSection(sec.id)
-    setDemoRole(sec.id)
-    setIsSubmitting(true)
-
-    try {
-      await login(sec.defaultEmail, sec.defaultPin, sec.targetPath, sec.expectedRole, { rememberMe })
-    } catch (err) {
-      setError(err.message || 'Demo authentication failed.')
-    } finally {
-      setIsSubmitting(false)
-      setDemoRole(null)
-    }
   }
 
   const handleRegisterSubmit = async (e) => {
@@ -230,36 +199,8 @@ export default function LoginView({ initialSection = 'driver' }) {
         <div className="cb-login-glow-tl" aria-hidden="true" />
       </div>
 
-      {/* ── Topbar ────────────────────────────────────────────────────────── */}
-      <header className="cb-login-topbar">
-        <div className="cb-login-brand">
-          <span className="cb-login-brand-icon"><Zap size={16} fill="#0F0F11" color="#0F0F11" /></span>
-          <span className="cb-login-brand-name">ChargeBuddy</span>
-        </div>
-        <nav className="cb-login-nav-links">
-          <a href="/explore" className="cb-login-nav-link">Explore Map</a>
-          <a href="/trip-planner" className="cb-login-nav-link">Trip Planner</a>
-          <a href="/rewards" className="cb-login-nav-link">Rewards</a>
-        </nav>
-      </header>
-
       {/* ── Main centred content ──────────────────────────────────────────── */}
       <main className="cb-login-main">
-        {/* Logo + badge */}
-        <div className="cb-login-hero-logo">
-          <div className="cb-logo-ring-outer">
-            <div className="cb-logo-ring-mid">
-              <div className="cb-logo-ring-inner">
-                <Zap size={32} fill="#0F0F11" color="#0F0F11" />
-              </div>
-            </div>
-          </div>
-          <div className="cb-active-plug-badge">
-            <span className="cb-plug-dot" />
-            <span>1,420 Active Plugs</span>
-          </div>
-        </div>
-
         {/* Brand name */}
         <h1 className="cb-login-brand-title">
           ChargeBuddy<span className="cb-green-dot">•</span>
@@ -293,34 +234,6 @@ export default function LoginView({ initialSection = 'driver' }) {
           {/* Hint banner */}
           <RoleHintBanner role={isPrimaryRole ? section : 'driver'} />
 
-          {/* Admin small link */}
-          <div className="cb-advanced-role-row">
-            <span className="cb-advanced-role-label">Signing in as</span>
-            {!isPrimaryRole ? (
-              <span className="cb-advanced-role-active">
-                {activeSection.roleTitle}
-                <button
-                  type="button"
-                  className="cb-advanced-role-clear"
-                  onClick={() => handleRoleChange('driver')}
-                  aria-label="Switch back to Driver"
-                >
-                  ✕
-                </button>
-              </span>
-            ) : (
-              <div className="cb-advanced-role-links">
-                <button
-                  type="button"
-                  className="cb-advanced-role-link"
-                  onClick={() => handleRoleChange('admin')}
-                >
-                  Admin
-                </button>
-              </div>
-            )}
-          </div>
-
           {/* Email + password form */}
           <form onSubmit={handleEmailSubmit} className="cb-auth-form-new">
             <EmailPinForm
@@ -331,9 +244,7 @@ export default function LoginView({ initialSection = 'driver' }) {
               rememberMe={rememberMe}
               onRememberChange={setRememberMe}
               onForgotClick={() =>
-                setInfoNotice(
-                  `Need credentials? Use one of the demo accounts below, or contact support@chargebuddy.in.`
-                )
+                setInfoNotice('Please contact support@chargebuddy.in to reset your credentials.')
               }
             />
 
@@ -347,7 +258,7 @@ export default function LoginView({ initialSection = 'driver' }) {
               {isSubmitting ? (
                 <span className="flex items-center justify-center gap-2">
                   <Loader2 size={16} className="cb-spin" />
-                  <span>Authenticating…</span>
+                  <span>Signing in…</span>
                 </span>
               ) : (
                 `Sign in as ${activeSection.roleTitle} →`
@@ -358,16 +269,6 @@ export default function LoginView({ initialSection = 'driver' }) {
           {/* Google SSO */}
           <SocialButtons onGoogleClick={handleGoogleSignIn} disabled={isSubmitting} />
 
-          {/* Trust badges */}
-          <div className="cb-trust-badges">
-            {TRUST_BADGES.map((b) => (
-              <span key={b.text} className="cb-trust-badge">
-                <span>{b.icon}</span>
-                <span>{b.text}</span>
-              </span>
-            ))}
-          </div>
-
           {/* Terms */}
           <p className="cb-terms-text">
             By proceeding, you agree to ChargeBuddy&apos;s{' '}
@@ -376,15 +277,6 @@ export default function LoginView({ initialSection = 'driver' }) {
             <a href="/privacy" className="cb-terms-link">Privacy Policy</a>.
           </p>
         </div>
-
-        {/* Demo sign-in — one click per portal */}
-        <DemoAccessPanel
-          accounts={DEMO_ACCOUNTS}
-          activeRole={section}
-          onSelect={handleDemoLogin}
-          disabled={isSubmitting}
-          loadingRole={demoRole}
-        />
 
         {/* Sign up link */}
         <p className="cb-signup-row">

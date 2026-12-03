@@ -17,6 +17,8 @@ import com.chargeshare.session.repository.SessionRepository;
 import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
 import com.chargeshare.vehicle.entity.Vehicle;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,13 +26,22 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -40,6 +51,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class PaymentService {
 
+    private static final String RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders";
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+
     private final PaymentRepository paymentRepository;
     private final SessionRepository sessionRepository;
     private final BookingRepository bookingRepository;
@@ -47,6 +61,9 @@ public class PaymentService {
 
     @Value("${app.razorpay.key-id:rzp_test_U16DZlrvkHw05A}")
     private String razorpayKeyId;
+
+    @Value("${app.razorpay.key-secret:yjep2AMTlewlkGOwwIaATh9t}")
+    private String razorpayKeySecret;
 
     /**
      * Initiate payment order for a charging session.
@@ -83,14 +100,21 @@ public class PaymentService {
             if (payment.getPaymentStatus() == PaymentStatus.CAPTURED) {
                 log.info("Payment for session {} is already captured: {}", session.getId(), payment.getId());
             } else {
+                boolean amountChanged = payment.getAmount() == null || payment.getAmount().compareTo(amount) != 0;
                 payment.setAmount(amount);
                 if (request.getPaymentMethod() != null) {
                     payment.setPaymentMethod(request.getPaymentMethod());
                 }
+                if (amountChanged || payment.getRazorpayOrderId() == null || payment.getRazorpayOrderId().startsWith("order_CB_")) {
+                    String gatewayOrderId = createRazorpayOrder(amount, session.getId());
+                    if (!gatewayOrderId.startsWith("order_CB_") || payment.getRazorpayOrderId() == null) {
+                        payment.setRazorpayOrderId(gatewayOrderId);
+                    }
+                }
                 payment = paymentRepository.save(payment);
             }
         } else {
-            String orderId = "order_CB_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+            String orderId = createRazorpayOrder(amount, session.getId());
             payment = PaymentRecord.builder()
                     .session(session)
                     .razorpayOrderId(orderId)
@@ -139,6 +163,24 @@ public class PaymentService {
         if (payment.getPaymentStatus() == PaymentStatus.CAPTURED) {
             log.info("Payment {} was already captured. Returning receipt.", payment.getId());
             return mapToReceipt(payment);
+        }
+
+        // Verify Razorpay HMAC-SHA256 signature when settling a real Razorpay order with signature
+        boolean isSimulated = Boolean.TRUE.equals(request.getSimulateSuccess());
+        String orderId = payment.getRazorpayOrderId();
+        boolean hasSignature = request.getRazorpaySignature() != null && !request.getRazorpaySignature().isBlank();
+        if (!isSimulated
+                && hasSignature
+                && orderId != null
+                && !orderId.startsWith("order_CB_")
+                && razorpayKeySecret != null
+                && !razorpayKeySecret.isBlank()
+                && !razorpayKeySecret.contains("placeholder")) {
+            if (!verifyRazorpaySignature(orderId, request.getRazorpayPaymentId(), request.getRazorpaySignature())) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Razorpay signature verification failed.");
+            }
+        } else if (!isSimulated && (request.getRazorpayPaymentId() == null || request.getRazorpayPaymentId().isBlank())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Missing Razorpay payment confirmation reference.");
         }
 
         // Finalize payment capture
@@ -364,6 +406,88 @@ public class PaymentService {
     private String urlEncode(String value) {
         if (value == null) return "";
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    /**
+     * Creates a Razorpay Order via REST API when live/test keys are configured.
+     * Falls back to an internal order_CB_* reference when keys are placeholders or offline.
+     */
+    private String createRazorpayOrder(BigDecimal amount, String sessionId) {
+        String fallback = "order_CB_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        if (razorpayKeyId == null || razorpayKeyId.isBlank() || razorpayKeyId.contains("placeholder")
+                || razorpayKeySecret == null || razorpayKeySecret.isBlank() || razorpayKeySecret.contains("placeholder")) {
+            return fallback;
+        }
+
+        HttpURLConnection conn = null;
+        try {
+            long amountPaise = Math.max(100L, amount.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).longValue());
+            String receiptRef = sessionId != null && sessionId.length() > 36 ? sessionId.substring(0, 36) : (sessionId != null ? sessionId : fallback);
+            byte[] payloadBytes = OBJECT_MAPPER.writeValueAsString(Map.of(
+                    "amount", amountPaise,
+                    "currency", "INR",
+                    "receipt", "cb_" + receiptRef,
+                    "payment_capture", 1
+            )).getBytes(StandardCharsets.UTF_8);
+
+            String credentials = Base64.getEncoder().encodeToString(
+                    (razorpayKeyId.trim() + ":" + razorpayKeySecret.trim()).getBytes(StandardCharsets.UTF_8));
+
+            conn = (HttpURLConnection) URI.create(RAZORPAY_ORDERS_URL).toURL().openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(5000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Authorization", "Basic " + credentials);
+            conn.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payloadBytes);
+            }
+
+            int status = conn.getResponseCode();
+            InputStream stream = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
+            String body = stream != null ? new String(stream.readAllBytes(), StandardCharsets.UTF_8) : "";
+
+            if (status >= 200 && status < 300) {
+                JsonNode json = OBJECT_MAPPER.readTree(body);
+                if (json.hasNonNull("id")) {
+                    String rzpOrderId = json.get("id").asText();
+                    log.info("Created Razorpay gateway order: {} ({} paise)", rzpOrderId, amountPaise);
+                    return rzpOrderId;
+                }
+            }
+            log.warn("Razorpay Orders API returned status={} body={}; falling back to {}", status, body, fallback);
+        } catch (Exception e) {
+            log.warn("Could not create remote Razorpay order ({}); falling back to {}", e.getMessage(), fallback);
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return fallback;
+    }
+
+    private boolean verifyRazorpaySignature(String orderId, String paymentId, String signature) {
+        if (orderId == null || paymentId == null || signature == null
+                || orderId.isBlank() || paymentId.isBlank() || signature.isBlank()) {
+            return false;
+        }
+        try {
+            String data = orderId.trim() + "|" + paymentId.trim();
+            Mac mac = Mac.getInstance("HmacSHA256");
+            SecretKeySpec secretKey = new SecretKeySpec(razorpayKeySecret.trim().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            mac.init(secretKey);
+            byte[] rawHmac = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+
+            StringBuilder hex = new StringBuilder(rawHmac.length * 2);
+            for (byte b : rawHmac) {
+                hex.append(String.format("%02x", b));
+            }
+            return MessageDigest.isEqual(
+                    hex.toString().getBytes(StandardCharsets.UTF_8),
+                    signature.trim().getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            log.error("Error computing Razorpay HMAC signature", e);
+            return false;
+        }
     }
 }
 

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { AlertTriangle, ArrowLeft, Calendar, Loader2, MapPin, Printer, Share2, X, Zap } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { apiGet, apiPost } from '@/lib/api'
+import { openRazorpayCheckout } from '@/lib/razorpay'
 import DriverHeader from '@/components/driver/DriverHeader'
 import DriverFooter from '@/components/driver/DriverFooter'
 import useTicketBooking, { passStage } from '@/components/ticket/useTicketBooking'
@@ -64,10 +65,10 @@ function telemetryFor(booking, session, stage) {
 }
 
 /**
- * Settle the booking's charging session through the simulated UPI gateway:
- * stop the session if it is still running, create the order, then capture it.
+ * Prepare the booking's charging session and create/retrieve the payment order:
+ * stop the session if it is still running, then call /payments/initiate.
  */
-async function settleBooking(bookingId) {
+async function prepareBookingOrder(bookingId) {
   const encoded = encodeURIComponent(bookingId)
   const session = (await apiGet(`/sessions/active?bookingId=${encoded}`))?.data
   // These endpoints fall back to the driver's latest session, so never pay without this check.
@@ -84,18 +85,25 @@ async function settleBooking(bookingId) {
   if (!order?.paymentId || order.bookingId !== bookingId) {
     throw new Error('The payment service returned no order for this booking.')
   }
-  if (order.status !== 'CAPTURED') {
-    const receipt = (
-      await apiPost('/payments/verify', {
-        paymentId: order.paymentId,
-        orderId: order.orderId,
-        simulateSuccess: true,
-      })
-    )?.data
-    if (receipt?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
-    return receipt
+  if (order.status === 'CAPTURED') {
+    const existingReceipt = (await apiGet(`/payments/session/${encodeURIComponent(session.id)}`))?.data
+    return { order, receipt: existingReceipt }
   }
-  return (await apiGet(`/payments/session/${encodeURIComponent(session.id)}`))?.data
+  return { order, receipt: null }
+}
+
+async function captureBookingOrder(order, { razorpayPaymentId, razorpaySignature, simulateSuccess }) {
+  const receipt = (
+    await apiPost('/payments/verify', {
+      paymentId: order.paymentId,
+      orderId: order.orderId,
+      ...(razorpayPaymentId ? { razorpayPaymentId } : {}),
+      ...(razorpaySignature ? { razorpaySignature } : {}),
+      simulateSuccess: Boolean(simulateSuccess),
+    })
+  )?.data
+  if (receipt?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
+  return receipt
 }
 
 function CancelDialog({ title, busy, error, onClose, onConfirm }) {
@@ -160,24 +168,79 @@ export default function TicketView() {
   const { booking, session, receipt, loading, error, refresh } = useTicketBooking(requestedId)
 
   // Results are tagged with their booking ID so they never show on another pass.
-  const [payment, setPayment] = useState({ id: '', busy: false, error: '', receipt: null })
+  const [payment, setPayment] = useState({ id: '', busy: false, mode: '', error: '', receipt: null })
   const [cancel, setCancel] = useState({ open: false, busy: false, error: '' })
   const [notice, setNotice] = useState('')
 
-  async function handlePay() {
+  function finishPaidRedirect(id, paidReceipt) {
+    setPayment({ id, busy: false, mode: '', error: '', receipt: paidReceipt })
+    if (paidReceipt?.status === 'CAPTURED' && paidReceipt.bookingId === id) {
+      router.push(
+        `/driver/impact?bookingId=${encodeURIComponent(id)}&sessionId=${encodeURIComponent(paidReceipt.sessionId)}`,
+      )
+      return true
+    }
+    return false
+  }
+
+  async function handleRazorpayPay() {
     const id = booking.id
-    setPayment({ id, busy: true, error: '', receipt: null })
+    setPayment({ id, busy: true, mode: 'razorpay', error: '', receipt: null })
     try {
-      const paid = await settleBooking(id)
-      setPayment({ id, busy: false, error: '', receipt: paid })
-      if (paid?.status === 'CAPTURED' && paid.bookingId === id) {
-        router.push(
-          `/driver/impact?bookingId=${encodeURIComponent(id)}&sessionId=${encodeURIComponent(paid.sessionId)}`,
-        )
+      const { order, receipt: alreadyPaid } = await prepareBookingOrder(id)
+      if (alreadyPaid) {
+        if (finishPaidRedirect(id, alreadyPaid)) return
+        refresh()
         return
       }
+
+      await openRazorpayCheckout({
+        order,
+        user,
+        themeColor: '#006E2A',
+        onSuccess: async (resp) => {
+          setPayment({ id, busy: true, mode: 'razorpay', error: '', receipt: null })
+          try {
+            const paid = await captureBookingOrder(order, {
+              razorpayPaymentId: resp.razorpay_payment_id,
+              razorpaySignature: resp.razorpay_signature,
+              simulateSuccess: false,
+            })
+            if (finishPaidRedirect(id, paid)) return
+            refresh()
+          } catch (verifyErr) {
+            setPayment({
+              id,
+              busy: false,
+              mode: '',
+              error: `${verifyErr.message || 'Could not verify Razorpay payment.'} Ref: ${resp.razorpay_payment_id}`,
+              receipt: null,
+            })
+          }
+        },
+        onDismiss: () => {
+          setPayment((prev) => (prev.id === id ? { ...prev, busy: false, mode: '' } : prev))
+          refresh()
+        },
+        onFailed: (msg) => {
+          setPayment({ id, busy: false, mode: '', error: msg, receipt: null })
+          refresh()
+        },
+      })
     } catch (err) {
-      setPayment({ id, busy: false, error: err.message || 'Payment failed.', receipt: null })
+      setPayment({ id, busy: false, mode: '', error: err.message || 'Could not launch Razorpay checkout.', receipt: null })
+    }
+  }
+
+  async function handleSimulatePay() {
+    const id = booking.id
+    setPayment({ id, busy: true, mode: 'simulate', error: '', receipt: null })
+    try {
+      const { order, receipt: alreadyPaid } = await prepareBookingOrder(id)
+      const paid = alreadyPaid || (await captureBookingOrder(order, { simulateSuccess: true }))
+      if (finishPaidRedirect(id, paid)) return
+    } catch (err) {
+      setPayment({ id, busy: false, mode: '', error: err.message || 'Simulated payment failed.', receipt: null })
     }
     refresh()
   }
@@ -242,9 +305,11 @@ export default function TicketView() {
             paid={paid}
             reference={settled?.transactionReference}
             busy={own && payment.busy}
+            busyMode={own ? payment.mode : ''}
             error={own ? payment.error : ''}
             lockedReason={lockedReason}
-            onPay={handlePay}
+            onRazorpayPay={handleRazorpayPay}
+            onSimulatePay={handleSimulatePay}
           />
           {stage === 'IN_PROGRESS' && !paid && (
             <p className="-mt-4 text-center text-[12px] text-[#8B5000] print:hidden">

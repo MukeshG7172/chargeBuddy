@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CircleCheck,
   Copy,
+  CreditCard,
   Loader2,
   Phone,
   ShieldCheck,
@@ -231,10 +232,26 @@ function SimulatedQr() {
   )
 }
 
-export function UpiPaymentCard({ upiId, amount, paid, reference, busy, error, lockedReason, onPay }) {
+export function UpiPaymentCard({
+  upiId,
+  amount,
+  paid,
+  reference,
+  busy,
+  busyMode,
+  error,
+  lockedReason,
+  onRazorpayPay,
+  onSimulatePay,
+  onPay,
+}) {
+  const handlePrimaryRazorpay = onRazorpayPay || onPay
+  const isRazorpayBusy = busy && busyMode !== 'simulate'
+  const isSimulateBusy = busy && busyMode === 'simulate'
+
   return (
     <section
-      aria-label="UPI payment"
+      aria-label="Razorpay and UPI payment"
       className={`flex flex-col gap-6 rounded-[16px] bg-white p-6 md:flex-row md:gap-8 ${CARD_SHADOW}`}
     >
       <div className="flex size-[200px] shrink-0 flex-col items-center justify-center gap-3 self-center rounded-[16px] bg-[#ECF5FE] shadow-[inset_0_2px_4px_rgba(0,0,0,0.05)] md:self-start">
@@ -247,17 +264,17 @@ export function UpiPaymentCard({ upiId, amount, paid, reference, busy, error, lo
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h2 className="flex items-center gap-2 text-[18px] font-semibold">
           <Banknote size={20} className="text-[#006E2A]" aria-hidden="true" />
-          UPI Direct Payment
+          Razorpay &amp; UPI Payment
         </h2>
         <p className="mt-1 text-[14px] text-[#47464A]">
-          Transfer instantly using any preferred UPI client. Auto-settles upon session completion or manual trigger.
+          Pay online using Razorpay (Cards, UPI, NetBanking) or simulate instant payment settlement.
         </p>
 
         <div className="mt-4 flex min-h-8 flex-wrap items-center justify-between gap-2 rounded-[8px] bg-[#E6EFF8] px-2.5 py-1.5">
           <code className="min-w-0 font-mono text-[12px] break-all text-[#47464A]">
-            {upiId || 'UPI ID is issued with the payment order'}
+            {upiId || 'UPI / Razorpay order is issued on payment'}
           </code>
-          <span className="text-[12px] font-semibold text-[#006E2A]">Google Pay / PhonePe / Paytm</span>
+          <span className="text-[12px] font-semibold text-[#006E2A]">Razorpay · GPay / PhonePe / Cards</span>
         </div>
 
         {error && (
@@ -276,19 +293,37 @@ export function UpiPaymentCard({ upiId, amount, paid, reference, busy, error, lo
           </div>
         ) : (
           <>
-            <button
-              type="button"
-              onClick={onPay}
-              disabled={busy || Boolean(lockedReason)}
-              className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-[12px] bg-[#00C853] text-[16px] font-semibold text-white shadow-[0_4px_6px_-4px_rgba(0,200,83,0.2),0_10px_15px_-3px_rgba(0,200,83,0.2)] disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
-            >
-              {busy ? (
-                <Loader2 size={18} className="cb-spin" aria-hidden="true" />
-              ) : (
-                <CircleCheck size={18} aria-hidden="true" />
+            <div className="mt-4 flex flex-col gap-2.5 print:hidden">
+              <button
+                type="button"
+                onClick={handlePrimaryRazorpay}
+                disabled={busy || Boolean(lockedReason)}
+                className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#0F0F11] text-[15px] font-semibold text-white shadow-[0_4px_12px_rgba(15,15,17,0.18)] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isRazorpayBusy ? (
+                  <Loader2 size={18} className="cb-spin" aria-hidden="true" />
+                ) : (
+                  <CreditCard size={18} aria-hidden="true" />
+                )}
+                {isRazorpayBusy ? 'Opening Razorpay Checkout…' : 'Pay with Razorpay'}
+              </button>
+
+              {onSimulatePay && (
+                <button
+                  type="button"
+                  onClick={onSimulatePay}
+                  disabled={busy || Boolean(lockedReason)}
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-[12px] bg-[#00C853] text-[15px] font-semibold text-white shadow-[0_4px_6px_-4px_rgba(0,200,83,0.2),0_10px_15px_-3px_rgba(0,200,83,0.2)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isSimulateBusy ? (
+                    <Loader2 size={18} className="cb-spin" aria-hidden="true" />
+                  ) : (
+                    <CircleCheck size={18} aria-hidden="true" />
+                  )}
+                  {isSimulateBusy ? 'Simulating Razorpay Payment…' : 'Simulate Razorpay Payment Success'}
+                </button>
               )}
-              {busy ? 'Processing Payment…' : 'Simulate UPI Payment Success'}
-            </button>
+            </div>
             {lockedReason && <p className="mt-2 text-center text-[12px] text-[#47464A]">{lockedReason}</p>}
           </>
         )}
