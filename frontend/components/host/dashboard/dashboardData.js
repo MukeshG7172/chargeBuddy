@@ -67,6 +67,9 @@ export function groupBookings(bookings, now) {
     if (!UPCOMING.includes(booking.status)) continue
     const start = toDate(booking.startTime)
     if (!start) continue
+    const end = toDate(booking.endTime) || start
+    // Skip today's slots that have already ended unless the session is still running.
+    if (booking.status !== 'IN_PROGRESS' && end <= now) continue
     // A running session stays under Today even if it began yesterday.
     if (booking.status === 'IN_PROGRESS' || (start >= today && start < tomorrow)) groups.today.push(booking)
     else if (start >= tomorrow && start < dayAfter) groups.tomorrow.push(booking)

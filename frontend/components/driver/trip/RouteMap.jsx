@@ -72,19 +72,19 @@ export default function RouteMap({ path, ends, stops }) {
     const points = path.map((p) => [p.lat, p.lng])
 
     if (points.length > 1) {
-      L.polyline(points, { color: '#00C853', weight: 12, opacity: 0.25, interactive: false }).addTo(layer.current)
-      L.polyline(points, { color: '#3CF58A', weight: 4, interactive: false }).addTo(layer.current)
+      L.polyline(points, { color: '#006E2A', weight: 10, opacity: 0.16, interactive: false }).addTo(layer.current)
+      L.polyline(points, { color: '#006E2A', weight: 4.5, opacity: 0.95, interactive: false }).addTo(layer.current)
     }
 
     const add = (point, kind, text) =>
       L.marker([point.lat, point.lng], {
         icon: L.divIcon({ className: 'trip-marker', html: node(kind, text), iconSize: [0, 0] }),
         keyboard: false,
-        zIndexOffset: kind === 'stop' ? 1000 : 0,
+        zIndexOffset: kind === 'stop' ? 1000 : 200,
       }).addTo(layer.current)
 
-    if (ends.origin) add(ends.origin, 'end', ends.origin.name)
-    if (ends.destination) add(ends.destination, 'end', ends.destination.name)
+    if (ends.origin) add(ends.origin, 'origin', ends.origin.name)
+    if (ends.destination) add(ends.destination, 'destination', ends.destination.name)
     stops.forEach((stop) => add(stop, 'stop', stop.label))
 
     // Refit only when the route itself changes, not when a slider moves a stop.
@@ -99,10 +99,10 @@ export default function RouteMap({ path, ends, stops }) {
   }, [ready, signature])
 
   return (
-    <div className="trip-map relative h-[320px] w-full overflow-hidden rounded-[16px] bg-[#2B2D31] md:h-[440px]">
+    <div className="trip-map relative h-[320px] w-full overflow-hidden rounded-[16px] bg-[#E6EFF8] md:h-[440px]">
       <div ref={container} className="h-full w-full" />
       {failed && (
-        <p role="alert" className="absolute inset-0 flex items-center justify-center text-[14px] text-white">
+        <p role="alert" className="absolute inset-0 flex items-center justify-center text-[14px] text-[#141D23]">
           The map could not be loaded.
         </p>
       )}

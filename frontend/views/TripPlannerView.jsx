@@ -16,6 +16,7 @@ import SocSliders from '@/components/driver/trip/SocSliders'
 import RouteMap from '@/components/driver/trip/RouteMap'
 import StopCard from '@/components/driver/trip/StopCard'
 import useStopChargers, { stopKey } from '@/components/driver/trip/useStopChargers'
+import { reverseGeocode, searchPlaces } from '@/components/driver/trip/geocode'
 import {
   CITIES,
   RESERVE_SOC,
@@ -30,7 +31,10 @@ import {
 } from '@/components/driver/trip/tripPlan'
 
 const DEFAULTS = { origin: 'Chennai', destination: 'Hosur', startSoc: 35, targetSoc: 80, vehicleId: VEHICLES[0].id }
-const CURRENT = 'Current location'
+const DEFAULT_COORDS = {
+  origin: findCity(DEFAULTS.origin),
+  destination: findCity(DEFAULTS.destination),
+}
 
 /** Short place name for a stop. The API's stop names are placeholders. */
 function placeName(waypoint) {
@@ -43,7 +47,7 @@ export default function TripPlannerView() {
   const router = useRouter()
   const { user, logout } = useAuth()
   const [form, setForm] = useState(DEFAULTS)
-  const [position, setPosition] = useState(null) // device location, when used
+  const [coords, setCoords] = useState(DEFAULT_COORDS)
   const [errors, setErrors] = useState({})
   const [trip, setTrip] = useState({ route: null, ends: null, loading: false, error: null })
   const [locating, setLocating] = useState(false)
@@ -57,14 +61,40 @@ export default function TripPlannerView() {
   const set = (key) => (value) => setForm((current) => ({ ...current, [key]: value }))
 
   // A new place makes the shown route wrong, so drop it.
-  const setPlace = (key) => (value) => {
+  const handlePlaceChange = (key) => (value) => {
     request.current += 1
     set(key)(value)
+    setCoords((current) => ({ ...current, [key]: findCity(value) }))
     setErrors((current) => ({ ...current, [key]: '' }))
     setTrip({ route: null, ends: null, loading: false, error: null })
   }
 
-  const resolve = (text) => (text === CURRENT && position ? { name: CURRENT, ...position } : findCity(text))
+  const handlePlaceSelect = (key) => (place) => {
+    request.current += 1
+    set(key)(place.label || place.name)
+    setCoords((current) => ({ ...current, [key]: { name: place.name, lat: place.lat, lng: place.lng } }))
+    setErrors((current) => ({ ...current, [key]: '' }))
+    setTrip({ route: null, ends: null, loading: false, error: null })
+  }
+
+  const resolveEndpoint = async (key) => {
+    if (coords[key]) return coords[key]
+    const text = String(form[key] || '').trim()
+    const preset = findCity(text)
+    if (preset) return preset
+    if (text.length < 2) return null
+    try {
+      const matches = await searchPlaces(text)
+      if (matches[0]) {
+        const picked = { name: matches[0].name, lat: matches[0].lat, lng: matches[0].lng }
+        setCoords((current) => ({ ...current, [key]: picked }))
+        return picked
+      }
+    } catch {
+      // Fall through to inline validation error.
+    }
+    return null
+  }
 
   const locate = () => {
     if (!navigator.geolocation) {
@@ -73,9 +103,11 @@ export default function TripPlannerView() {
     }
     setLocating(true)
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setPosition({ lat: coords.latitude, lng: coords.longitude })
-        setPlace('origin')(CURRENT)
+      async ({ coords: pos }) => {
+        const fallback = { name: 'Current location', label: 'Current location', lat: pos.latitude, lng: pos.longitude }
+        handlePlaceSelect('origin')(fallback)
+        const resolved = await reverseGeocode(pos.latitude, pos.longitude)
+        handlePlaceSelect('origin')(resolved)
         setLocating(false)
       },
       () => {
@@ -88,11 +120,13 @@ export default function TripPlannerView() {
 
   const calculate = async (event) => {
     event?.preventDefault()
-    const origin = resolve(form.origin)
-    const destination = resolve(form.destination)
+    const [origin, destination] = await Promise.all([
+      resolveEndpoint('origin'),
+      resolveEndpoint('destination'),
+    ])
     const found = {}
-    if (!origin) found.origin = 'Pick a city from the list.'
-    if (!destination) found.destination = 'Pick a city from the list.'
+    if (!origin) found.origin = 'Select a location from the suggestions.'
+    if (!destination) found.destination = 'Select a location from the suggestions.'
     if (origin && destination && distanceKm(origin, destination) < 5) {
       found.destination = 'Destination must differ from the start.'
     }
@@ -128,7 +162,7 @@ export default function TripPlannerView() {
     request.current += 1
     resetChargers()
     setForm(DEFAULTS)
-    setPosition(null)
+    setCoords(DEFAULT_COORDS)
     setErrors({})
     setTrip({ route: null, ends: null, loading: false, error: null })
   }
@@ -252,8 +286,10 @@ export default function TripPlannerView() {
             <RouteInputs
               origin={form.origin}
               destination={form.destination}
-              onOrigin={setPlace('origin')}
-              onDestination={setPlace('destination')}
+              onOriginChange={handlePlaceChange('origin')}
+              onOriginSelect={handlePlaceSelect('origin')}
+              onDestinationChange={handlePlaceChange('destination')}
+              onDestinationSelect={handlePlaceSelect('destination')}
               onLocate={locate}
               locating={locating}
               errors={errors}

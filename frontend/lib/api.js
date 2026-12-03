@@ -122,7 +122,13 @@ export const updateChargerStatus = (chargerId, status) =>
   apiPatch(`/chargers/${segment(chargerId)}/status`, { status }).then(unwrap)
 
 /* ─── Bookings ─── */
-export const getHostBookings = () => apiGet('/bookings/host-bookings').then(asList)
+export const getHostBookings = ({ chargerId, upcomingOnly } = {}) => {
+  const params = new URLSearchParams()
+  if (chargerId) params.set('chargerId', chargerId)
+  if (upcomingOnly) params.set('upcomingOnly', 'true')
+  const qs = params.toString()
+  return apiGet(`/bookings/host-bookings${qs ? `?${qs}` : ''}`).then(asList)
+}
 export const getDriverBookings = () => apiGet('/bookings/my-bookings').then(asList)
 export const cancelBooking = (bookingId, reason) =>
   apiPost(`/bookings/${segment(bookingId)}/cancel`, { reason }).then(unwrap)

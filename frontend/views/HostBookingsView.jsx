@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { CalendarClock } from 'lucide-react'
 import { cancelBooking, getHostBookings } from '@/lib/api'
@@ -26,11 +26,14 @@ import HostCheckinModal from '@/components/host/HostCheckinModal'
 import { estimatedKwh, payoutEstimate, slotLabel } from '@/components/host/bookingFacts'
 import { formatInr, initialsOf, isCheckable } from '@/components/host/dashboard/dashboardData'
 
+const UPCOMING_STATUSES = ['PENDING', 'CONFIRMED', 'RESCHEDULED']
+
 const TABS = [
-  { value: 'upcoming', label: 'Upcoming', statuses: ['PENDING', 'CONFIRMED', 'RESCHEDULED'] },
+  { value: 'upcoming', label: 'Upcoming', statuses: UPCOMING_STATUSES },
   { value: 'active', label: 'Active', statuses: ['IN_PROGRESS'] },
   { value: 'completed', label: 'Completed', statuses: ['COMPLETED'] },
   { value: 'cancelled', label: 'Cancelled', statuses: ['CANCELLED'] },
+  { value: 'expired', label: 'Expired', statuses: UPCOMING_STATUSES },
 ]
 
 const STATUS_BADGE = {
@@ -40,13 +43,36 @@ const STATUS_BADGE = {
   IN_PROGRESS: { tone: 'green', label: 'Charging' },
   COMPLETED: { tone: 'slate', label: 'Completed' },
   CANCELLED: { tone: 'red', label: 'Cancelled' },
+  EXPIRED: { tone: 'slate', label: 'Expired' },
 }
 
-function BookingCard({ booking, onVerify, onCancel }) {
-  const badge = STATUS_BADGE[booking.status] || { tone: 'slate', label: booking.status }
+function isUpcomingBooking(booking, now) {
+  if (!UPCOMING_STATUSES.includes(booking.status)) return false
+  const boundary = new Date(booking.endTime || booking.startTime)
+  return !Number.isNaN(boundary.getTime()) && boundary > now
+}
+
+function isExpiredBooking(booking, now) {
+  if (!UPCOMING_STATUSES.includes(booking.status)) return false
+  const boundary = new Date(booking.endTime || booking.startTime)
+  return !Number.isNaN(boundary.getTime()) && boundary <= now
+}
+
+function matchesBookingTab(booking, tabConfig, now) {
+  if (!tabConfig.statuses.includes(booking.status)) return false
+  if (tabConfig.value === 'upcoming') return isUpcomingBooking(booking, now)
+  if (tabConfig.value === 'expired') return isExpiredBooking(booking, now)
+  return true
+}
+
+function BookingCard({ booking, expired, onVerify, onCancel }) {
+  const badge = expired
+    ? STATUS_BADGE.EXPIRED
+    : STATUS_BADGE[booking.status] || { tone: 'slate', label: booking.status }
   const kwh = estimatedKwh(booking)
   const payout = payoutEstimate(booking)
-  const upcoming = TABS[0].statuses.includes(booking.status)
+  const upcoming = !expired && UPCOMING_STATUSES.includes(booking.status)
+  const vehicle = [booking.vehicleMakeModel, booking.vehicleRegNumber].filter(Boolean).join(' · ')
 
   return (
     <article className={cx(card, 'flex min-w-0 flex-col gap-4 p-5')}>
@@ -56,9 +82,7 @@ function BookingCard({ booking, onVerify, onCancel }) {
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-[16px] font-bold break-words">{booking.driverName || 'EV driver'}</h2>
-          <p className="text-[13px] break-words text-[#6B7280]">
-            {[booking.vehicleMakeModel, booking.vehicleRegNumber].filter(Boolean).join(' · ') || 'Vehicle not given'}
-          </p>
+          {vehicle && <p className="text-[13px] break-words text-[#6B7280]">{vehicle}</p>}
         </div>
         <Badge tone={badge.tone}>{badge.label}</Badge>
       </div>
@@ -68,19 +92,28 @@ function BookingCard({ booking, onVerify, onCancel }) {
         <p className="mt-0.5 break-words text-[#6B7280]">{booking.chargerTitle}</p>
       </div>
 
-      <dl className={cx(inset, 'grid grid-cols-2 gap-3 text-[12px] text-[#6B7280]')}>
-        <div>
-          <dt>Est. energy</dt>
-          <dd className="cb-num mt-1 text-[16px] font-bold text-[#111111]">{kwh == null ? '—' : `${kwh.toFixed(1)} kWh`}</dd>
-        </div>
-        <div>
-          <dt>{booking.status === 'CANCELLED' ? 'Lost payout' : booking.finalCost != null ? 'Payout' : 'Est. payout'}</dt>
-          <dd className="cb-num mt-1 text-[16px] font-bold text-[#111111]">{payout == null ? '—' : formatInr(payout, 2)}</dd>
-        </div>
-      </dl>
+      {upcoming ? (
+        payout != null && (
+          <div className={cx(inset, 'flex items-center justify-between text-[12px] text-[#6B7280]')}>
+            <span>Est. payout</span>
+            <span className="cb-num text-[15px] font-bold text-[#111111]">{formatInr(payout, 2)}</span>
+          </div>
+        )
+      ) : (
+        <dl className={cx(inset, 'grid grid-cols-2 gap-3 text-[12px] text-[#6B7280]')}>
+          <div>
+            <dt>Est. energy</dt>
+            <dd className="cb-num mt-1 text-[16px] font-bold text-[#111111]">{kwh == null ? '—' : `${kwh.toFixed(1)} kWh`}</dd>
+          </div>
+          <div>
+            <dt>{booking.status === 'CANCELLED' ? 'Lost payout' : booking.finalCost != null ? 'Payout' : 'Est. payout'}</dt>
+            <dd className="cb-num mt-1 text-[16px] font-bold text-[#111111]">{payout == null ? '—' : formatInr(payout, 2)}</dd>
+          </div>
+        </dl>
+      )}
 
       <div className="mt-auto flex flex-wrap gap-2">
-        {isCheckable(booking) && (
+        {upcoming && isCheckable(booking) && (
           <button type="button" onClick={() => onVerify(booking)} className={primaryButton}>
             Verify Check-In OTP
           </button>
@@ -150,12 +183,19 @@ export default function HostBookingsView({ onShowToast }) {
   const [tab, setTab] = useState('upcoming')
   const [verifying, setVerifying] = useState(null)
   const [cancelling, setCancelling] = useState(null)
+  const [now, setNow] = useState(() => new Date())
   const bookings = data || []
+
+  useEffect(() => {
+    setNow(new Date())
+    const timer = setInterval(() => setNow(new Date()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
 
   const current = TABS.find((t) => t.value === tab)
   const soonestFirst = tab === 'upcoming' || tab === 'active'
   const visible = bookings
-    .filter((b) => current.statuses.includes(b.status))
+    .filter((b) => matchesBookingTab(b, current, now))
     .sort((a, b) => (new Date(a.startTime) - new Date(b.startTime)) * (soonestFirst ? 1 : -1))
 
   const handleVerified = (result) => {
@@ -191,7 +231,7 @@ export default function HostBookingsView({ onShowToast }) {
         options={TABS.map((t) => ({
           value: t.value,
           label: t.label,
-          count: data ? bookings.filter((b) => t.statuses.includes(b.status)).length : null,
+          count: data ? bookings.filter((b) => matchesBookingTab(b, t, now)).length : null,
         }))}
         value={tab}
         onChange={setTab}
@@ -210,7 +250,13 @@ export default function HostBookingsView({ onShowToast }) {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visible.map((booking) => (
-            <BookingCard key={booking.id} booking={booking} onVerify={setVerifying} onCancel={setCancelling} />
+            <BookingCard
+              key={booking.id}
+              booking={booking}
+              expired={isExpiredBooking(booking, now)}
+              onVerify={setVerifying}
+              onCancel={setCancelling}
+            />
           ))}
         </div>
       )}

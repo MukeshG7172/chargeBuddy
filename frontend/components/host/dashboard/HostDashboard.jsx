@@ -23,7 +23,12 @@ import {
   walletMetrics,
 } from './dashboardData'
 
-const greetingFor = (hour) => (hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening')
+const greetingFor = (hour) => {
+  if (hour >= 5 && hour < 12) return 'Good morning'
+  if (hour >= 12 && hour < 17) return 'Good afternoon'
+  if (hour >= 17 && hour < 21) return 'Good evening'
+  return 'Good night'
+}
 
 export default function HostDashboard({
   activeChargerId,
@@ -44,8 +49,9 @@ export default function HostDashboard({
   const [confirmStatus, setConfirmStatus] = useState(null)
   const [now, setNow] = useState(() => new Date())
 
-  // Drives the countdowns and the "synced x seconds ago" label.
+  // Drives the greeting, countdowns, and the "synced x seconds ago" label.
   useEffect(() => {
+    setNow(new Date())
     const timer = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(timer)
   }, [])
@@ -128,8 +134,8 @@ export default function HostDashboard({
                 )}
               </p>
             )}
-            <h1 className="mt-2 text-[36px] leading-tight font-bold tracking-[-0.5px]">
-              {greetingFor(now.getHours())}, {firstName} <span aria-hidden="true">👋</span>
+            <h1 className="mt-2 text-[36px] leading-tight font-bold tracking-[-0.5px]" suppressHydrationWarning>
+              {greetingFor(now.getHours())}, {firstName}
             </h1>
             <p className="mt-1 text-[16px] text-[#47464A]">
               Here is your charger performance and driver arrivals for today.

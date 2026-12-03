@@ -235,6 +235,10 @@ public class BookingService {
             throw new ApiException(HttpStatus.FORBIDDEN, "This booking code belongs to another host's charger.");
         }
 
+        if (booking.getEndTime() != null && booking.getEndTime().isBefore(LocalDateTime.now())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "This booking slot has already expired.");
+        }
+
         // Mark checked in and activate session
         booking.setIsCheckedIn(true);
         booking.setStatus(BookingStatus.IN_PROGRESS);
@@ -311,11 +315,23 @@ public class BookingService {
      */
     @Transactional(readOnly = true)
     public List<BookingResponseDTO> getHostBookings(UserPrincipal principal, String chargerId) {
+        return getHostBookings(principal, chargerId, false);
+    }
+
+    /**
+     * Get bookings for chargers owned by the currently authenticated host,
+     * optionally filtered by charger ID and restricted to upcoming unexpired slots.
+     */
+    @Transactional(readOnly = true)
+    public List<BookingResponseDTO> getHostBookings(UserPrincipal principal, String chargerId, boolean upcomingOnly) {
         String filterChargerId = (chargerId != null && !chargerId.isBlank() && !"ALL".equalsIgnoreCase(chargerId))
                 ? chargerId
                 : null;
-        List<Booking> bookings = bookingRepository.findByHostAndOptionalCharger(
-                principal.getId(), principal.getUsername(), filterChargerId);
+        List<Booking> bookings = upcomingOnly
+                ? bookingRepository.findUpcomingByHostAndOptionalCharger(
+                        principal.getId(), principal.getUsername(), filterChargerId, LocalDateTime.now())
+                : bookingRepository.findByHostAndOptionalCharger(
+                        principal.getId(), principal.getUsername(), filterChargerId);
         return bookings.stream().map(this::mapToDTO).toList();
     }
 
