@@ -23,6 +23,7 @@
 @source "../components/host/dashboard";
 @source "../views/ChargerSetupView.jsx";
 @source "../views/TripPlannerView.jsx";
+@source "../views/HelpView.jsx";
 @source "../components/driver/trip";
 @source "../components/common/ui.jsx";
 @source "../components/common/EmptyState.jsx";

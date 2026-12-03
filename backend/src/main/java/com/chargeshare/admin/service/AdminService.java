@@ -82,7 +82,7 @@ public class AdminService {
     ) {
         String adminName = principal != null && StringUtils.hasText(principal.getFullName())
                 ? principal.getFullName()
-                : (principal != null ? principal.getEmail() : "Platform Admin");
+                : (principal != null && StringUtils.hasText(principal.getEmail()) ? principal.getEmail() : "ChargeBuddy User");
 
         AdminAuditLog entry = AdminAuditLog.builder()
                 .id(nextAuditId())
@@ -678,6 +678,52 @@ public class AdminService {
     // ──────────────────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
+    public List<Map<String, Object>> getMyDisputes(UserPrincipal principal) {
+        List<AdminDispute> list = principal.getRole() == Role.ADMIN
+                ? disputeRepository.findAllByOrderByOpenedAtDesc()
+                : disputeRepository.findByDriverIdOrHostIdOrderByOpenedAtDesc(principal.getId(), principal.getId());
+        return list.stream().map(this::toDisputeMap).toList();
+    }
+
+    @Transactional
+    public Map<String, Object> createUserDispute(UserPrincipal principal, Map<String, Object> body) {
+        String bookingId = String.valueOf(body.getOrDefault("bookingId", "")).trim();
+        String category = String.valueOf(body.getOrDefault("category", "OTHER")).trim();
+        String description = String.valueOf(body.getOrDefault("description", "")).trim();
+
+        if (!StringUtils.hasText(bookingId)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Booking ID is required.");
+        }
+        if (description.length() < 5) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Describe the problem in at least 5 characters.");
+        }
+
+        Booking booking = bookingRepository.findById(bookingId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Booking not found for dispute: " + bookingId));
+
+        String driverId = booking.getDriver() != null ? booking.getDriver().getId() : null;
+        String hostId = booking.getCharger() != null && booking.getCharger().getHost() != null
+                ? booking.getCharger().getHost().getId()
+                : null;
+        boolean allowed = principal.getRole() == Role.ADMIN
+                || principal.getId().equals(driverId)
+                || principal.getId().equals(hostId);
+        if (!allowed) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "You can only report disputes for your own bookings.");
+        }
+
+        String chargerTitle = booking.getCharger() != null ? booking.getCharger().getTitle() : "Station";
+        String title = String.valueOf(body.getOrDefault("title", category.replace('_', ' ') + " — " + chargerTitle)).trim();
+
+        Map<String, Object> payload = new HashMap<>(body);
+        payload.put("bookingId", bookingId);
+        payload.put("category", StringUtils.hasText(category) ? category : "OTHER");
+        payload.put("title", title);
+        payload.put("description", description);
+        return createDispute(principal, payload);
+    }
+
+    @Transactional(readOnly = true)
     public AdminQueryRepository.PagedResult getDisputesPaged(String categoryFilter, String statusFilter, String search, int page, int limit) {
         return adminQueryRepository.findDisputesPaged(categoryFilter, statusFilter, search, page, limit);
     }
@@ -723,6 +769,10 @@ public class AdminService {
     public Map<String, Object> getDisputeDetail(String disputeId) {
         AdminDispute d = disputeRepository.findById(disputeId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Dispute not found"));
+        return toDisputeMap(d);
+    }
+
+    private Map<String, Object> toDisputeMap(AdminDispute d) {
         long hoursOpen = Math.max(0, ChronoUnit.HOURS.between(d.getOpenedAt(), LocalDateTime.now()));
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", d.getId());
@@ -741,7 +791,9 @@ public class AdminService {
         m.put("driverRefundAmount", d.getDriverRefundAmount());
         m.put("hostPayoutAmount", d.getHostPayoutAmount());
         m.put("resolutionNotes", d.getResolutionNotes());
+        m.put("resolution", d.getResolutionNotes());
         m.put("openedAt", d.getOpenedAt());
+        m.put("createdAt", d.getOpenedAt());
         m.put("resolvedAt", d.getResolvedAt());
         m.put("waitingHours", hoursOpen);
         m.put("isOverdue", !"RESOLVED".equalsIgnoreCase(d.getStatus()) && hoursOpen >= 48);

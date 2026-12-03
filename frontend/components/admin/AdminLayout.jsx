@@ -12,6 +12,7 @@ import {
   CreditCard,
   BarChart3,
   Settings,
+  CircleHelp,
   History,
   UserRound,
   LogOut,
@@ -233,6 +234,14 @@ export default function AdminLayout({
                 >
                   <Settings size={15} className="text-[#47464A]" />
                   <span>System Settings</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push('/help')}
+                  className="flex w-full items-center gap-2 rounded-[8px] border-0 bg-transparent px-3 py-2 text-left text-[13px] text-[#141D23] hover:bg-[#ECF5FE]"
+                >
+                  <CircleHelp size={15} className="text-[#47464A]" />
+                  <span>Help Center</span>
                 </button>
                 <button
                   type="button"
