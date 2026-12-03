@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Banknote, Plug, Search, SlidersHorizontal, Zap } from 'lucide-react'
+import { Banknote, Compass, MapPin, Plug, Search, SlidersHorizontal, Zap } from 'lucide-react'
 
 export const FILTERS = [
   { key: 'all', label: 'All Speeds', Icon: Zap },
@@ -9,8 +9,20 @@ export const FILTERS = [
   { key: 'under15', label: '< ₹15/kWh', Icon: Banknote },
 ]
 
+export const SCOPES = [
+  { key: 'tn', label: 'Tamil Nadu (40 km Grid)', Icon: Compass },
+  { key: 'local', label: 'Chennai Live (25 km)', Icon: MapPin },
+]
+
 /** Search box (672×56, rx 12) and filter pills (h 36, rx 18). */
-export default function FilterBar({ searchQuery, onSearchChange, activeFilter, onFilterChange }) {
+export default function FilterBar({
+  searchQuery,
+  onSearchChange,
+  activeFilter,
+  onFilterChange,
+  scope = 'tn',
+  onScopeChange,
+}) {
   const [showPills, setShowPills] = useState(true)
 
   return (
@@ -38,6 +50,26 @@ export default function FilterBar({ searchQuery, onSearchChange, activeFilter, o
 
       {showPills && (
         <div role="group" aria-label="Charger filters" className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+          {onScopeChange &&
+            SCOPES.map(({ key, label, Icon }) => {
+              const active = scope === key
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onScopeChange(key)}
+                  className={`pointer-events-auto flex h-9 shrink-0 items-center gap-2 rounded-[18px] px-4 text-[14px] font-medium whitespace-nowrap shadow-[0_1px_2px_rgba(0,0,0,0.05)] transition-colors ${
+                    active
+                      ? 'bg-[#006E2A] text-white'
+                      : 'bg-[#F6FAFF]/90 text-[#141D23] backdrop-blur-[12px] hover:bg-white'
+                  }`}
+                >
+                  <Icon size={14} className={active ? 'text-white' : 'text-[#006E2A]'} aria-hidden="true" />
+                  {label}
+                </button>
+              )
+            })}
           {FILTERS.map(({ key, label, Icon }) => {
             const active = activeFilter === key
             return (

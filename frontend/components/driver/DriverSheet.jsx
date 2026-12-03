@@ -1,6 +1,7 @@
 'use client'
 
-import { ArrowRight } from 'lucide-react'
+import Link from 'next/link'
+import { ArrowRight, Route } from 'lucide-react'
 import ChargerCard from './ChargerCard'
 
 /**
@@ -10,6 +11,7 @@ import ChargerCard from './ChargerCard'
 export default function DriverSheet({
   chargers,
   radiusKm,
+  scope = 'tn',
   selectedId,
   onSelect,
   onReserve,
@@ -22,6 +24,14 @@ export default function DriverSheet({
   const canReserve =
     !loading && !error && selected && selected.status !== 'OFFLINE' && selected.status !== 'MAINTENANCE'
 
+  const subtitle = loading
+    ? 'Finding chargers…'
+    : error
+      ? 'Live data unavailable'
+      : scope === 'tn'
+        ? `${availableCount} stations across Tamil Nadu (${radiusKm} km range)`
+        : `${availableCount} available within ${radiusKm} km`
+
   return (
     <section
       aria-label="Nearby chargers"
@@ -29,20 +39,22 @@ export default function DriverSheet({
     >
       <div aria-hidden="true" className="mx-auto mb-3 h-1.5 w-12 shrink-0 rounded-full bg-[#C7C6CA] md:hidden" />
 
-      <header className="flex shrink-0 items-start justify-between px-4 pb-2 md:px-6 md:pb-3">
+      <header className="flex shrink-0 items-start justify-between gap-2 px-4 pb-2 md:px-6 md:pb-3">
         <div>
-          <h2 className="text-[18px] leading-6 font-semibold text-[#141D23]">Nearby Chargers</h2>
+          <h2 className="text-[18px] leading-6 font-semibold text-[#141D23]">
+            {scope === 'tn' ? 'Tamil Nadu Chargers' : 'Nearby Chargers'}
+          </h2>
           <p className="text-[12px] leading-4 text-[#47464A]" aria-live="polite">
-            {loading
-              ? 'Finding chargers…'
-              : error
-                ? 'Live data unavailable'
-                : `${availableCount} available within ${radiusKm} km`}
+            {subtitle}
           </p>
         </div>
-        <span className="rounded-full bg-[#ECF5FE] px-3 text-[12px] leading-6 font-medium text-[#00732C]">
-          Direct Pay
-        </span>
+        <Link
+          href="/driver/trip-planner"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#ECF5FE] px-3 py-1 text-[12px] leading-5 font-semibold text-[#006E2A] no-underline hover:bg-[#DCE8F4]"
+        >
+          <Route size={13} aria-hidden="true" />
+          Plan Trip
+        </Link>
       </header>
 
       {/* Vertical padding keeps the selected card's ring from being clipped. */}

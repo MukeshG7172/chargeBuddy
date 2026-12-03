@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getNearbyChargers } from '@/lib/api'
+import { TAMIL_NADU_RANGE_KM, findMockChargersNear } from '@/data/tamilNaduChargers'
 
-export const SEARCH_RADIUS_KM = 40
+export const SEARCH_RADIUS_KM = TAMIL_NADU_RANGE_KM
 
 export const stopKey = (stop) => `${stop.waypoint.latitude},${stop.waypoint.longitude}`
 
@@ -37,8 +38,19 @@ export default function useStopChargers(stops) {
         lng: stop.waypoint.longitude,
         radiusKm: SEARCH_RADIUS_KM,
       })
-        .then((list) => setResults((all) => ({ ...all, [key]: { charger: pickCharger(list) } })))
-        .catch((error) => setResults((all) => ({ ...all, [key]: { error } })))
+        .then((list) => {
+          const live = pickCharger(list)
+          const mockFallback = live
+            ? null
+            : pickCharger(findMockChargersNear(stop.waypoint.latitude, stop.waypoint.longitude, SEARCH_RADIUS_KM))
+          setResults((all) => ({ ...all, [key]: { charger: live || mockFallback } }))
+        })
+        .catch(() => {
+          const mockFallback = pickCharger(
+            findMockChargersNear(stop.waypoint.latitude, stop.waypoint.longitude, SEARCH_RADIUS_KM)
+          )
+          setResults((all) => ({ ...all, [key]: { charger: mockFallback } }))
+        })
     })
     // `signature` stands in for `stops`, which is a new array on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps

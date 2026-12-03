@@ -19,11 +19,13 @@ function node(kind, text) {
 }
 
 /**
- * @param path   [{ lat, lng }] route points in driving order
- * @param ends   { origin, destination } with lat, lng, name
- * @param stops  [{ lat, lng, label }] recommended charging stops
+ * @param path         [{ lat, lng }] route points in driving order
+ * @param ends         { origin, destination } with lat, lng, name
+ * @param stops        [{ lat, lng, label }] recommended charging stops
+ * @param mockChargers [{ id, title, latitude, longitude, powerOutputKw, connectorType }] TN 40km grid points
+ * @param rangeKm      coverage radius per station/stop in km (defaults to 40)
  */
-export default function RouteMap({ path, ends, stops }) {
+export default function RouteMap({ path, ends, stops, mockChargers = [], rangeKm = 40 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
   const layer = useRef(null)
@@ -61,7 +63,7 @@ export default function RouteMap({ path, ends, stops }) {
     }
   }, [])
 
-  const signature = JSON.stringify([path, ends, stops])
+  const signature = JSON.stringify([path, ends, stops, mockChargers.map((c) => c.id), rangeKm])
   const fitted = useRef('')
 
   useEffect(() => {
@@ -71,10 +73,37 @@ export default function RouteMap({ path, ends, stops }) {
     layer.current.clearLayers()
     const points = path.map((p) => [p.lat, p.lng])
 
+    mockChargers.forEach((charger) => {
+      if (charger.latitude == null || charger.longitude == null) return
+      const dot = L.circleMarker([charger.latitude, charger.longitude], {
+        radius: 5,
+        color: '#006E2A',
+        weight: 1.5,
+        fillColor: '#10B981',
+        fillOpacity: 0.9,
+      }).addTo(layer.current)
+      dot.bindTooltip(
+        `${charger.title} • ${charger.powerOutputKw} kW (${rangeKm} km grid)`,
+        { direction: 'top', offset: [0, -6] }
+      )
+    })
+
     if (points.length > 1) {
       L.polyline(points, { color: '#006E2A', weight: 10, opacity: 0.16, interactive: false }).addTo(layer.current)
       L.polyline(points, { color: '#006E2A', weight: 4.5, opacity: 0.95, interactive: false }).addTo(layer.current)
     }
+
+    stops.forEach((stop) => {
+      L.circle([stop.lat, stop.lng], {
+        radius: rangeKm * 1000,
+        color: '#006E2A',
+        weight: 1,
+        dashArray: '4 4',
+        fillColor: '#006E2A',
+        fillOpacity: 0.06,
+        interactive: false,
+      }).addTo(layer.current)
+    })
 
     const add = (point, kind, text) =>
       L.marker([point.lat, point.lng], {
@@ -94,7 +123,7 @@ export default function RouteMap({ path, ends, stops }) {
       const bounds = points.length > 1 ? points : [ends.origin, ends.destination].filter(Boolean).map((p) => [p.lat, p.lng])
       if (bounds.length > 1) map.fitBounds(bounds, { padding: [56, 56], maxZoom: 11 })
     }
-    // `signature` covers path, ends and stops.
+    // `signature` covers path, ends, stops and mock corridor chargers.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, signature])
 

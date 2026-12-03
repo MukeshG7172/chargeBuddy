@@ -31,6 +31,9 @@ export default function StopCard({ number, stop, place, result, capacity, onRetr
         <Badge>
           <span className="cb-num">{Math.round(stop.km)} km mark</span>
         </Badge>
+        {charger?.isMock && (
+          <Badge tone="green">TN Mock · 40 km Grid</Badge>
+        )}
       </div>
 
       <p className="text-[14px] text-[#4B5563]">

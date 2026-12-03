@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { apiGet } from '@/lib/api'
+import { getMockChargerById } from '@/data/tamilNaduChargers'
 
 /**
- * Live charger from GET /api/v1/chargers/{id}.
+ * Live charger from GET /api/v1/chargers/{id}, or mock Tamil Nadu station.
  * Only ever returns data for the id passed in, never a previously loaded charger.
  */
 export default function useCharger(chargerId) {
@@ -13,6 +14,11 @@ export default function useCharger(chargerId) {
 
   useEffect(() => {
     if (!chargerId) return
+    const mockCharger = getMockChargerById(chargerId)
+    if (mockCharger) {
+      setResult({ id: chargerId, charger: mockCharger, error: '' })
+      return
+    }
     let isMounted = true
     setResult({ id: '', charger: null, error: '' })
 

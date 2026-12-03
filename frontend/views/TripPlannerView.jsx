@@ -18,6 +18,11 @@ import StopCard from '@/components/driver/trip/StopCard'
 import useStopChargers, { stopKey } from '@/components/driver/trip/useStopChargers'
 import { reverseGeocode, searchPlaces } from '@/components/driver/trip/geocode'
 import {
+  TAMIL_NADU_MOCK_CHARGERS,
+  TAMIL_NADU_RANGE_KM,
+  findMockChargersAlongRoute,
+} from '@/data/tamilNaduChargers'
+import {
   CITIES,
   RESERVE_SOC,
   VEHICLES,
@@ -179,6 +184,11 @@ export default function TripPlannerView() {
     label: `⚡ Stop ${index + 1}: ${Math.round(stop.km)} km`,
   }))
 
+  const mockChargers =
+    path.length > 1
+      ? findMockChargersAlongRoute(path, TAMIL_NADU_RANGE_KM)
+      : TAMIL_NADU_MOCK_CHARGERS
+
   const totalMinutes = plan
     ? driveMinutes(plan.totalKm) +
       stops.reduce((sum, stop) => {
@@ -310,13 +320,19 @@ export default function TripPlannerView() {
 
           <div className="flex min-w-0 flex-col gap-6">
             <div className="relative rounded-[20px] bg-white p-1.5 shadow-[0_8px_24px_rgba(15,15,17,0.06)]">
-              <RouteMap path={path} ends={trip.ends || {}} stops={mapStops} />
-              {plan && (
-                <p role="status" className="absolute top-5 left-5 z-[500] flex items-center gap-2 rounded-full bg-white px-4 py-2 text-[13px] font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.2)]">
-                  <span className="size-2.5 rounded-full bg-[#006E2A]" aria-hidden="true" />
-                  Live Route Synchronized
-                </p>
-              )}
+              <RouteMap
+                path={path}
+                ends={trip.ends || {}}
+                stops={mapStops}
+                mockChargers={mockChargers}
+                rangeKm={TAMIL_NADU_RANGE_KM}
+              />
+              <p role="status" className="absolute top-5 left-5 z-[500] flex items-center gap-2 rounded-full bg-white px-4 py-2 text-[13px] font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.2)]">
+                <span className="size-2.5 rounded-full bg-[#006E2A]" aria-hidden="true" />
+                {plan
+                  ? `Live Route · ${mockChargers.length} TN Stations (${TAMIL_NADU_RANGE_KM} km range)`
+                  : `Tamil Nadu · ${TAMIL_NADU_MOCK_CHARGERS.length} Mock Stations (${TAMIL_NADU_RANGE_KM} km range)`}
+              </p>
             </div>
             {routePanel}
           </div>
