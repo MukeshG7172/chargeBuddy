@@ -60,13 +60,13 @@ export default function HostView({ section: propSection, segments: propSegments 
   const dismissToast = useCallback(() => setToastNotification(null), [])
 
   // The overview and the pages below bring their own header and footer.
-  // Verification and the charger / booking detail pages still use HostLayout.
+  // Verification and the charger detail pages still use HostLayout.
   const isOverview = ![
     'verification', 'chargers', 'bookings', 'checkin', 'earnings', 'reviews', 'disputes', 'profile',
   ].includes(subSection)
   const isShellPage =
-    ['checkin', 'earnings', 'reviews', 'disputes', 'profile'].includes(subSection) ||
-    (['chargers', 'bookings'].includes(subSection) && !subId)
+    ['checkin', 'earnings', 'reviews', 'disputes', 'profile', 'bookings'].includes(subSection) ||
+    (subSection === 'chargers' && !subId)
 
   // Charger setup (add or edit) also has its own header and footer:
   // /host/chargers/new, /host/chargers/setup, /host/chargers/[id]/setup
@@ -109,11 +109,6 @@ export default function HostView({ section: propSection, segments: propSegments 
       return <HostChargerSettingsPage chargerId={subId} onShowToast={showToast} />
     }
 
-    // H7: Booking detail (/host/bookings/[id])
-    if (subSection === 'bookings' && subId) {
-      return <HostBookingDetailPage bookingId={subId} onShowToast={showToast} />
-    }
-
     return null
   }
 
@@ -123,8 +118,12 @@ export default function HostView({ section: propSection, segments: propSegments 
     switch (subSection) {
       case 'chargers': // /host/chargers
         return <HostChargersView onShowToast={showToast} />
-      case 'bookings': // /host/bookings
-        return <HostBookingsView onShowToast={showToast} />
+      case 'bookings': // /host/bookings and /host/bookings/[id]
+        return subId ? (
+          <HostBookingDetailPage bookingId={subId} onShowToast={showToast} />
+        ) : (
+          <HostBookingsView onShowToast={showToast} />
+        )
       case 'checkin': // /host/checkin?bookingId=
         return <HostCheckinView initialBookingId={bookingId} />
       case 'earnings':

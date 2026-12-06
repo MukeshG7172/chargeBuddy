@@ -19,7 +19,8 @@ const OTP_LENGTH = 6
 const STAGES = {
   AWAITING_CHECKIN: { label: 'Awaiting Check-In', dot: 'bg-[#F59E0B]' },
   IN_PROGRESS: { label: 'Charging In Progress', dot: 'bg-[#00C853]' },
-  COMPLETED: { label: 'Session Completed', dot: 'bg-[#006E2A]' },
+  COMPLETED: { label: 'Ended', dot: 'bg-[#006E2A]' },
+  ENDED: { label: 'Ended', dot: 'bg-[#6B7280]' },
   CANCELLED: { label: 'Cancelled', dot: 'bg-[#BA1A1A]' },
 }
 
@@ -72,7 +73,8 @@ export function HandoverCard({ title, otp, slot, stage }) {
   const [copied, setCopied] = useState(false)
   const digits = String(otp || '').padEnd(OTP_LENGTH, '–').slice(0, OTP_LENGTH).split('')
   const awaiting = stage === 'AWAITING_CHECKIN'
-  const pinState = awaiting ? 'Pin Active' : stage === 'CANCELLED' ? 'Pin Void' : 'Pin Verified'
+  const pinState =
+    awaiting ? 'Pin Active' : stage === 'CANCELLED' ? 'Pin Void' : stage === 'ENDED' ? 'Slot Ended' : 'Pin Verified'
 
   async function copy() {
     try {
@@ -130,7 +132,7 @@ export function HandoverCard({ title, otp, slot, stage }) {
           )}
           <span
             className={`font-semibold ${
-              stage === 'CANCELLED' ? 'text-[#BA1A1A]' : 'text-[#006E2A]'
+              stage === 'CANCELLED' ? 'text-[#BA1A1A]' : stage === 'ENDED' ? 'text-[#47464A]' : 'text-[#006E2A]'
             }`}
           >
             {pinState}
@@ -231,7 +233,8 @@ function SimulatedQr() {
   )
 }
 
-export function UpiPaymentCard({ upiId, amount, paid, reference, busy, error, lockedReason, onPay }) {
+export function UpiPaymentCard({ upiId, amount, paid, canPay = true, reference, busy, error, lockedReason, onPay }) {
+  const showPayButton = !paid && canPay && !lockedReason
   return (
     <section
       aria-label="UPI payment"
@@ -274,23 +277,24 @@ export function UpiPaymentCard({ upiId, amount, paid, reference, busy, error, lo
             </p>
             {reference && <p className="text-[12px] break-all text-[#47464A]">Ref: {reference}</p>}
           </div>
+        ) : showPayButton ? (
+          <button
+            type="button"
+            onClick={onPay}
+            disabled={busy}
+            className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-[12px] bg-[#00C853] text-[16px] font-semibold text-white shadow-[0_4px_6px_-4px_rgba(0,200,83,0.2),0_10px_15px_-3px_rgba(0,200,83,0.2)] disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
+          >
+            {busy ? (
+              <Loader2 size={18} className="cb-spin" aria-hidden="true" />
+            ) : (
+              <CircleCheck size={18} aria-hidden="true" />
+            )}
+            {busy ? 'Processing Payment…' : 'Simulate UPI Payment Success'}
+          </button>
         ) : (
-          <>
-            <button
-              type="button"
-              onClick={onPay}
-              disabled={busy || Boolean(lockedReason)}
-              className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-[12px] bg-[#00C853] text-[16px] font-semibold text-white shadow-[0_4px_6px_-4px_rgba(0,200,83,0.2),0_10px_15px_-3px_rgba(0,200,83,0.2)] disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
-            >
-              {busy ? (
-                <Loader2 size={18} className="cb-spin" aria-hidden="true" />
-              ) : (
-                <CircleCheck size={18} aria-hidden="true" />
-              )}
-              {busy ? 'Processing Payment…' : 'Simulate UPI Payment Success'}
-            </button>
-            {lockedReason && <p className="mt-2 text-center text-[12px] text-[#47464A]">{lockedReason}</p>}
-          </>
+          <div role="status" className="mt-4 rounded-[12px] bg-[#ECF5FE] px-4 py-3 text-center text-[13px] font-medium text-[#47464A]">
+            {lockedReason || 'Payment unlocks once your charging session ends.'}
+          </div>
         )}
       </div>
     </section>

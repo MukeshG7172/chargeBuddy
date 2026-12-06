@@ -5,6 +5,9 @@ import com.chargeshare.booking.entity.BookingStatus;
 import com.chargeshare.booking.repository.BookingRepository;
 import com.chargeshare.charger.entity.Charger;
 import com.chargeshare.exception.ApiException;
+import com.chargeshare.payment.entity.PaymentRecord;
+import com.chargeshare.payment.entity.PaymentStatus;
+import com.chargeshare.payment.repository.PaymentRepository;
 import com.chargeshare.security.UserPrincipal;
 import com.chargeshare.session.dto.SessionTelemetryDTO;
 import com.chargeshare.session.dto.StopSessionResponseDTO;
@@ -17,6 +20,7 @@ import com.chargeshare.vehicle.entity.Vehicle;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,6 +38,7 @@ public class SessionService {
 
     private final SessionRepository sessionRepository;
     private final BookingRepository bookingRepository;
+    private final PaymentRepository paymentRepository;
 
     /**
      * Start a charging session linked to a verified booking.
@@ -102,7 +107,7 @@ public class SessionService {
     /**
      * Retrieve active session and calculated real-time telemetry.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public SessionTelemetryDTO getActiveSession(UserPrincipal principal, String bookingId) {
         ChargingSession session = null;
 
@@ -136,17 +141,19 @@ public class SessionService {
             throw new ApiException(HttpStatus.NOT_FOUND, "No active or recent charging session found.");
         }
 
+        session = terminateExpiredSessionIfNeeded(session);
         return computeTelemetry(session);
     }
 
     /**
      * Retrieve session telemetry by session ID.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public SessionTelemetryDTO getSessionById(UserPrincipal principal, String sessionId) {
         ChargingSession session = sessionRepository.findById(sessionId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Session not found with ID: " + sessionId));
 
+        session = terminateExpiredSessionIfNeeded(session);
         return computeTelemetry(session);
     }
 
@@ -191,22 +198,8 @@ public class SessionService {
                     .build();
         }
 
-        // Compute final metrics
         LocalDateTime endTime = LocalDateTime.now();
-        SessionTelemetryDTO telemetry = computeTelemetry(session);
-
-        session.setActualEndTime(endTime);
-        session.setEnergyDeliveredKwh(telemetry.getEnergyDeliveredKwh());
-        session.setTotalAmount(telemetry.getCurrentCost());
-        session.setFinalSocPercent(telemetry.getCurrentSocPercent());
-        session.setSessionStatus(SessionStatus.TERMINATED);
-        sessionRepository.save(session);
-
-        // Transition booking to COMPLETED with finalized cost
-        booking.setStatus(BookingStatus.COMPLETED);
-        booking.setFinalCost(telemetry.getCurrentCost());
-        bookingRepository.save(booking);
-
+        SessionTelemetryDTO telemetry = finalizeSession(session, endTime);
         long durationMinutes = Math.max(1, Duration.between(session.getActualStartTime(), endTime).toMinutes());
 
         log.info("Charging session stopped successfully: id={}, energyDelivered={} kWh, finalAmount=₹{}",
@@ -228,12 +221,95 @@ public class SessionService {
     }
 
     /**
+     * Periodically terminate any active charging sessions whose booking slot timer has elapsed.
+     */
+    @Scheduled(fixedDelay = 30000)
+    @Transactional
+    public void expireElapsedSessions() {
+        List<ChargingSession> expired = sessionRepository.findExpiredSessions(
+                List.of(SessionStatus.STARTED, SessionStatus.PAUSED), LocalDateTime.now());
+        for (ChargingSession session : expired) {
+            terminateExpiredSessionIfNeeded(session);
+        }
+    }
+
+    /**
+     * End an IN_PROGRESS booking if its scheduled endTime has elapsed.
+     */
+    @Transactional
+    public void finalizeExpiredBooking(Booking booking) {
+        if (booking == null || booking.getStatus() != BookingStatus.IN_PROGRESS) {
+            return;
+        }
+        if (booking.getEndTime() == null || booking.getEndTime().isAfter(LocalDateTime.now())) {
+            return;
+        }
+        Optional<ChargingSession> sessionOpt = sessionRepository.findByBookingId(booking.getId());
+        if (sessionOpt.isPresent()) {
+            terminateExpiredSessionIfNeeded(sessionOpt.get());
+            return;
+        }
+        booking.setStatus(BookingStatus.COMPLETED);
+        if (booking.getFinalCost() == null) {
+            booking.setFinalCost(booking.getEstimatedCost());
+        }
+        bookingRepository.save(booking);
+    }
+
+    /**
+     * Terminate a session when its booked slot timer runs out.
+     */
+    @Transactional
+    public ChargingSession terminateExpiredSessionIfNeeded(ChargingSession session) {
+        if (session == null || session.getSessionStatus() == SessionStatus.TERMINATED) {
+            return session;
+        }
+        Booking booking = session.getBooking();
+        if (booking == null || booking.getEndTime() == null || booking.getEndTime().isAfter(LocalDateTime.now())) {
+            return session;
+        }
+        LocalDateTime start = session.getActualStartTime() != null ? session.getActualStartTime() : LocalDateTime.now();
+        LocalDateTime endTime = booking.getEndTime().isAfter(start) ? booking.getEndTime() : LocalDateTime.now();
+        log.info("Slot timer expired for session {} (booking {}, endTime {}). Auto-terminating session.",
+                session.getId(), booking.getId(), booking.getEndTime());
+        finalizeSession(session, endTime);
+        return session;
+    }
+
+    private SessionTelemetryDTO finalizeSession(ChargingSession session, LocalDateTime endTime) {
+        Booking booking = session.getBooking();
+        SessionTelemetryDTO telemetry = computeTelemetry(session, endTime);
+
+        session.setActualEndTime(endTime);
+        session.setEnergyDeliveredKwh(telemetry.getEnergyDeliveredKwh());
+        session.setTotalAmount(telemetry.getCurrentCost());
+        session.setFinalSocPercent(telemetry.getCurrentSocPercent());
+        session.setSessionStatus(SessionStatus.TERMINATED);
+        sessionRepository.save(session);
+
+        BigDecimal finalCost = paymentRepository.findBySessionId(session.getId())
+                .filter(p -> p.getPaymentStatus() == PaymentStatus.CAPTURED)
+                .map(PaymentRecord::getAmount)
+                .orElse(telemetry.getCurrentCost());
+
+        booking.setStatus(BookingStatus.COMPLETED);
+        booking.setFinalCost(finalCost);
+        bookingRepository.save(booking);
+        return telemetry;
+    }
+
+    /**
      * Pause charging relay.
      */
     @Transactional
     public SessionTelemetryDTO pauseSession(UserPrincipal principal, String sessionIdOrBookingId) {
         ChargingSession session = sessionRepository.findByIdOrBookingId(sessionIdOrBookingId, sessionIdOrBookingId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charging session not found: " + sessionIdOrBookingId));
+
+        session = terminateExpiredSessionIfNeeded(session);
+        if (session.getSessionStatus() == SessionStatus.TERMINATED) {
+            return computeTelemetry(session);
+        }
 
         session.setSessionStatus(SessionStatus.PAUSED);
         sessionRepository.save(session);
@@ -248,6 +324,11 @@ public class SessionService {
         ChargingSession session = sessionRepository.findByIdOrBookingId(sessionIdOrBookingId, sessionIdOrBookingId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Charging session not found: " + sessionIdOrBookingId));
 
+        session = terminateExpiredSessionIfNeeded(session);
+        if (session.getSessionStatus() == SessionStatus.TERMINATED) {
+            return computeTelemetry(session);
+        }
+
         session.setSessionStatus(SessionStatus.STARTED);
         sessionRepository.save(session);
         return computeTelemetry(session);
@@ -258,6 +339,10 @@ public class SessionService {
     // =========================================================================
 
     private SessionTelemetryDTO computeTelemetry(ChargingSession session) {
+        return computeTelemetry(session, LocalDateTime.now());
+    }
+
+    private SessionTelemetryDTO computeTelemetry(ChargingSession session, LocalDateTime asOf) {
         Booking booking = session.getBooking();
         Charger charger = booking != null ? booking.getCharger() : null;
         Vehicle vehicle = booking != null ? booking.getVehicle() : null;
@@ -280,7 +365,7 @@ public class SessionService {
         double energyDelivered = session.getEnergyDeliveredKwh() != null ? session.getEnergyDeliveredKwh() : 0.0;
         BigDecimal cost = session.getTotalAmount() != null ? session.getTotalAmount() : BigDecimal.ZERO;
 
-        LocalDateTime startTime = session.getActualStartTime() != null ? session.getActualStartTime() : LocalDateTime.now();
+        LocalDateTime startTime = session.getActualStartTime() != null ? session.getActualStartTime() : asOf;
         LocalDateTime endTime = session.getActualEndTime();
         long elapsedSeconds = 0;
 
@@ -291,7 +376,7 @@ public class SessionService {
             cost = session.getTotalAmount();
         } else {
             // Live active session computation
-            elapsedSeconds = Math.max(0, Duration.between(startTime, LocalDateTime.now()).getSeconds());
+            elapsedSeconds = Math.max(0, Duration.between(startTime, asOf).getSeconds());
             // If just started (< 5 seconds), give small initial baseline
             if (elapsedSeconds < 5) elapsedSeconds = 5;
 

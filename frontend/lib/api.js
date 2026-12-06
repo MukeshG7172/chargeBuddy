@@ -1,7 +1,7 @@
 // Centralized API Client for ChargeBuddy
 // Pure JavaScript - handles JWT authentication, headers, and 401 token invalidation
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1'
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'https://chargebuddy.onrender.com/api/v1').replace(/\/+$/, '')
 
 /** Token lives in localStorage ("Keep me signed in") or sessionStorage (tab only). */
 function readToken() {
@@ -84,7 +84,7 @@ export async function apiRequest(endpoint, options = {}) {
     return data
   } catch (error) {
     if (error.name === 'TypeError' && error.message.includes('fetch')) {
-      throw new Error('Unable to connect to backend service. Please ensure the Spring Boot server is running on http://localhost:8080.')
+      throw new Error(`Unable to connect to backend service (${API_BASE_URL}). Please ensure the server is reachable.`)
     }
     throw error
   }

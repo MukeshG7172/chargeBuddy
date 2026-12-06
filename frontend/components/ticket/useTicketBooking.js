@@ -9,8 +9,22 @@ const FINISHED = ['COMPLETED', 'CANCELLED']
 
 const EMPTY = { booking: null, session: null, receipt: null, loading: true, error: '' }
 
-/** Backend booking status → the stage shown on the pass. */
-export function passStage(status) {
+/** True once a booking's scheduled endTime has passed. */
+export function isBookingTimeOver(booking, nowMs = Date.now()) {
+  if (!booking?.endTime) return false
+  const endMs = new Date(booking.endTime).getTime()
+  return !Number.isNaN(endMs) && endMs <= nowMs
+}
+
+/** Backend booking status (or booking object) → the stage shown on the pass. */
+export function passStage(statusOrBooking, nowMs = Date.now()) {
+  const status = typeof statusOrBooking === 'string' ? statusOrBooking : statusOrBooking?.status
+  const booking = statusOrBooking && typeof statusOrBooking === 'object' ? statusOrBooking : null
+  if (status === 'CANCELLED') return 'CANCELLED'
+  if (status === 'COMPLETED') return 'COMPLETED'
+  if (booking && isBookingTimeOver(booking, nowMs)) {
+    return status === 'IN_PROGRESS' ? 'COMPLETED' : 'ENDED'
+  }
   return AWAITING.includes(status) ? 'AWAITING_CHECKIN' : status
 }
 
@@ -89,7 +103,9 @@ export default function useTicketBooking(requestedId, { includeSession = true } 
           includeSession && (status === 'IN_PROGRESS' || status === 'COMPLETED')
             ? getForBooking(`/sessions/active?bookingId=${encoded}`, id)
             : null,
-          status === 'COMPLETED' ? getForBooking(`/payments/session/${encoded}`, id) : null,
+          status === 'IN_PROGRESS' || status === 'COMPLETED'
+            ? getForBooking(`/payments/session/${encoded}`, id)
+            : null,
         ])
         if (!live) return
         setState((s) => ({

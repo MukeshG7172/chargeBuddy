@@ -65,17 +65,24 @@ public class PaymentService {
 
         BigDecimal amount = session.getTotalAmount();
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
-            // Compute based on energy delivered and rate, or fallback
-            double kwh = session.getEnergyDeliveredKwh() != null ? session.getEnergyDeliveredKwh() : 14.5;
-            BigDecimal rate = session.getBooking().getCharger().getPricePerKwh() != null
-                    ? session.getBooking().getCharger().getPricePerKwh()
-                    : BigDecimal.valueOf(15.50);
-            amount = rate.multiply(BigDecimal.valueOf(kwh)).setScale(2, RoundingMode.HALF_UP);
-            if (amount.compareTo(BigDecimal.ZERO) <= 0) {
-                amount = BigDecimal.valueOf(75.00); // Minimum session charge
+            if (session.getSessionStatus() != SessionStatus.TERMINATED) {
+                BigDecimal estimated = session.getBooking() != null ? session.getBooking().getEstimatedCost() : null;
+                amount = (estimated != null && estimated.compareTo(BigDecimal.ZERO) > 0)
+                        ? estimated
+                        : BigDecimal.valueOf(75.00);
+            } else {
+                // Compute based on energy delivered and rate, or fallback
+                double kwh = session.getEnergyDeliveredKwh() != null ? session.getEnergyDeliveredKwh() : 14.5;
+                BigDecimal rate = session.getBooking().getCharger().getPricePerKwh() != null
+                        ? session.getBooking().getCharger().getPricePerKwh()
+                        : BigDecimal.valueOf(15.50);
+                amount = rate.multiply(BigDecimal.valueOf(kwh)).setScale(2, RoundingMode.HALF_UP);
+                if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    amount = BigDecimal.valueOf(75.00); // Minimum session charge
+                }
+                session.setTotalAmount(amount);
+                sessionRepository.save(session);
             }
-            session.setTotalAmount(amount);
-            sessionRepository.save(session);
         }
 
         if (existingOpt.isPresent()) {
@@ -168,21 +175,34 @@ public class PaymentService {
         log.info("Host {} wallet credited with ₹{} (95% of ₹{}). New balance: ₹{}",
                 host.getEmail(), hostShare, payment.getAmount(), newBalance);
 
-        // 2. Complete Booking
-        booking.setStatus(BookingStatus.COMPLETED);
-        booking.setFinalCost(payment.getAmount());
-        bookingRepository.save(booking);
+        // 2. Complete booking / terminate session ONLY if the driver already ended it or the slot timer ran out
+        boolean timerExpired = booking.getEndTime() != null && !booking.getEndTime().isAfter(LocalDateTime.now());
+        boolean sessionEnded = session.getSessionStatus() == SessionStatus.TERMINATED;
 
-        // 3. Terminate Charging Session if not already terminated
-        if (session.getSessionStatus() != SessionStatus.TERMINATED) {
+        if (sessionEnded) {
+            booking.setStatus(BookingStatus.COMPLETED);
+            booking.setFinalCost(payment.getAmount());
+            bookingRepository.save(booking);
+            log.info("Payment verified and captured successfully for completed booking {}.", booking.getId());
+        } else if (timerExpired) {
+            LocalDateTime start = session.getActualStartTime() != null ? session.getActualStartTime() : LocalDateTime.now();
+            LocalDateTime end = booking.getEndTime().isAfter(start) ? booking.getEndTime() : LocalDateTime.now();
             session.setSessionStatus(SessionStatus.TERMINATED);
-            if (session.getActualEndTime() == null) {
-                session.setActualEndTime(LocalDateTime.now());
+            session.setActualEndTime(end);
+            if (session.getTotalAmount() == null || session.getTotalAmount().compareTo(BigDecimal.ZERO) <= 0) {
+                session.setTotalAmount(payment.getAmount());
             }
             sessionRepository.save(session);
+
+            booking.setStatus(BookingStatus.COMPLETED);
+            booking.setFinalCost(payment.getAmount());
+            bookingRepository.save(booking);
+            log.info("Payment verified and timer-expired booking {} completed.", booking.getId());
+        } else {
+            log.info("Payment verified and captured for booking {} while charging session {} remains active (ends at {}).",
+                    booking.getId(), session.getId(), booking.getEndTime());
         }
 
-        log.info("Payment verified and captured successfully for booking {}. Session closed.", booking.getId());
         return mapToReceipt(payment);
     }
 

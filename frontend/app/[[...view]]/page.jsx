@@ -30,6 +30,7 @@ const DriverView = dynamic(() => import('@/views/DriverView'), { loading: ViewFa
 const BookingModal = dynamic(() => import('@/components/driver/BookingModal'), { loading: ViewFallback })
 const TripPlannerView = dynamic(() => import('@/views/TripPlannerView'), { loading: ViewFallback })
 const TicketView = dynamic(() => import('@/views/TicketView'), { loading: ViewFallback })
+const DriverBookingsView = dynamic(() => import('@/views/DriverBookingsView'), { loading: ViewFallback })
 const SessionCompleteView = dynamic(() => import('@/views/SessionCompleteView'), { loading: ViewFallback })
 const DriverSectionView = dynamic(() => import('@/views/DriverSectionView'), { loading: ViewFallback })
 const HostView = dynamic(() => import('@/views/HostView'), { loading: ViewFallback })
@@ -155,10 +156,19 @@ export default function Page() {
     )
   }
 
+  // Driver bookings list (/driver/bookings)
+  if (view === 'driver' && subSection === 'bookings') {
+    return (
+      <main className="app-shell driver-standalone-shell">
+        <DriverBookingsView />
+      </main>
+    )
+  }
+
   // Standalone booking pass (/booking/reschedule is handled above)
   const isDriverTicket =
     view === 'booking' ||
-    (view === 'driver' && ['ticket', 'ticket-qr', 'bookings'].includes(subSection))
+    (view === 'driver' && ['ticket', 'ticket-qr'].includes(subSection))
 
   if (isDriverTicket) {
     return (

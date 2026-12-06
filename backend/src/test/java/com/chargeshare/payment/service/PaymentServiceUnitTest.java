@@ -128,8 +128,9 @@ public class PaymentServiceUnitTest {
     }
 
     @Test
-    @DisplayName("verifyPayment should credit 95% host cut to host wallet and complete booking")
+    @DisplayName("verifyPayment should credit 95% host cut to host wallet and complete booking once session ended")
     void testVerifyPaymentSettlement() {
+        session.setSessionStatus(SessionStatus.TERMINATED);
         PaymentRecord existingPayment = PaymentRecord.builder()
                 .id("pay-rec-1")
                 .session(session)

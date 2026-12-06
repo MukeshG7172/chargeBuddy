@@ -1,12 +1,25 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { AlertTriangle, ArrowLeft, Calendar, Loader2, MapPin, Printer, Share2, X, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  Loader2,
+  MapPin,
+  Printer,
+  Share2,
+  Square,
+  X,
+  Zap,
+} from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { apiGet, apiPost } from '@/lib/api'
 import DriverHeader from '@/components/driver/DriverHeader'
 import DriverFooter from '@/components/driver/DriverFooter'
+import DriverBookingsView from '@/views/DriverBookingsView'
 import useTicketBooking, { passStage } from '@/components/ticket/useTicketBooking'
 import {
   BookingDetailsCard,
@@ -42,21 +55,25 @@ function formatSlot(booking) {
   return `${day}, ${time(start)} – ${time(end)}`
 }
 
-function formatMinutes(minutes) {
+function formatRemainingTime(msLeft) {
+  if (msLeft <= 0) return '0m'
+  const totalSeconds = Math.ceil(msLeft / 1000)
+  if (totalSeconds < 60) return `${totalSeconds}s`
+  const minutes = Math.ceil(msLeft / 60000)
   const h = Math.floor(minutes / 60)
   const m = minutes % 60
   return h ? `${h}h ${m}m` : `${m}m`
 }
 
-function telemetryFor(booking, session, stage) {
+function telemetryFor(booking, session, stage, nowMs) {
   const hours = (new Date(booking.endTime) - new Date(booking.startTime)) / 3600000
-  const minutesLeft = Math.max(0, Math.ceil((new Date(booking.endTime) - Date.now()) / 60000))
+  const msLeft = Math.max(0, new Date(booking.endTime).getTime() - nowMs)
   const finalCost = booking.finalCost ?? session?.currentCost
   const started = stage === 'IN_PROGRESS' || stage === 'COMPLETED'
   return {
     deliveredKwh: started ? session?.energyDeliveredKwh ?? null : null,
     targetKwh: booking.powerOutputKw && hours > 0 ? booking.powerOutputKw * hours * EXPECTED_EFFICIENCY : null,
-    timeLeft: stage === 'IN_PROGRESS' ? formatMinutes(minutesLeft) : stage === 'COMPLETED' ? '0m' : '—',
+    timeLeft: stage === 'IN_PROGRESS' ? formatRemainingTime(msLeft) : stage === 'COMPLETED' ? '0m' : '—',
     speedKw: started ? session?.currentPowerKw ?? null : null,
     costLabel: started ? 'Cost' : 'Est. Cost',
     cost: stage === 'COMPLETED' ? finalCost : stage === 'IN_PROGRESS' ? session?.currentCost : booking.estimatedCost,
@@ -64,8 +81,8 @@ function telemetryFor(booking, session, stage) {
 }
 
 /**
- * Settle the booking's charging session through the simulated UPI gateway:
- * stop the session if it is still running, create the order, then capture it.
+ * Settle the booking's charging session through the simulated UPI gateway
+ * without prematurely stopping an active charging session.
  */
 async function settleBooking(bookingId) {
   const encoded = encodeURIComponent(bookingId)
@@ -73,9 +90,6 @@ async function settleBooking(bookingId) {
   // These endpoints fall back to the driver's latest session, so never pay without this check.
   if (!session?.id || session.bookingId !== bookingId) {
     throw new Error('No charging session is recorded for this booking.')
-  }
-  if (session.sessionStatus !== 'TERMINATED') {
-    await apiPost(`/sessions/${encodeURIComponent(session.id)}/stop`, {})
   }
 
   const order = (
@@ -96,6 +110,47 @@ async function settleBooking(bookingId) {
     return receipt
   }
   return (await apiGet(`/payments/session/${encodeURIComponent(session.id)}`))?.data
+}
+
+function EndSessionDialog({ title, busy, error, onClose, onConfirm }) {
+  return (
+    <div className="fixed inset-0 z-[1100] grid place-items-center bg-[#0F0F11]/50 p-4">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="end-session-title"
+        className="w-full max-w-[420px] rounded-[16px] bg-white p-6"
+      >
+        <h2 id="end-session-title" className="flex items-center gap-2 text-[16px] font-semibold text-[#141D23]">
+          <Square size={18} className="text-[#BA1A1A]" aria-hidden="true" />
+          End Charging Session?
+        </h2>
+        <p className="mt-3 text-[13px] text-[#47464A]">
+          Are you sure you want to stop charging at <strong>{title}</strong>? Power delivery will stop and your
+          session will be marked completed.
+        </p>
+        {error && (
+          <p role="alert" className="mt-3 text-[13px] text-[#BA1A1A]">
+            {error}
+          </p>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={onClose} disabled={busy} className={actionClass}>
+            Keep Charging
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className="flex items-center gap-2 rounded-[8px] bg-[#BA1A1A] px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-60"
+          >
+            {busy && <Loader2 size={13} className="cb-spin" aria-hidden="true" />}
+            End Session
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 function CancelDialog({ title, busy, error, onClose, onConfirm }) {
@@ -152,34 +207,69 @@ function CancelDialog({ title, busy, error, onClose, onConfirm }) {
   )
 }
 
-export default function TicketView() {
+function TicketPassContent({ requestedId }) {
   const router = useRouter()
-  const params = useSearchParams()
   const { user, logout } = useAuth()
-  const requestedId = params.get('id') || params.get('bookingId') || ''
   const { booking, session, receipt, loading, error, refresh } = useTicketBooking(requestedId)
 
   // Results are tagged with their booking ID so they never show on another pass.
   const [payment, setPayment] = useState({ id: '', busy: false, error: '', receipt: null })
   const [cancel, setCancel] = useState({ open: false, busy: false, error: '' })
+  const [endSession, setEndSession] = useState({ open: false, busy: false, error: '' })
   const [notice, setNotice] = useState('')
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const expiredRefreshRef = useRef('')
+
+  const currentStage = booking ? passStage(booking, nowMs) : ''
+
+  useEffect(() => {
+    if (!booking || currentStage !== 'IN_PROGRESS') return undefined
+    setNowMs(Date.now())
+    const timer = setInterval(() => {
+      const now = Date.now()
+      setNowMs(now)
+      const endMs = new Date(booking.endTime).getTime()
+      if (!Number.isNaN(endMs) && now >= endMs && expiredRefreshRef.current !== booking.id) {
+        expiredRefreshRef.current = booking.id
+        refresh()
+      }
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [booking, currentStage, refresh])
 
   async function handlePay() {
     const id = booking.id
+    const stageBeforePay = passStage(booking, Date.now())
     setPayment({ id, busy: true, error: '', receipt: null })
     try {
       const paid = await settleBooking(id)
       setPayment({ id, busy: false, error: '', receipt: paid })
-      if (paid?.status === 'CAPTURED' && paid.bookingId === id) {
+      if (paid?.status === 'CAPTURED' && paid.bookingId === id && stageBeforePay === 'COMPLETED') {
         router.push(
           `/driver/impact?bookingId=${encodeURIComponent(id)}&sessionId=${encodeURIComponent(paid.sessionId)}`,
         )
         return
       }
+      if (paid?.status === 'CAPTURED') {
+        setNotice('UPI payment recorded. Your charging session stays active until you end it or the timer runs out.')
+      }
     } catch (err) {
       setPayment({ id, busy: false, error: err.message || 'Payment failed.', receipt: null })
     }
     refresh()
+  }
+
+  async function handleEndSession() {
+    setEndSession({ open: true, busy: true, error: '' })
+    try {
+      const targetId = session?.bookingId === booking.id && session?.id ? session.id : booking.id
+      await apiPost(`/sessions/${encodeURIComponent(targetId)}/stop`, {})
+      setEndSession({ open: false, busy: false, error: '' })
+      setNotice('Charging session ended and marked completed.')
+      refresh()
+    } catch (err) {
+      setEndSession({ open: true, busy: false, error: err.message || 'Failed to end charging session.' })
+    }
   }
 
   async function handleCancel(reason) {
@@ -213,18 +303,23 @@ export default function TicketView() {
   }
 
   function renderPass() {
-    const stage = passStage(booking.status)
+    const stage = passStage(booking, nowMs)
     const slot = formatSlot(booking)
     const own = payment.id === booking.id
     const settled = (own && payment.receipt) || (receipt?.bookingId === booking.id ? receipt : null)
     const paid = settled?.status === 'CAPTURED'
     const awaiting = stage === 'AWAITING_CHECKIN'
+    const canPay = stage === 'COMPLETED'
     const liveSession = session?.bookingId === booking.id ? session : null
     const lockedReason = awaiting
-      ? 'Payment unlocks after the host verifies your PIN.'
-      : stage === 'CANCELLED'
-        ? 'This booking was cancelled.'
-        : ''
+      ? 'Payment unlocks after the host verifies your PIN and the session ends.'
+      : stage === 'IN_PROGRESS'
+        ? 'Charging is in progress. The payment button will appear once you end the session or the timer runs out.'
+        : stage === 'ENDED'
+          ? 'This booking slot has ended without a charging session.'
+          : stage === 'CANCELLED'
+            ? 'This booking was cancelled.'
+            : ''
 
     return (
       <>
@@ -232,36 +327,61 @@ export default function TicketView() {
 
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,559fr)_minmax(0,393fr)]">
           <HandoverCard title={booking.chargerTitle} otp={booking.checkinOtp} slot={slot} stage={stage} />
-          <TelemetryCard {...telemetryFor(booking, liveSession, stage)} />
+          <TelemetryCard {...telemetryFor(booking, liveSession, stage, nowMs)} />
         </div>
 
         <div className="mt-10 flex flex-col gap-6">
           <UpiPaymentCard
             upiId={settled?.hostVpa}
-            amount={settled?.totalAmount}
+            amount={settled?.totalAmount ?? booking.finalCost ?? liveSession?.currentCost}
             paid={paid}
+            canPay={canPay}
             reference={settled?.transactionReference}
             busy={own && payment.busy}
             error={own ? payment.error : ''}
             lockedReason={lockedReason}
             onPay={handlePay}
           />
-          {stage === 'IN_PROGRESS' && !paid && (
-            <p className="-mt-4 text-center text-[12px] text-[#8B5000] print:hidden">
-              Paying now stops the charging session and bills the energy delivered so far.
-            </p>
+
+          {stage === 'COMPLETED' && paid && (
+            <div className="flex justify-center print:hidden">
+              <button
+                type="button"
+                className="flex items-center gap-2 rounded-[10px] bg-[#0F0F11] px-5 py-3 text-[14px] font-semibold text-white"
+                onClick={() =>
+                  router.push(
+                    `/driver/impact?bookingId=${encodeURIComponent(booking.id)}${
+                      liveSession?.id ? `&sessionId=${encodeURIComponent(liveSession.id)}` : ''
+                    }`,
+                  )
+                }
+              >
+                <span>View Session Impact &amp; Review</span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </button>
+            </div>
           )}
 
           <BookingDetailsCard booking={booking} slot={slot}>
             {stage === 'IN_PROGRESS' && (
-              <button
-                type="button"
-                className={actionClass}
-                onClick={() => router.push(`/driver/live-session?bookingId=${encodeURIComponent(booking.id)}`)}
-              >
-                <Zap size={14} aria-hidden="true" />
-                Open Live Telemetry
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="flex items-center gap-2 rounded-[8px] bg-[#BA1A1A] px-3.5 py-2 text-[13px] font-semibold text-white"
+                  onClick={() => setEndSession({ open: true, busy: false, error: '' })}
+                >
+                  <Square size={14} aria-hidden="true" />
+                  End Charging Session
+                </button>
+                <button
+                  type="button"
+                  className={actionClass}
+                  onClick={() => router.push(`/driver/live-session?bookingId=${encodeURIComponent(booking.id)}`)}
+                >
+                  <Zap size={14} aria-hidden="true" />
+                  Open Live Telemetry
+                </button>
+              </>
             )}
             {booking.chargerAddress && (
               <a
@@ -300,7 +420,7 @@ export default function TicketView() {
               <Calendar size={14} aria-hidden="true" />
               Book Another Slot
             </button>
-            {(awaiting || stage === 'IN_PROGRESS') && (
+            {awaiting && (
               <button
                 type="button"
                 className={`${actionClass} !text-[#BA1A1A]`}
@@ -334,8 +454,8 @@ export default function TicketView() {
                 Try again
               </button>
             )}
-            <button type="button" className={primaryClass} onClick={() => router.push('/driver')}>
-              Back to Live Map
+            <button type="button" className={primaryClass} onClick={() => router.push('/driver/bookings')}>
+              Back to My Bookings
             </button>
           </div>
         )}
@@ -351,8 +471,8 @@ export default function TicketView() {
         <div className="flex flex-wrap items-center gap-4">
           <button
             type="button"
-            aria-label="Back to Live Map"
-            onClick={() => router.push('/driver')}
+            aria-label="Back to My Bookings"
+            onClick={() => router.push('/driver/bookings')}
             className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#E6EFF8] print:hidden"
           >
             <ArrowLeft size={18} aria-hidden="true" />
@@ -361,7 +481,7 @@ export default function TicketView() {
             <p className="text-[12px] font-semibold tracking-[0.04em] text-[#47464A] uppercase">Session Pass</p>
             <h1 className="text-[24px] leading-tight font-semibold md:text-[28px]">Active Handover Pass</h1>
           </div>
-          {booking && <StatusPill stage={passStage(booking.status)} />}
+          {booking && <StatusPill stage={passStage(booking, nowMs)} />}
         </div>
 
         {booking && error && (
@@ -380,6 +500,16 @@ export default function TicketView() {
 
       <DriverFooter />
 
+      {endSession.open && booking && (
+        <EndSessionDialog
+          title={booking.chargerTitle}
+          busy={endSession.busy}
+          error={endSession.error}
+          onClose={() => setEndSession({ open: false, busy: false, error: '' })}
+          onConfirm={handleEndSession}
+        />
+      )}
+
       {cancel.open && booking && (
         <CancelDialog
           title={booking.chargerTitle}
@@ -391,4 +521,16 @@ export default function TicketView() {
       )}
     </div>
   )
+}
+
+export default function TicketView() {
+  const params = useSearchParams()
+  const pathname = usePathname()
+  const requestedId = params.get('id') || params.get('bookingId') || ''
+
+  if (!requestedId && (pathname === '/booking' || pathname === '/driver/bookings')) {
+    return <DriverBookingsView />
+  }
+
+  return <TicketPassContent requestedId={requestedId} />
 }

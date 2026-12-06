@@ -112,13 +112,18 @@ export default function DriverPaymentView() {
   const impactHref = (paid) =>
     `/driver/impact?bookingId=${encodeURIComponent(paid.bookingId)}&sessionId=${encodeURIComponent(paid.sessionId)}`
 
-  // Capture on the backend, then move on only if it confirms the payment.
+  // Capture on the backend, then move on only if the session itself is completed.
   const verifyAndFinish = async (proof) => {
     const paid = (
       await apiPost('/payments/verify', { paymentId: order.paymentId, orderId: order.orderId, ...proof })
     )?.data
     if (paid?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
-    router.push(impactHref(paid))
+    if (booking?.status === 'COMPLETED') {
+      router.push(impactHref(paid))
+      return
+    }
+    setReceipt(paid)
+    setIsVerifying(false)
   }
 
   // Load Razorpay Standard Checkout SDK
@@ -463,7 +468,13 @@ export default function DriverPaymentView() {
 
           <button
             type="button"
-            onClick={() => router.push(impactHref(receipt))}
+            onClick={() =>
+              router.push(
+                booking?.status === 'COMPLETED'
+                  ? impactHref(receipt)
+                  : `/driver/live-session?bookingId=${encodeURIComponent(receipt.bookingId || order.bookingId || '')}`,
+              )
+            }
             style={{
               padding: '11px 24px',
               borderRadius: '8px',
@@ -479,7 +490,7 @@ export default function DriverPaymentView() {
               boxShadow: '0 4px 14px rgba(46,125,79,0.25)',
             }}
           >
-            <span>View Session Impact</span>
+            <span>{booking?.status === 'COMPLETED' ? 'View Session Impact' : 'Return to Live Session'}</span>
             <ArrowRight size={16} />
           </button>
         </div>
@@ -799,76 +810,96 @@ export default function DriverPaymentView() {
           </div>
         </div>
 
-        {/* Primary Action Button: Razorpay Gateway Checkout */}
-        <button
-          type="button"
-          onClick={handleRazorpayCheckout}
-          disabled={isVerifying}
-          style={{
-            width: '100%',
-            padding: '13px 20px',
-            borderRadius: '10px',
-            border: 'none',
-            background: '#F0A500',
-            color: '#1E1915',
-            fontSize: '14px',
-            fontWeight: 700,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            boxShadow: '0 4px 14px rgba(240,165,0,0.3)',
-            marginBottom: '10px',
-          }}
-        >
-          {isVerifying ? (
-            <>
-              <Loader2 size={16} className="animate-spin" />
-              <span>Launching Secure Payment Gateway…</span>
-            </>
-          ) : (
-            <>
-              <CreditCard size={17} />
-              <span>Pay Online via Razorpay (Cards / UPI / NetBanking)</span>
-            </>
-          )}
-        </button>
+        {booking && booking.status !== 'COMPLETED' ? (
+          <div
+            role="status"
+            style={{
+              padding: '14px 16px',
+              borderRadius: '10px',
+              background: '#FDF4E7',
+              border: '1px solid #FAD9A6',
+              color: '#8A5A00',
+              fontSize: '13px',
+              fontWeight: 600,
+              textAlign: 'center',
+            }}
+          >
+            Payment unlocks after your charging session ends. End your session first or wait for the slot timer to run out.
+          </div>
+        ) : (
+          <>
+            {/* Primary Action Button: Razorpay Gateway Checkout */}
+            <button
+              type="button"
+              onClick={handleRazorpayCheckout}
+              disabled={isVerifying}
+              style={{
+                width: '100%',
+                padding: '13px 20px',
+                borderRadius: '10px',
+                border: 'none',
+                background: '#F0A500',
+                color: '#1E1915',
+                fontSize: '14px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                boxShadow: '0 4px 14px rgba(240,165,0,0.3)',
+                marginBottom: '10px',
+              }}
+            >
+              {isVerifying ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  <span>Launching Secure Payment Gateway…</span>
+                </>
+              ) : (
+                <>
+                  <CreditCard size={17} />
+                  <span>Pay Online via Razorpay (Cards / UPI / NetBanking)</span>
+                </>
+              )}
+            </button>
 
-        {/* Secondary Action: Direct BharatQR / UPI Confirmation */}
-        <button
-          type="button"
-          onClick={handleConfirmPayment}
-          disabled={isVerifying}
-          style={{
-            width: '100%',
-            padding: '13px 20px',
-            borderRadius: '10px',
-            border: 'none',
-            background: '#2E7D4F',
-            color: '#FFFFFF',
-            fontSize: '14px',
-            fontWeight: 700,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            boxShadow: '0 4px 14px rgba(46,125,79,0.25)',
-          }}
-        >
-          {isVerifying ? (
-            <>
-              <Loader2 size={16} className="animate-spin" />
-              <span>Verifying UPI Authorization with Bank…</span>
-            </>
-          ) : (
-            <>
-              <CheckCircle2 size={16} />
-              <span>I Have Completed UPI Payment (₹{amountFormatted})</span>
-            </>
-          )}
-        </button>
+            {/* Secondary Action: Direct BharatQR / UPI Confirmation */}
+            <button
+              type="button"
+              onClick={handleConfirmPayment}
+              disabled={isVerifying}
+              style={{
+                width: '100%',
+                padding: '13px 20px',
+                borderRadius: '10px',
+                border: 'none',
+                background: '#2E7D4F',
+                color: '#FFFFFF',
+                fontSize: '14px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                boxShadow: '0 4px 14px rgba(46,125,79,0.25)',
+              }}
+            >
+              {isVerifying ? (
+                <>
+                  <Loader2 size={16} className="animate-spin" />
+                  <span>Verifying UPI Authorization with Bank…</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={16} />
+                  <span>I Have Completed UPI Payment (₹{amountFormatted})</span>
+                </>
+              )}
+            </button>
+          </>
+        )}
       </div>
 
       {/* Back to Step 4 navigation link */}

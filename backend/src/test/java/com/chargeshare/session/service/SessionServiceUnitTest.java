@@ -4,6 +4,7 @@ import com.chargeshare.booking.entity.Booking;
 import com.chargeshare.booking.entity.BookingStatus;
 import com.chargeshare.booking.repository.BookingRepository;
 import com.chargeshare.charger.entity.Charger;
+import com.chargeshare.payment.repository.PaymentRepository;
 import com.chargeshare.security.UserPrincipal;
 import com.chargeshare.session.dto.SessionTelemetryDTO;
 import com.chargeshare.session.dto.StopSessionResponseDTO;
@@ -38,6 +39,8 @@ public class SessionServiceUnitTest {
     private SessionRepository sessionRepository;
     @Mock
     private BookingRepository bookingRepository;
+    @Mock
+    private PaymentRepository paymentRepository;
 
     private SessionService sessionService;
 
@@ -51,7 +54,7 @@ public class SessionServiceUnitTest {
 
     @BeforeEach
     void setUp() {
-        sessionService = new SessionService(sessionRepository, bookingRepository);
+        sessionService = new SessionService(sessionRepository, bookingRepository, paymentRepository);
 
         driver = User.builder()
                 .id("driver-1")

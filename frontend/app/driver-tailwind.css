@@ -17,6 +17,7 @@
 @source "../components/driver/booking/BookingPanels.jsx";
 @source "../components/map/DriverMapCanvas.jsx";
 @source "../views/TicketView.jsx";
+@source "../views/DriverBookingsView.jsx";
 @source "../components/ticket/PassPanels.jsx";
 @source "../views/SessionCompleteView.jsx";
 @source "../components/session/SessionPanels.jsx";
@@ -31,6 +32,7 @@
 @source "../components/common/PortalShell.jsx";
 @source "../components/host/ChargerFormModal.jsx";
 @source "../components/host/HostCheckinModal.jsx";
+@source "../components/host/HostBookingDetailPage.jsx";
 @source "../views/HostChargersView.jsx";
 @source "../views/HostBookingsView.jsx";
 @source "../views/HostEarningsView.jsx";

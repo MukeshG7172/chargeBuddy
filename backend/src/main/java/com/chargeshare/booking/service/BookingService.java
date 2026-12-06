@@ -11,6 +11,7 @@ import com.chargeshare.security.UserPrincipal;
 import com.chargeshare.session.entity.ChargingSession;
 import com.chargeshare.session.entity.SessionStatus;
 import com.chargeshare.session.repository.SessionRepository;
+import com.chargeshare.session.service.SessionService;
 import com.chargeshare.user.entity.Role;
 import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
@@ -41,6 +42,7 @@ public class BookingService {
     private final VehicleRepository vehicleRepository;
     private final UserRepository userRepository;
     private final SessionRepository sessionRepository;
+    private final SessionService sessionService;
     private final SecureRandom secureRandom = new SecureRandom();
 
     /**
@@ -280,7 +282,7 @@ public class BookingService {
     /**
      * Get booking details by ID (guarded for driver, host, or admin).
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public BookingResponseDTO getBookingById(UserPrincipal principal, String bookingId) {
         Booking booking = bookingRepository.findById(bookingId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Booking not found with ID: " + bookingId));
@@ -293,15 +295,17 @@ public class BookingService {
             throw new ApiException(HttpStatus.FORBIDDEN, "You are not authorized to view this booking.");
         }
 
+        sessionService.finalizeExpiredBooking(booking);
         return mapToDTO(booking);
     }
 
     /**
      * Get all bookings for the currently authenticated driver.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<BookingResponseDTO> getMyBookings(UserPrincipal principal) {
         List<Booking> bookings = bookingRepository.findByDriverIdOrderByStartTimeDesc(principal.getId());
+        bookings.forEach(sessionService::finalizeExpiredBooking);
         return bookings.stream().map(this::mapToDTO).toList();
     }
 
@@ -309,13 +313,14 @@ public class BookingService {
      * Get all bookings for chargers owned by the currently authenticated host,
      * optionally filtered by a specific charger ID.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<BookingResponseDTO> getHostBookings(UserPrincipal principal, String chargerId) {
         String filterChargerId = (chargerId != null && !chargerId.isBlank() && !"ALL".equalsIgnoreCase(chargerId))
                 ? chargerId
                 : null;
         List<Booking> bookings = bookingRepository.findByHostAndOptionalCharger(
                 principal.getId(), principal.getUsername(), filterChargerId);
+        bookings.forEach(sessionService::finalizeExpiredBooking);
         return bookings.stream().map(this::mapToDTO).toList();
     }
 

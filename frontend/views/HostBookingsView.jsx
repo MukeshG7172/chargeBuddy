@@ -25,12 +25,20 @@ import {
 import HostCheckinModal from '@/components/host/HostCheckinModal'
 import { estimatedKwh, payoutEstimate, slotLabel } from '@/components/host/bookingFacts'
 import { formatInr, initialsOf, isCheckable } from '@/components/host/dashboard/dashboardData'
+import { isBookingTimeOver } from '@/components/ticket/useTicketBooking'
+
+const OPEN_STATUSES = new Set(['PENDING', 'CONFIRMED', 'RESCHEDULED', 'IN_PROGRESS'])
+const UPCOMING_STATUSES = new Set(['PENDING', 'CONFIRMED', 'RESCHEDULED'])
 
 const TABS = [
-  { value: 'upcoming', label: 'Upcoming', statuses: ['PENDING', 'CONFIRMED', 'RESCHEDULED'] },
-  { value: 'active', label: 'Active', statuses: ['IN_PROGRESS'] },
-  { value: 'completed', label: 'Completed', statuses: ['COMPLETED'] },
-  { value: 'cancelled', label: 'Cancelled', statuses: ['CANCELLED'] },
+  { value: 'upcoming', label: 'Upcoming', match: (b, now) => UPCOMING_STATUSES.has(b.status) && !isBookingTimeOver(b, now) },
+  { value: 'active', label: 'Active', match: (b, now) => b.status === 'IN_PROGRESS' && !isBookingTimeOver(b, now) },
+  {
+    value: 'completed',
+    label: 'Ended',
+    match: (b, now) => b.status === 'COMPLETED' || (OPEN_STATUSES.has(b.status) && isBookingTimeOver(b, now)),
+  },
+  { value: 'cancelled', label: 'Cancelled', match: (b) => b.status === 'CANCELLED' },
 ]
 
 const STATUS_BADGE = {
@@ -38,15 +46,18 @@ const STATUS_BADGE = {
   CONFIRMED: { tone: 'dark', label: 'Confirmed' },
   RESCHEDULED: { tone: 'amber', label: 'Rescheduled' },
   IN_PROGRESS: { tone: 'green', label: 'Charging' },
-  COMPLETED: { tone: 'slate', label: 'Completed' },
+  COMPLETED: { tone: 'slate', label: 'Ended' },
+  ENDED: { tone: 'slate', label: 'Ended' },
   CANCELLED: { tone: 'red', label: 'Cancelled' },
 }
 
-function BookingCard({ booking, onVerify, onCancel }) {
-  const badge = STATUS_BADGE[booking.status] || { tone: 'slate', label: booking.status }
+function BookingCard({ booking, nowMs, onVerify, onCancel }) {
+  const timeOver = OPEN_STATUSES.has(booking.status) && isBookingTimeOver(booking, nowMs)
+  const displayStatus = booking.status === 'COMPLETED' ? 'COMPLETED' : timeOver ? 'ENDED' : booking.status
+  const badge = STATUS_BADGE[displayStatus] || { tone: 'slate', label: displayStatus }
   const kwh = estimatedKwh(booking)
   const payout = payoutEstimate(booking)
-  const upcoming = TABS[0].statuses.includes(booking.status)
+  const upcoming = UPCOMING_STATUSES.has(booking.status) && !timeOver
 
   return (
     <article className={cx(card, 'flex min-w-0 flex-col gap-4 p-5')}>
@@ -80,7 +91,7 @@ function BookingCard({ booking, onVerify, onCancel }) {
       </dl>
 
       <div className="mt-auto flex flex-wrap gap-2">
-        {isCheckable(booking) && (
+        {isCheckable(booking) && !timeOver && (
           <button type="button" onClick={() => onVerify(booking)} className={primaryButton}>
             Verify Check-In OTP
           </button>
@@ -152,10 +163,11 @@ export default function HostBookingsView({ onShowToast }) {
   const [cancelling, setCancelling] = useState(null)
   const bookings = data || []
 
+  const nowMs = Date.now()
   const current = TABS.find((t) => t.value === tab)
   const soonestFirst = tab === 'upcoming' || tab === 'active'
   const visible = bookings
-    .filter((b) => current.statuses.includes(b.status))
+    .filter((b) => current.match(b, nowMs))
     .sort((a, b) => (new Date(a.startTime) - new Date(b.startTime)) * (soonestFirst ? 1 : -1))
 
   const handleVerified = (result) => {
@@ -191,7 +203,7 @@ export default function HostBookingsView({ onShowToast }) {
         options={TABS.map((t) => ({
           value: t.value,
           label: t.label,
-          count: data ? bookings.filter((b) => t.statuses.includes(b.status)).length : null,
+          count: data ? bookings.filter((b) => t.match(b, nowMs)).length : null,
         }))}
         value={tab}
         onChange={setTab}
@@ -210,7 +222,7 @@ export default function HostBookingsView({ onShowToast }) {
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visible.map((booking) => (
-            <BookingCard key={booking.id} booking={booking} onVerify={setVerifying} onCancel={setCancelling} />
+            <BookingCard key={booking.id} booking={booking} nowMs={nowMs} onVerify={setVerifying} onCancel={setCancelling} />
           ))}
         </div>
       )}
