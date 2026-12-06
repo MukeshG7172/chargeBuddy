@@ -127,6 +127,22 @@ export default function DriverPaymentView() {
     setIsVerifying(false)
   }
 
+  // Load Razorpay Standard Checkout SDK
+  const loadRazorpayScript = () => {
+    return new Promise((resolve) => {
+      if (typeof window !== 'undefined' && window.Razorpay) {
+        resolve(true)
+        return
+      }
+      const script = document.createElement('script')
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+      script.async = true
+      script.onload = () => resolve(true)
+      script.onerror = () => resolve(false)
+      document.body.appendChild(script)
+    })
+  }
+
   // Handle Online Payment via Razorpay Gateway
   const handleRazorpayCheckout = async () => {
     if (!order) return
@@ -762,28 +778,6 @@ export default function DriverPaymentView() {
             <strong style={{ color: '#2E7D4F', fontSize: '16px' }}>₹{amountFormatted}</strong>
           </div>
         </div>
-
-        {/* Inline error feedback right above checkout actions */}
-        {errorMessage && (
-          <div
-            role="alert"
-            style={{
-              marginBottom: '12px',
-              padding: '10px 14px',
-              borderRadius: '8px',
-              background: '#FDF2F2',
-              border: '1px solid #F4BDBA',
-              color: '#B42323',
-              fontSize: '12.5px',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <AlertTriangle size={15} style={{ flexShrink: 0 }} />
-            <span>{errorMessage}</span>
-          </div>
-        )}
 
         {booking && booking.status !== 'COMPLETED' ? (
           <div

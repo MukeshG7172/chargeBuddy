@@ -326,14 +326,24 @@ public class BookingService {
      * Get bookings for chargers owned by the currently authenticated host,
      * optionally filtered by charger ID and restricted to upcoming unexpired slots.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public List<BookingResponseDTO> getHostBookings(UserPrincipal principal, String chargerId, boolean upcomingOnly) {
         String filterChargerId = (chargerId != null && !chargerId.isBlank() && !"ALL".equalsIgnoreCase(chargerId))
                 ? chargerId
                 : null;
         List<Booking> bookings = bookingRepository.findByHostAndOptionalCharger(
                 principal.getId(), principal.getUsername(), filterChargerId);
-        return bookings.stream().map(this::mapToDTO).toList();
+        bookings.forEach(sessionService::finalizeExpiredBooking);
+        LocalDateTime now = LocalDateTime.now();
+        return bookings.stream()
+                .filter(b -> !upcomingOnly || (
+                        (b.getStatus() == BookingStatus.CONFIRMED
+                                || b.getStatus() == BookingStatus.RESCHEDULED
+                                || b.getStatus() == BookingStatus.PENDING)
+                        && (b.getEndTime() == null || b.getEndTime().isAfter(now))
+                ))
+                .map(this::mapToDTO)
+                .toList();
     }
 
     // =========================================================================
