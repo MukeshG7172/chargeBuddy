@@ -26,12 +26,22 @@ function pinHtml(charger, selected) {
   return `${decorations}<span class="driver-pin__dot" style="background:${color}">${BOLT}</span>`
 }
 
-export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect }) {
+export default function DriverMapCanvas({
+  origin,
+  chargers,
+  selectedId,
+  onSelect,
+  rangeKm = 0,
+  scope = 'local',
+  selectionTick = 0,
+}) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const layerRef = useRef(null)
+  const rangeLayerRef = useRef(null)
   const markersRef = useRef(new Map())
   const prevSelectedRef = useRef(null)
+  const prevScopeRef = useRef(null)
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
   const [ready, setReady] = useState(false)
@@ -44,8 +54,8 @@ export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect
       .then((L) => {
         if (cancelled || !containerRef.current) return
         const map = L.map(containerRef.current, {
-          center: [origin.lat, origin.lng],
-          zoom: 13,
+          center: scope === 'tn' ? [11.15, 78.65] : [origin.lat, origin.lng],
+          zoom: scope === 'tn' ? 7 : 13,
           zoomControl: false,
           scrollWheelZoom: false, // lets the page scroll to the footer
         })
@@ -55,6 +65,7 @@ export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect
           attribution: '&copy; OpenStreetMap contributors',
         }).addTo(map)
         mapRef.current = map
+        rangeLayerRef.current = L.layerGroup().addTo(map)
         layerRef.current = L.layerGroup().addTo(map)
         setReady(true)
       })
@@ -66,7 +77,33 @@ export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect
       mapRef.current?.remove()
       mapRef.current = null
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [origin.lat, origin.lng])
+
+  // Reframe map cleanly when switching between Tamil Nadu 40 km grid and local view.
+  useEffect(() => {
+    if (!ready || !mapRef.current) return
+    if (prevScopeRef.current === scope) return
+    prevScopeRef.current = scope
+    const map = mapRef.current
+    const { x: width } = map.getSize()
+    const desktop = width >= 768
+    if (scope === 'tn') {
+      map.fitBounds(
+        [
+          [8.05, 76.2],
+          [13.35, 80.45],
+        ],
+        {
+          paddingTopLeft: [desktop ? Math.min(540, width * 0.45) : 16, 72],
+          paddingBottomRight: [24, 24],
+          maxZoom: 8,
+        }
+      )
+    } else {
+      map.setView([origin.lat, origin.lng], 13)
+    }
+  }, [ready, scope, origin.lat, origin.lng])
 
   // Rebuild markers only when the visible chargers list changes (avoid DOM thrash on pin selection).
   useEffect(() => {
@@ -92,7 +129,7 @@ export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect
       markersRef.current.set(charger.id, { marker, charger })
     })
     prevSelectedRef.current = selectedId
-  }, [ready, chargers])
+  }, [ready, chargers, selectedId])
 
   // Update only the previous and newly selected pin icons in O(1) when selection changes.
   useEffect(() => {
@@ -118,19 +155,37 @@ export default function DriverMapCanvas({ origin, chargers, selectedId, onSelect
     }
   }, [ready, selectedId])
 
-  // Keep the selected charger in the part of the map the panels don't cover.
+  // Draw 40 km coverage ring and pan when the driver picks a charger.
   useEffect(() => {
+    if (!ready || !rangeLayerRef.current || !window.L) return
+    const L = window.L
+    rangeLayerRef.current.clearLayers()
     const target = chargers.find((c) => c.id === selectedId)
-    if (!ready || target?.lat == null || target?.lng == null) return
+    if (target?.lat == null || target?.lng == null) return
+
+    if (rangeKm > 0) {
+      L.circle([target.lat, target.lng], {
+        radius: rangeKm * 1000,
+        color: '#006E2A',
+        weight: 1.5,
+        dashArray: '5 5',
+        fillColor: '#006E2A',
+        fillOpacity: 0.06,
+        interactive: false,
+      }).addTo(rangeLayerRef.current)
+    }
+
+    if (scope === 'tn' && selectionTick === 0) return
+
     const map = mapRef.current
     const { x: width, y: height } = map.getSize()
     const desktop = width >= 768
     map.fitBounds([[target.lat, target.lng], [target.lat, target.lng]], {
       paddingTopLeft: [desktop ? Math.min(600, width * 0.6) : 0, desktop ? 0 : 120],
       paddingBottomRight: [0, desktop ? 0 : height * 0.55],
-      maxZoom: map.getZoom(),
+      maxZoom: Math.max(map.getZoom(), scope === 'tn' ? 9 : 13),
     })
-  }, [ready, selectedId, chargers])
+  }, [ready, selectedId, chargers, rangeKm, scope, selectionTick])
 
   return (
     <div className="driver-map absolute inset-0">

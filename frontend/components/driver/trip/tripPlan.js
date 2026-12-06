@@ -13,26 +13,9 @@ export const VEHICLES = [
   { id: 'xuv400', label: 'Mahindra XUV400 · 39.4 kWh', capacity: 39.4, consumption: 145 },
 ]
 
-export const CITIES = [
-  ['Chennai', 13.0827, 80.2707],
-  ['Bengaluru', 12.9716, 77.5946],
-  ['Hosur', 12.7409, 77.8253],
-  ['Vellore', 12.9165, 79.1325],
-  ['Krishnagiri', 12.5186, 78.2137],
-  ['Pondicherry', 11.9416, 79.8083],
-  ['Villupuram', 11.9401, 79.4861],
-  ['Tindivanam', 12.233, 79.6508],
-  ['Salem', 11.6643, 78.146],
-  ['Erode', 11.341, 77.7172],
-  ['Coimbatore', 11.0168, 76.9558],
-  ['Trichy', 10.7905, 78.7047],
-  ['Madurai', 9.9252, 78.1198],
-  ['Tirunelveli', 8.7139, 77.7567],
-  ['Kanyakumari', 8.0883, 77.5385],
-  ['Kochi', 9.9312, 76.2673],
-  ['Mysuru', 12.2958, 76.6394],
-  ['Hyderabad', 17.385, 78.4867],
-].map(([name, lat, lng]) => ({ name, lat, lng }))
+import { TAMIL_NADU_CITIES } from '@/data/tamilNaduChargers'
+
+export const CITIES = TAMIL_NADU_CITIES
 
 export const findCity = (text) =>
   CITIES.find((c) => c.name.toLowerCase() === String(text || '').trim().toLowerCase()) || null

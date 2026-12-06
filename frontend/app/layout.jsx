@@ -1,3 +1,4 @@
+import Script from 'next/script'
 import './globals.css'
 import { AuthProvider } from '@/context/AuthContext'
 import { fontVars } from '@/components/common/fonts'
@@ -39,6 +40,7 @@ export default function RootLayout({ children }) {
       </head>
       <body suppressHydrationWarning>
         <AuthProvider>{children}</AuthProvider>
+        <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
       </body>
     </html>
   )

@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { apiGet, apiPost } from '@/lib/api'
+import { openRazorpayCheckout } from '@/lib/razorpay'
 import DriverHeader from '@/components/driver/DriverHeader'
 import DriverFooter from '@/components/driver/DriverFooter'
 import DriverBookingsView from '@/views/DriverBookingsView'
@@ -84,7 +85,7 @@ function telemetryFor(booking, session, stage, nowMs) {
  * Settle the booking's charging session through the simulated UPI gateway
  * without prematurely stopping an active charging session.
  */
-async function settleBooking(bookingId) {
+async function prepareBookingOrder(bookingId) {
   const encoded = encodeURIComponent(bookingId)
   const session = (await apiGet(`/sessions/active?bookingId=${encoded}`))?.data
   // These endpoints fall back to the driver's latest session, so never pay without this check.
@@ -213,7 +214,7 @@ function TicketPassContent({ requestedId }) {
   const { booking, session, receipt, loading, error, refresh } = useTicketBooking(requestedId)
 
   // Results are tagged with their booking ID so they never show on another pass.
-  const [payment, setPayment] = useState({ id: '', busy: false, error: '', receipt: null })
+  const [payment, setPayment] = useState({ id: '', busy: false, mode: '', error: '', receipt: null })
   const [cancel, setCancel] = useState({ open: false, busy: false, error: '' })
   const [endSession, setEndSession] = useState({ open: false, busy: false, error: '' })
   const [notice, setNotice] = useState('')
@@ -254,7 +255,7 @@ function TicketPassContent({ requestedId }) {
         setNotice('UPI payment recorded. Your charging session stays active until you end it or the timer runs out.')
       }
     } catch (err) {
-      setPayment({ id, busy: false, error: err.message || 'Payment failed.', receipt: null })
+      setPayment({ id, busy: false, mode: '', error: err.message || 'Simulated payment failed.', receipt: null })
     }
     refresh()
   }
@@ -338,9 +339,11 @@ function TicketPassContent({ requestedId }) {
             canPay={canPay}
             reference={settled?.transactionReference}
             busy={own && payment.busy}
+            busyMode={own ? payment.mode : ''}
             error={own ? payment.error : ''}
             lockedReason={lockedReason}
-            onPay={handlePay}
+            onRazorpayPay={handleRazorpayPay}
+            onSimulatePay={handleSimulatePay}
           />
 
           {stage === 'COMPLETED' && paid && (

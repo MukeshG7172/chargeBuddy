@@ -168,21 +168,24 @@ function GoogleCallbackContent() {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        background: '#2a160f',
+        background: 'radial-gradient(circle at 50% 30%, #0d2217 0%, #0a0f0d 55%, #070908 100%)',
         color: '#fff',
         padding: '24px',
-        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
       }}
     >
       <div
         style={{
           width: '100%',
-          maxWidth: '420px',
-          background: '#ffffff',
-          borderRadius: '20px',
+          maxWidth: '400px',
+          background: 'rgba(18, 22, 20, 0.56)',
+          backdropFilter: 'blur(20px) saturate(150%)',
+          WebkitBackdropFilter: 'blur(20px) saturate(150%)',
+          border: '1px solid rgba(255, 255, 255, 0.14)',
+          borderRadius: '24px',
           padding: '36px 28px',
-          color: '#351c15',
-          boxShadow: '0 20px 48px rgba(0,0,0,0.3)',
+          color: '#FFFFFF',
+          boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
           textAlign: 'center',
         }}
       >
@@ -193,29 +196,29 @@ function GoogleCallbackContent() {
               width: '36px',
               height: '36px',
               borderRadius: '10px',
-              background: '#ffb500',
+              background: '#00C853',
               display: 'grid',
               placeItems: 'center',
-              color: '#351c15',
+              color: '#0F0F11',
             }}
           >
-            <Zap size={20} />
+            <Zap size={20} fill="#0F0F11" color="#0F0F11" />
           </div>
-          <span style={{ fontSize: '20px', fontWeight: '800', letterSpacing: '-0.5px' }}>
-            Charge<span style={{ color: '#ffb500' }}>Buddy</span>
+          <span style={{ fontSize: '20px', fontWeight: '800', letterSpacing: '-0.5px', color: '#FFFFFF' }}>
+            Charge<span style={{ color: '#00C853' }}>Buddy</span>
           </span>
         </div>
 
         {isProcessing ? (
           <div>
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '16px' }}>
-              <Loader2 size={36} color="#ffb500" style={{ animation: 'spin 1s linear infinite' }} />
+              <Loader2 size={36} color="#00C853" style={{ animation: 'spin 1s linear infinite' }} />
             </div>
-            <h2 style={{ fontSize: '18px', fontWeight: '700', margin: '0 0 8px 0' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: '700', margin: '0 0 8px 0', color: '#FFFFFF' }}>
               {statusMessage}
             </h2>
-            <p style={{ fontSize: '13px', color: '#6b625c', margin: 0, lineHeight: 1.5 }}>
-              Securing connection and navigating to your dashboard…
+            <p style={{ fontSize: '13px', color: 'rgba(255,255,255,0.65)', margin: 0, lineHeight: 1.5 }}>
+              Preparing your dashboard…
             </p>
           </div>
         ) : (
@@ -225,8 +228,8 @@ function GoogleCallbackContent() {
                 width: '48px',
                 height: '48px',
                 borderRadius: '50%',
-                background: '#fef2f2',
-                color: '#dc2626',
+                background: 'rgba(239, 68, 68, 0.16)',
+                color: '#fca5a5',
                 display: 'grid',
                 placeItems: 'center',
                 margin: '0 auto 16px auto',
@@ -234,10 +237,10 @@ function GoogleCallbackContent() {
             >
               <AlertCircle size={26} />
             </div>
-            <h2 style={{ fontSize: '18px', fontWeight: '700', margin: '0 0 8px 0', color: '#b91c1c' }}>
-              Authentication Incomplete
+            <h2 style={{ fontSize: '18px', fontWeight: '700', margin: '0 0 8px 0', color: '#fecaca' }}>
+              Sign-in Incomplete
             </h2>
-            <p style={{ fontSize: '13px', color: '#6b625c', margin: '0 0 24px 0', lineHeight: 1.5 }}>
+            <p style={{ fontSize: '13px', color: 'rgba(255,255,255,0.72)', margin: '0 0 24px 0', lineHeight: 1.5 }}>
               {errorMessage}
             </p>
             <button
@@ -252,8 +255,8 @@ function GoogleCallbackContent() {
               style={{
                 width: '100%',
                 height: '44px',
-                background: '#ffb500',
-                color: '#351c15',
+                background: '#00C853',
+                color: '#0F0F11',
                 border: 0,
                 borderRadius: '10px',
                 fontSize: '13px',

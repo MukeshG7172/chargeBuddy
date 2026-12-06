@@ -167,20 +167,38 @@ export default function BookingModal() {
     const startTime = toLocalDateTime(selected.start)
     const endTime = toLocalDateTime(selected.end)
     try {
-      const res = isReschedule
-        ? await apiPut(`/bookings/${encodeURIComponent(booking.id)}/reschedule`, {
-            newStartTime: startTime,
-            newEndTime: endTime,
-          })
-        : await apiPost('/bookings', { chargerId: charger.id, startTime, endTime })
-      if (!res?.data?.id) throw new Error(res?.message || 'The booking service returned no booking.')
-      setDone(res.data)
+      let created
+      if (charger.isMock && !isReschedule) {
+        created = {
+          id: `MOCK-${charger.id}-${Date.now()}`,
+          chargerId: charger.id,
+          chargerTitle: charger.title,
+          startTime,
+          endTime,
+          status: 'CONFIRMED',
+          checkinOtp: '4040',
+          estimatedCost: total,
+          isMock: true,
+        }
+      } else {
+        const res = isReschedule
+          ? await apiPut(`/bookings/${encodeURIComponent(booking.id)}/reschedule`, {
+              newStartTime: startTime,
+              newEndTime: endTime,
+            })
+          : await apiPost('/bookings', { chargerId: charger.id, startTime, endTime })
+        if (!res?.data?.id) throw new Error(res?.message || 'The booking service returned no booking.')
+        created = res.data
+      }
+      setDone(created)
       try {
-        localStorage.setItem('chargebuddy_latest_booking', JSON.stringify(res.data))
+        localStorage.setItem('chargebuddy_latest_booking', JSON.stringify(created))
       } catch {
         // Storage can be blocked; the ticket page also loads by ID.
       }
-      setTimeout(() => router.push(`/booking?id=${encodeURIComponent(res.data.id)}`), 1600)
+      if (!created.isMock) {
+        setTimeout(() => router.push(`/booking?id=${encodeURIComponent(created.id)}`), 1600)
+      }
     } catch (err) {
       setSubmitError(err.message || 'Could not reserve this slot.')
       // Someone else holds it: remember, so the suggestion moves on.
@@ -293,17 +311,43 @@ export default function BookingModal() {
             </div>
 
             {done && (
-              <div role="status" className="mt-6 flex items-center gap-4 rounded-[12px] bg-[#E8F5E9] p-5">
-                <CheckCircle2 size={28} className="shrink-0 text-[#006E2A]" aria-hidden="true" />
-                <div>
-                  <p className="text-[16px] font-semibold">{isReschedule ? 'Slot rescheduled' : 'Slot reserved'}</p>
-                  {done.checkinOtp && (
-                    <p className="text-[13px]">
-                      Check-in PIN: <strong className="tracking-[2px]">{done.checkinOtp}</strong>
+              <div role="status" className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[12px] bg-[#E8F5E9] p-5">
+                <div className="flex items-center gap-4">
+                  <CheckCircle2 size={28} className="shrink-0 text-[#006E2A]" aria-hidden="true" />
+                  <div>
+                    <p className="text-[16px] font-semibold">
+                      {done.isMock
+                        ? 'Mock Tamil Nadu slot reserved (40 km Grid preview)'
+                        : isReschedule
+                          ? 'Slot rescheduled'
+                          : 'Slot reserved'}
                     </p>
-                  )}
-                  <p className="text-[12px] text-[#47464A]">Opening your booking pass…</p>
+                    {done.checkinOtp && (
+                      <p className="text-[13px]">
+                        Check-in PIN: <strong className="tracking-[2px]">{done.checkinOtp}</strong>
+                      </p>
+                    )}
+                    <p className="text-[12px] text-[#47464A]">
+                      {done.isMock
+                        ? 'This simulated stop reservation helps you test Tamil Nadu 40 km trip planning.'
+                        : 'Opening your booking pass…'}
+                    </p>
+                  </div>
                 </div>
+                {done.isMock && (
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => router.push('/driver/trip-planner')}
+                      className="rounded-[8px] bg-[#006E2A] px-3 py-2 text-[13px] font-semibold text-white"
+                    >
+                      Back to Trip Planner
+                    </button>
+                    <button type="button" onClick={() => router.push('/driver')} className={buttonClass}>
+                      Explore Map
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 

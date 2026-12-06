@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CircleCheck,
   Copy,
+  CreditCard,
   Loader2,
   Phone,
   ShieldCheck,
@@ -237,7 +238,7 @@ export function UpiPaymentCard({ upiId, amount, paid, canPay = true, reference, 
   const showPayButton = !paid && canPay && !lockedReason
   return (
     <section
-      aria-label="UPI payment"
+      aria-label="Razorpay and UPI payment"
       className={`flex flex-col gap-6 rounded-[16px] bg-white p-6 md:flex-row md:gap-8 ${CARD_SHADOW}`}
     >
       <div className="flex size-[200px] shrink-0 flex-col items-center justify-center gap-3 self-center rounded-[16px] bg-[#ECF5FE] shadow-[inset_0_2px_4px_rgba(0,0,0,0.05)] md:self-start">
@@ -250,17 +251,17 @@ export function UpiPaymentCard({ upiId, amount, paid, canPay = true, reference, 
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h2 className="flex items-center gap-2 text-[18px] font-semibold">
           <Banknote size={20} className="text-[#006E2A]" aria-hidden="true" />
-          UPI Direct Payment
+          Razorpay &amp; UPI Payment
         </h2>
         <p className="mt-1 text-[14px] text-[#47464A]">
-          Transfer instantly using any preferred UPI client. Auto-settles upon session completion or manual trigger.
+          Pay online using Razorpay (Cards, UPI, NetBanking) or simulate instant payment settlement.
         </p>
 
         <div className="mt-4 flex min-h-8 flex-wrap items-center justify-between gap-2 rounded-[8px] bg-[#E6EFF8] px-2.5 py-1.5">
           <code className="min-w-0 font-mono text-[12px] break-all text-[#47464A]">
-            {upiId || 'UPI ID is issued with the payment order'}
+            {upiId || 'UPI / Razorpay order is issued on payment'}
           </code>
-          <span className="text-[12px] font-semibold text-[#006E2A]">Google Pay / PhonePe / Paytm</span>
+          <span className="text-[12px] font-semibold text-[#006E2A]">Razorpay · GPay / PhonePe / Cards</span>
         </div>
 
         {error && (

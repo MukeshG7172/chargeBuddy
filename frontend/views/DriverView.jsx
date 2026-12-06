@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
 import { apiGet } from '@/lib/api'
+import { TAMIL_NADU_MOCK_CHARGERS, TAMIL_NADU_RANGE_KM, haversineKm } from '@/data/tamilNaduChargers'
 import DriverSheet from '@/components/driver/DriverSheet'
 import FilterBar from '@/components/driver/FilterBar'
 import DriverHeader from '@/components/driver/DriverHeader'
@@ -29,10 +30,15 @@ function toCharger(dto) {
     powerOutputKw: dto.powerOutputKw ?? null,
     pricePerKwh: dto.pricePerKwh ?? null,
     pricePerHour: dto.pricePerHour ?? null,
-    distance: dto.distanceKm ?? null,
+    distance:
+      dto.distanceKm ??
+      (dto.latitude != null && dto.longitude != null
+        ? haversineKm(ORIGIN.lat, ORIGIN.lng, dto.latitude, dto.longitude)
+        : null),
     status: dto.status,
     lat: dto.latitude,
     lng: dto.longitude,
+    isMock: Boolean(dto.isMock),
   }
 }
 
@@ -52,7 +58,9 @@ export default function DriverView() {
   const [attempt, setAttempt] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState('all')
+  const [scope, setScope] = useState('tn')
   const [pickedId, setPickedId] = useState(null)
+  const [selectionTick, setSelectionTick] = useState(0)
   const [showVerifyModal, setShowVerifyModal] = useState(false)
 
   useEffect(() => {
@@ -81,23 +89,38 @@ export default function DriverView() {
     }
   }, [attempt])
 
+  const combinedChargers = useMemo(() => {
+    if (scope !== 'tn') return chargers
+    const seen = new Set(chargers.map((c) => c.id))
+    const mocks = TAMIL_NADU_MOCK_CHARGERS.filter((m) => !seen.has(m.id)).map(toCharger)
+    return [...chargers, ...mocks]
+  }, [chargers, scope])
+
   const visibleChargers = useMemo(() => {
     const query = searchQuery.toLowerCase().trim()
-    return chargers
+    return combinedChargers
       .filter(
         (c) =>
           matchesFilter(c, activeFilter) &&
-          (!query || `${c.title} ${c.address}`.toLowerCase().includes(query))
+          (!query || `${c.title} ${c.address} ${c.hostName || ''}`.toLowerCase().includes(query))
       )
       .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity))
-  }, [chargers, searchQuery, activeFilter])
+  }, [combinedChargers, searchQuery, activeFilter])
 
   // Fall back to the nearest visible charger when the picked one is filtered out.
   const selectedId = visibleChargers.some((c) => c.id === pickedId)
     ? pickedId
     : (visibleChargers[0]?.id ?? null)
 
-  const handleSelect = useCallback((id) => setPickedId(id), [])
+  const handleSelect = useCallback((id) => {
+    setPickedId(id)
+    setSelectionTick((n) => n + 1)
+  }, [])
+
+  const handleScopeChange = (nextScope) => {
+    setScope(nextScope)
+    setSelectionTick(0)
+  }
 
   const handleReserve = (id) => {
     if (user?.isVerified === false) {
@@ -117,6 +140,9 @@ export default function DriverView() {
           chargers={visibleChargers}
           selectedId={selectedId}
           onSelect={handleSelect}
+          rangeKm={scope === 'tn' ? TAMIL_NADU_RANGE_KM : 0}
+          scope={scope}
+          selectionTick={selectionTick}
         />
 
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between md:justify-start md:gap-8 md:px-12 md:py-6">
@@ -126,18 +152,21 @@ export default function DriverView() {
               onSearchChange={setSearchQuery}
               activeFilter={activeFilter}
               onFilterChange={setActiveFilter}
+              scope={scope}
+              onScopeChange={handleScopeChange}
             />
           </div>
 
           <div className="flex max-h-[58%] min-h-0 flex-col md:max-h-none md:flex-1 md:items-start">
             <DriverSheet
               chargers={visibleChargers}
-              radiusKm={RADIUS_KM}
+              radiusKm={scope === 'tn' ? TAMIL_NADU_RANGE_KM : RADIUS_KM}
+              scope={scope}
               selectedId={selectedId}
               onSelect={handleSelect}
               onReserve={handleReserve}
-              loading={loading}
-              error={error}
+              loading={scope === 'local' && loading}
+              error={scope === 'local' ? error : ''}
               onRetry={() => setAttempt((n) => n + 1)}
             />
           </div>

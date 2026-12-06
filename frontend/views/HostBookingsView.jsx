@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { CalendarClock } from 'lucide-react'
 import { cancelBooking, getHostBookings } from '@/lib/api'
@@ -67,9 +67,7 @@ function BookingCard({ booking, nowMs, onVerify, onCancel }) {
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-[16px] font-bold break-words">{booking.driverName || 'EV driver'}</h2>
-          <p className="text-[13px] break-words text-[#6B7280]">
-            {[booking.vehicleMakeModel, booking.vehicleRegNumber].filter(Boolean).join(' · ') || 'Vehicle not given'}
-          </p>
+          {vehicle && <p className="text-[13px] break-words text-[#6B7280]">{vehicle}</p>}
         </div>
         <Badge tone={badge.tone}>{badge.label}</Badge>
       </div>
@@ -79,16 +77,25 @@ function BookingCard({ booking, nowMs, onVerify, onCancel }) {
         <p className="mt-0.5 break-words text-[#6B7280]">{booking.chargerTitle}</p>
       </div>
 
-      <dl className={cx(inset, 'grid grid-cols-2 gap-3 text-[12px] text-[#6B7280]')}>
-        <div>
-          <dt>Est. energy</dt>
-          <dd className="cb-num mt-1 text-[16px] font-bold text-[#111111]">{kwh == null ? '—' : `${kwh.toFixed(1)} kWh`}</dd>
-        </div>
-        <div>
-          <dt>{booking.status === 'CANCELLED' ? 'Lost payout' : booking.finalCost != null ? 'Payout' : 'Est. payout'}</dt>
-          <dd className="cb-num mt-1 text-[16px] font-bold text-[#111111]">{payout == null ? '—' : formatInr(payout, 2)}</dd>
-        </div>
-      </dl>
+      {upcoming ? (
+        payout != null && (
+          <div className={cx(inset, 'flex items-center justify-between text-[12px] text-[#6B7280]')}>
+            <span>Est. payout</span>
+            <span className="cb-num text-[15px] font-bold text-[#111111]">{formatInr(payout, 2)}</span>
+          </div>
+        )
+      ) : (
+        <dl className={cx(inset, 'grid grid-cols-2 gap-3 text-[12px] text-[#6B7280]')}>
+          <div>
+            <dt>Est. energy</dt>
+            <dd className="cb-num mt-1 text-[16px] font-bold text-[#111111]">{kwh == null ? '—' : `${kwh.toFixed(1)} kWh`}</dd>
+          </div>
+          <div>
+            <dt>{booking.status === 'CANCELLED' ? 'Lost payout' : booking.finalCost != null ? 'Payout' : 'Est. payout'}</dt>
+            <dd className="cb-num mt-1 text-[16px] font-bold text-[#111111]">{payout == null ? '—' : formatInr(payout, 2)}</dd>
+          </div>
+        </dl>
+      )}
 
       <div className="mt-auto flex flex-wrap gap-2">
         {isCheckable(booking) && !timeOver && (
@@ -161,6 +168,7 @@ export default function HostBookingsView({ onShowToast }) {
   const [tab, setTab] = useState('upcoming')
   const [verifying, setVerifying] = useState(null)
   const [cancelling, setCancelling] = useState(null)
+  const [now, setNow] = useState(() => new Date())
   const bookings = data || []
 
   const nowMs = Date.now()

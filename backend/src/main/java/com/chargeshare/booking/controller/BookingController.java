@@ -60,10 +60,12 @@ public class BookingController {
     @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
     public ResponseEntity<ApiResponse<List<BookingResponseDTO>>> getHostBookings(
             @AuthenticationPrincipal UserPrincipal principal,
-            @RequestParam(required = false) String chargerId) {
+            @RequestParam(required = false) String chargerId,
+            @RequestParam(required = false, defaultValue = "false") boolean upcomingOnly) {
 
-        log.info("API: GET /api/v1/bookings/host-bookings requested by host {}, chargerId: {}", principal.getId(), chargerId);
-        List<BookingResponseDTO> bookings = bookingService.getHostBookings(principal, chargerId);
+        log.info("API: GET /api/v1/bookings/host-bookings requested by host {}, chargerId: {}, upcomingOnly: {}",
+                principal.getId(), chargerId, upcomingOnly);
+        List<BookingResponseDTO> bookings = bookingService.getHostBookings(principal, chargerId, upcomingOnly);
         return ResponseEntity.ok(ApiResponse.success("Host bookings retrieved", bookings));
     }
 

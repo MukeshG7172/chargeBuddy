@@ -32,6 +32,19 @@ public interface BookingRepository extends JpaRepository<Booking, String> {
     List<Booking> findByHostAndOptionalCharger(@Param("hostId") String hostId,
                                                @Param("email") String email,
                                                @Param("chargerId") String chargerId);
+
+    @EntityGraph(attributePaths = {"driver", "charger", "charger.host", "vehicle"})
+    @Query("SELECT b FROM Booking b WHERE (b.charger.host.id = :hostId OR LOWER(b.charger.host.email) = LOWER(:email)) " +
+           "AND (:chargerId IS NULL OR b.charger.id = :chargerId) " +
+           "AND b.status IN (com.chargeshare.booking.entity.BookingStatus.PENDING, " +
+           "com.chargeshare.booking.entity.BookingStatus.CONFIRMED, " +
+           "com.chargeshare.booking.entity.BookingStatus.RESCHEDULED) " +
+           "AND b.endTime > :now " +
+           "ORDER BY b.startTime ASC")
+    List<Booking> findUpcomingByHostAndOptionalCharger(@Param("hostId") String hostId,
+                                                       @Param("email") String email,
+                                                       @Param("chargerId") String chargerId,
+                                                       @Param("now") LocalDateTime now);
     List<Booking> findByDriverIdAndStatus(String driverId, BookingStatus status);
     Optional<Booking> findByCheckinOtpAndStatus(String checkinOtp, BookingStatus status);
     Optional<Booking> findFirstByCheckinOtpAndStatusOrderByStartTimeAsc(String checkinOtp, BookingStatus status);

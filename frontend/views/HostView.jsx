@@ -3,6 +3,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
+import PortalShell from '@/components/common/PortalShell'
+import DisputesView from '@/views/DisputesView'
 
 const HostLayout = dynamic(() => import('@/components/host/HostLayout'))
 const HostVerificationPage = dynamic(() => import('@/components/host/HostVerificationPage'))
@@ -11,13 +13,11 @@ const HostChargerSettingsPage = dynamic(() => import('@/components/host/HostChar
 const ChargerSetupView = dynamic(() => import('@/views/ChargerSetupView'))
 const HostAvailabilityPage = dynamic(() => import('@/components/host/HostAvailabilityPage'))
 const HostBookingDetailPage = dynamic(() => import('@/components/host/HostBookingDetailPage'))
-const PortalShell = dynamic(() => import('@/components/common/PortalShell'))
 const HostChargersView = dynamic(() => import('@/views/HostChargersView'))
 const HostBookingsView = dynamic(() => import('@/views/HostBookingsView'))
 const HostCheckinView = dynamic(() => import('@/views/HostCheckinView'))
 const HostEarningsView = dynamic(() => import('@/views/HostEarningsView'))
 const HostReviewsView = dynamic(() => import('@/views/HostReviewsView'))
-const DisputesView = dynamic(() => import('@/views/DisputesView'))
 const ProfileView = dynamic(() => import('@/views/ProfileView'))
 
 export default function HostView({ section: propSection, segments: propSegments }) {

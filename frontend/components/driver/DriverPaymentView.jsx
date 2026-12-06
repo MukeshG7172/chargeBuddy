@@ -23,6 +23,7 @@ import {
   User,
 } from 'lucide-react'
 import { apiGet, apiPost } from '@/lib/api'
+import { openRazorpayCheckout } from '@/lib/razorpay'
 import { useAuth } from '@/context/AuthContext'
 import useTicketBooking from '@/components/ticket/useTicketBooking'
 
@@ -126,88 +127,40 @@ export default function DriverPaymentView() {
     setIsVerifying(false)
   }
 
-  // Load Razorpay Standard Checkout SDK
-  const loadRazorpayScript = () => {
-    return new Promise((resolve) => {
-      if (typeof window !== 'undefined' && window.Razorpay) {
-        resolve(true)
-        return
-      }
-      const script = document.createElement('script')
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js'
-      script.async = true
-      script.onload = () => resolve(true)
-      script.onerror = () => resolve(false)
-      document.body.appendChild(script)
-    })
-  }
-
   // Handle Online Payment via Razorpay Gateway
   const handleRazorpayCheckout = async () => {
     if (!order) return
     setIsVerifying(true)
     setErrorMessage('')
 
-    const isLoaded = await loadRazorpayScript()
-    if (!isLoaded) {
-      setErrorMessage('Failed to load Razorpay payment SDK. Please check your internet connection or use direct UPI.')
-      setIsVerifying(false)
-      return
-    }
-
-    const keyId = order.razorpayKeyId || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || 'rzp_test_U16DZlrvkHw05A'
-    const finalAmt = Number(order.amount)
-
-    const options = {
-      key: keyId,
-      amount: Math.round(finalAmt * 100),
-      currency: order.currency || 'INR',
-      name: 'ChargeBuddy',
-      description: `EV Charging Session - ${order.chargerTitle || 'Station'}`,
-      image: 'https://images.unsplash.com/photo-1558441719-8b489c63f79b?w=128&auto=format&fit=crop&q=80',
-      prefill: {
-        name: user?.fullName || '',
-        email: user?.email || '',
-      },
-      notes: {
-        bookingId: order.bookingId || '',
-        sessionId: order.sessionId || '',
-      },
-      theme: {
-        color: '#3A271C',
-      },
-      handler: async function (response) {
-        setIsVerifying(true)
-        try {
-          await verifyAndFinish({
-            razorpayPaymentId: response.razorpay_payment_id,
-            razorpaySignature: response.razorpay_signature,
-            simulateSuccess: false,
-          })
-        } catch (err) {
-          setErrorMessage(
-            `${err.message || 'Could not confirm the payment.'} Reference: ${response.razorpay_payment_id}. Do not pay again before checking it.`,
-          )
-          setIsVerifying(false)
-        }
-      },
-      modal: {
-        ondismiss: function () {
+    try {
+      await openRazorpayCheckout({
+        order,
+        user,
+        themeColor: '#3A271C',
+        onSuccess: async (response) => {
+          setIsVerifying(true)
+          try {
+            await verifyAndFinish({
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+              simulateSuccess: false,
+            })
+          } catch (err) {
+            setErrorMessage(
+              `${err.message || 'Could not confirm the payment.'} Reference: ${response.razorpay_payment_id}. Do not pay again before checking it.`,
+            )
+            setIsVerifying(false)
+          }
+        },
+        onDismiss: () => setIsVerifying(false),
+        onFailed: (msg) => {
+          setErrorMessage(msg)
           setIsVerifying(false)
         },
-      },
-    }
-
-    try {
-      const rzp = new window.Razorpay(options)
-      rzp.on('payment.failed', function (resp) {
-        setErrorMessage(resp.error?.description || 'Payment was declined or failed.')
-        setIsVerifying(false)
       })
-      rzp.open()
     } catch (e) {
-      console.error('Razorpay invocation error:', e)
-      setErrorMessage('Could not initialize Razorpay checkout: ' + e.message)
+      setErrorMessage(e.message || 'Could not initialize Razorpay checkout.')
       setIsVerifying(false)
     }
   }
@@ -809,6 +762,28 @@ export default function DriverPaymentView() {
             <strong style={{ color: '#2E7D4F', fontSize: '16px' }}>₹{amountFormatted}</strong>
           </div>
         </div>
+
+        {/* Inline error feedback right above checkout actions */}
+        {errorMessage && (
+          <div
+            role="alert"
+            style={{
+              marginBottom: '12px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              background: '#FDF2F2',
+              border: '1px solid #F4BDBA',
+              color: '#B42323',
+              fontSize: '12.5px',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
+            <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+            <span>{errorMessage}</span>
+          </div>
+        )}
 
         {booking && booking.status !== 'COMPLETED' ? (
           <div
