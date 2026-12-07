@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowRight, Route } from 'lucide-react'
+import { ArrowRight, Navigation, Route } from 'lucide-react'
 import ChargerCard from './ChargerCard'
 
 /**
@@ -15,6 +15,7 @@ export default function DriverSheet({
   selectedId,
   onSelect,
   onReserve,
+  onNavigate,
   loading,
   error,
   onRetry,
@@ -96,12 +97,24 @@ export default function DriverSheet({
         )}
       </div>
 
-      <div className="shrink-0 px-4 pt-3 md:px-6">
+      <div className="flex shrink-0 gap-2 px-4 pt-3 md:px-6">
+        {onNavigate && (
+          <button
+            type="button"
+            disabled={loading || Boolean(error) || !selected}
+            onClick={() => onNavigate(selected)}
+            aria-label="Navigate to selected charger"
+            className="flex h-14 shrink-0 items-center justify-center gap-2 rounded-[12px] bg-[#006E2A] px-4 text-[15px] font-semibold text-white shadow-[0_8px_20px_rgba(0,110,42,0.18)] hover:bg-[#005922] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Navigation size={18} aria-hidden="true" />
+            Navigate
+          </button>
+        )}
         <button
           type="button"
           disabled={!canReserve}
           onClick={() => onReserve(selected.id)}
-          className="flex h-14 w-full items-center justify-center gap-2 rounded-[12px] bg-black text-[18px] font-semibold text-white shadow-[0_8px_20px_rgba(0,0,0,0.15)] hover:bg-[#1B1B1D] disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-14 flex-1 items-center justify-center gap-2 rounded-[12px] bg-black text-[18px] font-semibold text-white shadow-[0_8px_20px_rgba(0,0,0,0.15)] hover:bg-[#1B1B1D] disabled:cursor-not-allowed disabled:opacity-40"
         >
           Reserve Charger
           <ArrowRight size={20} aria-hidden="true" />

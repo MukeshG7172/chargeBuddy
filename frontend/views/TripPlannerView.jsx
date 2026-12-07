@@ -1,8 +1,8 @@
 'use client'
 
-import { useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { ArrowLeft, Route, Zap } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { ArrowLeft, ChevronDown, ChevronUp, ExternalLink, Navigation, Route, Zap } from 'lucide-react'
 import { planTrip } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import DriverHeader from '@/components/driver/DriverHeader'
@@ -16,7 +16,7 @@ import SocSliders from '@/components/driver/trip/SocSliders'
 import RouteMap from '@/components/driver/trip/RouteMap'
 import StopCard from '@/components/driver/trip/StopCard'
 import useStopChargers, { stopKey } from '@/components/driver/trip/useStopChargers'
-import { reverseGeocode, searchPlaces } from '@/components/driver/trip/geocode'
+import { getDeviceLocation, reverseGeocode, searchPlaces } from '@/components/driver/trip/geocode'
 import {
   TAMIL_NADU_MOCK_CHARGERS,
   TAMIL_NADU_RANGE_KM,
@@ -29,9 +29,13 @@ import {
   chargeMinutes,
   distanceKm,
   driveMinutes,
+  fetchOsrmRoute,
   findCity,
   formatDuration,
+  mergeOsrmIntoRoute,
   planStops,
+  resolveRoutePath,
+  samplePathPoints,
   stopCandidates,
 } from '@/components/driver/trip/tripPlan'
 
@@ -50,13 +54,112 @@ function placeName(waypoint) {
 
 export default function TripPlannerView() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { user, logout } = useAuth()
   const [form, setForm] = useState(DEFAULTS)
   const [coords, setCoords] = useState(DEFAULT_COORDS)
   const [errors, setErrors] = useState({})
   const [trip, setTrip] = useState({ route: null, ends: null, loading: false, error: null })
   const [locating, setLocating] = useState(false)
+  const [showSteps, setShowSteps] = useState(false)
+  const [activeStep, setActiveStep] = useState(null)
+  const [tracking, setTracking] = useState(false)
+  const [navigating, setNavigating] = useState(false)
+  const [liveVehicle, setLiveVehicle] = useState(null)
+  const [focusPoint, setFocusPoint] = useState(null)
+  const mapSectionRef = useRef(null)
+  const watchIdRef = useRef(null)
+  const prefilledRef = useRef(false)
   const request = useRef(0)
+
+  useEffect(() => {
+    if (prefilledRef.current || !searchParams) return
+    const destLat = Number(searchParams.get('destLat'))
+    const destLng = Number(searchParams.get('destLng'))
+    const destName = searchParams.get('destName') || ''
+    if (!Number.isFinite(destLat) || !Number.isFinite(destLng) || !destName) return
+    prefilledRef.current = true
+
+    const originLat = Number(searchParams.get('originLat'))
+    const originLng = Number(searchParams.get('originLng'))
+    const originName = searchParams.get('originName') || ''
+    const hasOrigin = Number.isFinite(originLat) && Number.isFinite(originLng) && Boolean(originName)
+
+    const nextOrigin = hasOrigin ? { name: originName, lat: originLat, lng: originLng } : DEFAULT_COORDS.origin
+    const nextDest = { name: destName, lat: destLat, lng: destLng }
+    setForm((curr) => ({ ...curr, origin: nextOrigin.name, destination: nextDest.name }))
+    setCoords({ origin: nextOrigin, destination: nextDest })
+    if (hasOrigin) {
+      setLiveVehicle({ lat: originLat, lng: originLng, heading: null, speed: null, accuracy: null, timestamp: Date.now() })
+    }
+    runTripCalculation(nextOrigin, nextDest)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
+
+  useEffect(() => {
+    if (!tracking) {
+      if (watchIdRef.current != null && typeof navigator !== 'undefined' && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+        watchIdRef.current = null
+      }
+      return
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setErrors((current) => ({ ...current, origin: 'This browser cannot share live GPS.' }))
+      setTracking(false)
+      return
+    }
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        setLiveVehicle({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : null,
+          speed: Number.isFinite(pos.coords.speed) ? pos.coords.speed : null,
+          accuracy: pos.coords.accuracy ?? null,
+          timestamp: pos.timestamp || Date.now(),
+        })
+      },
+      () => {
+        setTracking(false)
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+    )
+    return () => {
+      if (watchIdRef.current != null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(watchIdRef.current)
+        watchIdRef.current = null
+      }
+    }
+  }, [tracking])
+
+  const toggleTracking = () => {
+    if (tracking) {
+      setTracking(false)
+      setNavigating(false)
+      setLiveVehicle(null)
+      return
+    }
+    setTracking(true)
+  }
+
+  const startNavigation = async () => {
+    if (navigating) {
+      setNavigating(false)
+      return
+    }
+    setNavigating(true)
+    setTracking(true)
+    mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    if (!liveVehicle) {
+      try {
+        const fix = await getDeviceLocation()
+        setLiveVehicle(fix)
+      } catch {
+        // Navigation still works along the OSRM route if browser GPS is blocked.
+      }
+    }
+  }
 
   const vehicle = VEHICLES.find((v) => v.id === form.vehicleId) || VEHICLES[0]
   const plan = trip.route ? planStops(trip.route, { ...form, vehicle }) : null
@@ -101,38 +204,65 @@ export default function TripPlannerView() {
     return null
   }
 
-  const locate = () => {
-    if (!navigator.geolocation) {
-      setErrors((current) => ({ ...current, origin: 'This browser cannot share a location.' }))
-      return
-    }
+  const locate = async () => {
     setLocating(true)
-    navigator.geolocation.getCurrentPosition(
-      async ({ coords: pos }) => {
-        const fallback = { name: 'Current location', label: 'Current location', lat: pos.latitude, lng: pos.longitude }
-        handlePlaceSelect('origin')(fallback)
-        const resolved = await reverseGeocode(pos.latitude, pos.longitude)
-        handlePlaceSelect('origin')(resolved)
-        setLocating(false)
-      },
-      () => {
-        setErrors((current) => ({ ...current, origin: 'Location was not shared. Type a city.' }))
-        setLocating(false)
-      },
-      { timeout: 10000 }
-    )
+    setErrors((current) => ({ ...current, origin: '' }))
+    try {
+      const fix = await getDeviceLocation()
+      const immediate = { name: 'Current location', label: 'Current location', lat: fix.lat, lng: fix.lng }
+      setForm((curr) => ({ ...curr, origin: immediate.label }))
+      setCoords((curr) => ({ ...curr, origin: immediate }))
+      setLiveVehicle(fix)
+      setTracking(true)
+      setFocusPoint({ lat: fix.lat, lng: fix.lng, ts: fix.timestamp })
+
+      // Recalculate automatically if destination is already chosen so car + OSRM route update seamlessly.
+      const destPoint = coords.destination || (await resolveEndpoint('destination'))
+      if (destPoint && distanceKm(immediate, destPoint) >= 0.5) {
+        runTripCalculation(immediate, destPoint)
+      } else {
+        setTrip({ route: null, ends: null, loading: false, error: null })
+      }
+
+      reverseGeocode(fix.lat, fix.lng)
+        .then((resolved) => {
+          const updated = { name: resolved.name, lat: fix.lat, lng: fix.lng }
+          setForm((curr) => ({ ...curr, origin: resolved.label || resolved.name }))
+          setCoords((curr) => ({ ...curr, origin: updated }))
+          setTrip((curr) =>
+            curr.ends
+              ? { ...curr, ends: { ...curr.ends, origin: updated } }
+              : curr
+          )
+        })
+        .catch(() => {})
+    } catch (err) {
+      setErrors((current) => ({
+        ...current,
+        origin: err?.message || 'Location was not shared. Type a city.',
+      }))
+    } finally {
+      setLocating(false)
+    }
   }
 
-  const calculate = async (event) => {
-    event?.preventDefault()
-    const [origin, destination] = await Promise.all([
-      resolveEndpoint('origin'),
-      resolveEndpoint('destination'),
-    ])
+  const runTripCalculation = async (origin, destination) => {
     const found = {}
     if (!origin) found.origin = 'Select a location from the suggestions.'
     if (!destination) found.destination = 'Select a location from the suggestions.'
-    if (origin && destination && distanceKm(origin, destination) < 5) {
+    if (
+      origin &&
+      (!Number.isFinite(origin.lat) || !Number.isFinite(origin.lng) || Math.abs(origin.lat) > 90 || Math.abs(origin.lng) > 180)
+    ) {
+      found.origin = 'Starting coordinates are invalid.'
+    }
+    if (
+      destination &&
+      (!Number.isFinite(destination.lat) || !Number.isFinite(destination.lng) || Math.abs(destination.lat) > 90 || Math.abs(destination.lng) > 180)
+    ) {
+      found.destination = 'Destination coordinates are invalid.'
+    }
+    if (!found.origin && !found.destination && origin && destination && distanceKm(origin, destination) < 0.5) {
       found.destination = 'Destination must differ from the start.'
     }
     setErrors(found)
@@ -140,9 +270,11 @@ export default function TripPlannerView() {
 
     const id = ++request.current
     resetChargers()
+    setShowSteps(false)
+    setActiveStep(null)
     setTrip({ route: null, ends: { origin, destination }, loading: true, error: null })
     try {
-      const route = await planTrip({
+      let route = await planTrip({
         corridorId: 'custom',
         customOrigin: origin.name,
         customDestination: destination.name,
@@ -157,9 +289,64 @@ export default function TripPlannerView() {
         minSafetySocPercent: RESERVE_SOC,
       })
       if (!route?.itinerary?.length || !(route.totalDistanceKm > 0)) throw new Error('No route was returned.')
+      if (route.routeSource !== 'OSRM' || !Array.isArray(route.routeGeometry) || route.routeGeometry.length < 2) {
+        const directOsrm = await fetchOsrmRoute(origin, destination)
+        if (directOsrm) {
+          route = mergeOsrmIntoRoute(route, directOsrm)
+        }
+      }
       if (id === request.current) setTrip({ route, ends: { origin, destination }, loading: false, error: null })
     } catch (error) {
       if (id === request.current) setTrip({ route: null, ends: { origin, destination }, loading: false, error })
+    }
+  }
+
+  const calculate = async (event) => {
+    event?.preventDefault()
+    const [origin, destination] = await Promise.all([
+      resolveEndpoint('origin'),
+      resolveEndpoint('destination'),
+    ])
+    await runTripCalculation(origin, destination)
+  }
+
+  const handleSwap = async () => {
+    const nextOriginText = form.destination
+    const nextDestText = form.origin
+    const nextOriginCoords = coords.destination
+    const nextDestCoords = coords.origin
+    setForm((curr) => ({ ...curr, origin: nextOriginText, destination: nextDestText }))
+    setCoords({ origin: nextOriginCoords, destination: nextDestCoords })
+    setErrors({})
+    if (nextOriginCoords && nextDestCoords) {
+      await runTripCalculation(nextOriginCoords, nextDestCoords)
+    }
+  }
+
+  const handleMapPick = async (key, point) => {
+    const fallbackName = point.name || `${point.lat.toFixed(3)}, ${point.lng.toFixed(3)}`
+    const immediate = { name: fallbackName, lat: point.lat, lng: point.lng }
+    const nextCoords = { ...coords, [key]: immediate }
+    setForm((curr) => ({ ...curr, [key]: fallbackName }))
+    setCoords(nextCoords)
+    setErrors((curr) => ({ ...curr, [key]: '' }))
+
+    if (!point.name) {
+      reverseGeocode(point.lat, point.lng)
+        .then((resolved) => {
+          setForm((curr) => ({ ...curr, [key]: resolved.label || resolved.name }))
+          setCoords((curr) => ({ ...curr, [key]: { ...resolved, lat: point.lat, lng: point.lng } }))
+        })
+        .catch(() => {})
+    }
+
+    const otherKey = key === 'origin' ? 'destination' : 'origin'
+    const otherPoint = nextCoords[otherKey] || (await resolveEndpoint(otherKey))
+    if (otherPoint) {
+      await runTripCalculation(
+        key === 'origin' ? immediate : otherPoint,
+        key === 'destination' ? immediate : otherPoint
+      )
     }
   }
 
@@ -169,33 +356,103 @@ export default function TripPlannerView() {
     setForm(DEFAULTS)
     setCoords(DEFAULT_COORDS)
     setErrors({})
+    setShowSteps(false)
+    setActiveStep(null)
+    setTracking(false)
+    setNavigating(false)
+    setLiveVehicle(null)
+    setFocusPoint(null)
     setTrip({ route: null, ends: null, loading: false, error: null })
   }
 
-  const path = trip.route
-    ? trip.route.itinerary
-        .filter((w) => w.latitude && w.longitude)
-        .map((w) => ({ lat: w.latitude, lng: w.longitude }))
-    : []
+  const path = resolveRoutePath(trip.route)
+  const mapEnds = trip.ends || {
+    origin: coords.origin || null,
+    destination: coords.destination || null,
+  }
 
   const mapStops = stops.map((stop, index) => ({
     lat: stop.waypoint.latitude,
     lng: stop.waypoint.longitude,
     label: `⚡ Stop ${index + 1}: ${Math.round(stop.km)} km`,
+    detail: `${placeName(stop.waypoint)} · ${stop.arriveSoc}% → ${stop.departSoc}%`,
   }))
 
   const mockChargers =
     path.length > 1
-      ? findMockChargersAlongRoute(path, TAMIL_NADU_RANGE_KM)
+      ? findMockChargersAlongRoute(samplePathPoints(path, 80), TAMIL_NADU_RANGE_KM)
       : TAMIL_NADU_MOCK_CHARGERS
 
-  const totalMinutes = plan
-    ? driveMinutes(plan.totalKm) +
-      stops.reduce((sum, stop) => {
-        const power = results[stopKey(stop)]?.charger?.powerOutputKw || stop.waypoint.powerOutputKw
-        return sum + chargeMinutes(stop.arriveSoc, stop.departSoc, vehicle.capacity, power)
-      }, 0)
-    : 0
+  const baseDriveMinutes =
+    trip.route?.estimatedDriveTimeMinutes > 0
+      ? trip.route.estimatedDriveTimeMinutes
+      : plan
+        ? driveMinutes(plan.totalKm)
+        : 0
+
+  const chargeTotalMinutes = stops.reduce((sum, stop) => {
+    const power = results[stopKey(stop)]?.charger?.powerOutputKw || stop.waypoint.powerOutputKw
+    return sum + chargeMinutes(stop.arriveSoc, stop.departSoc, vehicle.capacity, power)
+  }, 0)
+
+  const totalMinutes = plan ? baseDriveMinutes + chargeTotalMinutes : 0
+  const navSteps = Array.isArray(trip.route?.navigationSteps) ? trip.route.navigationSteps : []
+  const isOsrmRoute = trip.route?.routeSource === 'OSRM'
+
+  const googleMapsUrl = (() => {
+    const startPt = liveVehicle?.lat != null ? liveVehicle : mapEnds.origin
+    const destPt = mapEnds.destination
+    if (!startPt?.lat || !destPt?.lat) return ''
+    const params = new URLSearchParams({
+      api: '1',
+      origin: `${startPt.lat},${startPt.lng}`,
+      destination: `${destPt.lat},${destPt.lng}`,
+      travelmode: 'driving',
+    })
+    if (stops.length > 0) {
+      params.set(
+        'waypoints',
+        stops
+          .slice(0, 8)
+          .map((s) => `${s.waypoint.latitude},${s.waypoint.longitude}`)
+          .join('|')
+      )
+    }
+    return `https://www.google.com/maps/dir/?${params.toString()}`
+  })()
+
+  const activeNavStep = (() => {
+    if (!navSteps.length) return null
+    if (activeStep) return activeStep
+    if (liveVehicle?.lat != null && liveVehicle?.lng != null) {
+      let best = navSteps[0]
+      let bestKm = Infinity
+      for (const s of navSteps) {
+        if (s.latitude == null || s.longitude == null) continue
+        const d = distanceKm(liveVehicle, { lat: s.latitude, lng: s.longitude })
+        if (d < bestKm) {
+          bestKm = d
+          best = s
+        }
+      }
+      return best
+    }
+    return navSteps[0]
+  })()
+
+  const navBanner = plan
+    ? {
+        instruction:
+          activeNavStep?.instruction ||
+          `Head toward ${mapEnds.destination?.name || 'destination'}`,
+        distanceText: `${Number(plan.totalKm).toFixed(1)} km`,
+        etaText: `${formatDuration(baseDriveMinutes)} drive`,
+        stopText:
+          stops.length > 0
+            ? `Next stop: ${Math.round(stops[0].km)} km`
+            : 'Direct route',
+      }
+    : null
 
   // Why no stop is possible: the first charging point is out of safe range.
   const first = trip.route ? stopCandidates(trip.route)[0] : null
@@ -227,10 +484,44 @@ export default function TripPlannerView() {
             Needed)
           </h2>
           <p className="text-[13px] text-[#4B5563]">
-            Total Distance: <span className="cb-num">{Math.round(plan.totalKm)} km</span> • Trip Duration:{' '}
+            Total Distance: <span className="cb-num">{Number(plan.totalKm).toFixed(1)} km</span> • Drive:{' '}
+            <span className="cb-num">{formatDuration(baseDriveMinutes)}</span> • Total:{' '}
             <span className="cb-num">{formatDuration(totalMinutes)}</span>
           </p>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={startNavigation}
+            className={cx(
+              'inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-full px-5 text-[14px] font-semibold transition-colors sm:flex-none',
+              navigating
+                ? 'bg-[#C62828] text-white hover:bg-[#B71C1C]'
+                : 'bg-[#006E2A] text-white hover:bg-[#005922]'
+            )}
+          >
+            <Navigation size={16} aria-hidden="true" />
+            {navigating ? 'Stop Navigation' : 'Navigate'}
+          </button>
+          {googleMapsUrl && (
+            <a
+              href={googleMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-solid border-[#D1D5DB] bg-white px-4 text-[14px] font-semibold text-[#141D23] no-underline hover:bg-[#F3F4F6]"
+            >
+              Google Maps
+              <ExternalLink size={14} aria-hidden="true" />
+            </a>
+          )}
+        </div>
+
+        {trip.route?.routeSource === 'FALLBACK' && trip.route?.routeNotice && (
+          <p role="status" className="rounded-[12px] bg-[#FEF3C7] px-3 py-2 text-[12px] text-[#92400E]">
+            {trip.route.routeNotice}
+          </p>
+        )}
 
         {!plan.reachable ? (
           <p role="alert" className="rounded-[12px] bg-[#E53935]/10 p-3 text-[13px] text-[#C62828]">
@@ -258,6 +549,48 @@ export default function TripPlannerView() {
               />
             ))}
           </ol>
+        )}
+
+        {navSteps.length > 0 && (
+          <div className="rounded-[14px] bg-white p-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
+            <button
+              type="button"
+              onClick={() => setShowSteps((v) => !v)}
+              aria-expanded={showSteps}
+              className="flex w-full items-center justify-between gap-3 text-left text-[14px] font-semibold text-[#141D23]"
+            >
+              <span className="flex items-center gap-2">
+                <Navigation size={16} className="text-[#006E2A]" aria-hidden="true" />
+                Turn-by-Turn Directions ({navSteps.length} steps)
+              </span>
+              {showSteps ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+            </button>
+            {showSteps && (
+              <ol className="mt-3 flex max-h-64 list-decimal flex-col gap-1.5 overflow-y-auto border-0 border-t border-solid border-[#E5E7EB] pt-3 pl-5 text-[13px]">
+                {navSteps.map((step, i) => {
+                  const selected = activeStep === step
+                  return (
+                    <li key={`${step.maneuverType}-${i}`} className="text-[#141D23]">
+                      <button
+                        type="button"
+                        onClick={() => setActiveStep(selected ? null : step)}
+                        className={`flex w-full items-baseline justify-between gap-3 rounded-[8px] px-2 py-1.5 text-left transition-colors ${
+                          selected ? 'bg-[#ECF5FE] font-semibold text-[#006E2A]' : 'hover:bg-[#F6FAFF]'
+                        }`}
+                      >
+                        <span className="font-medium">{step.instruction}</span>
+                        <span className="cb-num shrink-0 text-[12px] text-[#6B7280]">
+                          {step.distanceKm >= 1
+                            ? `${Number(step.distanceKm).toFixed(1)} km`
+                            : `${Math.round((step.distanceKm || 0) * 1000)} m`}
+                        </span>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ol>
+            )}
+          </div>
         )}
 
         <p className="text-[12px] text-[#6B7280]">
@@ -300,6 +633,7 @@ export default function TripPlannerView() {
               onOriginSelect={handlePlaceSelect('origin')}
               onDestinationChange={handlePlaceChange('destination')}
               onDestinationSelect={handlePlaceSelect('destination')}
+              onSwap={handleSwap}
               onLocate={locate}
               locating={locating}
               errors={errors}
@@ -318,21 +652,45 @@ export default function TripPlannerView() {
             </button>
           </form>
 
-          <div className="flex min-w-0 flex-col gap-6">
+          <div ref={mapSectionRef} className="flex min-w-0 flex-col gap-6">
             <div className="relative rounded-[20px] bg-white p-1.5 shadow-[0_8px_24px_rgba(15,15,17,0.06)]">
               <RouteMap
                 path={path}
-                ends={trip.ends || {}}
+                ends={mapEnds}
                 stops={mapStops}
                 mockChargers={mockChargers}
                 rangeKm={TAMIL_NADU_RANGE_KM}
+                routeSource={trip.route?.routeSource}
+                routeSummary={
+                  plan
+                    ? `${Number(plan.totalKm).toFixed(1)} km • ${formatDuration(baseDriveMinutes)} drive`
+                    : ''
+                }
+                activeStep={activeStep}
+                liveVehicle={liveVehicle}
+                tracking={tracking}
+                navigating={navigating}
+                navBanner={navBanner}
+                googleMapsUrl={googleMapsUrl}
+                focusPoint={focusPoint}
+                onToggleTracking={toggleTracking}
+                onExitNavigation={() => setNavigating(false)}
+                onPickLocation={handleMapPick}
+                onLocate={locate}
+                onReserveCharger={(chargerId) =>
+                  router.push(`/driver/book?chargerId=${encodeURIComponent(chargerId)}`)
+                }
               />
-              <p role="status" className="absolute top-5 left-5 z-[500] flex items-center gap-2 rounded-full bg-white px-4 py-2 text-[13px] font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.2)]">
-                <span className="size-2.5 rounded-full bg-[#006E2A]" aria-hidden="true" />
-                {plan
-                  ? `Live Route · ${mockChargers.length} TN Stations (${TAMIL_NADU_RANGE_KM} km range)`
-                  : `Tamil Nadu · ${TAMIL_NADU_MOCK_CHARGERS.length} Mock Stations (${TAMIL_NADU_RANGE_KM} km range)`}
-              </p>
+              {!navigating && (
+                <p role="status" className="pointer-events-none absolute top-3 left-3 z-[500] flex items-center gap-2 rounded-full bg-white/95 px-3.5 py-1.5 text-[12px] font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.2)] backdrop-blur-sm">
+                  <span className="size-2.5 rounded-full bg-[#006E2A]" aria-hidden="true" />
+                  {plan
+                    ? isOsrmRoute
+                      ? `OSRM Road Route · ${mockChargers.length} TN Stations (${TAMIL_NADU_RANGE_KM} km range)`
+                      : `Estimated Corridor · ${mockChargers.length} TN Stations (${TAMIL_NADU_RANGE_KM} km range)`
+                    : `Tamil Nadu · ${TAMIL_NADU_MOCK_CHARGERS.length} Mock Stations (${TAMIL_NADU_RANGE_KM} km range)`}
+                </p>
+              )}
             </div>
             {routePanel}
           </div>

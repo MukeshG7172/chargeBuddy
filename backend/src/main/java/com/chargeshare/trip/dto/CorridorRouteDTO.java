@@ -23,4 +23,9 @@ public class CorridorRouteDTO implements Serializable {
     private String highwayCode;
     private Integer elevationGainMeters;
     private List<TripWaypointDTO> waypoints;
+    private String routeSource;
+    private String routeNotice;
+    private String encodedPolyline;
+    private List<RouteCoordinateDTO> routeGeometry;
+    private List<NavigationStepDTO> navigationSteps;
 }

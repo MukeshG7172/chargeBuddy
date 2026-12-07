@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useMemo } from 'react'
 import { Navigation, MapPin, Loader2, Search, Check } from 'lucide-react'
-import { loadLeaflet } from './loadLeaflet'
+import { attachMapResizeObserver, loadLeaflet } from './loadLeaflet'
 
 // Instant local presets for popular localities (zero-latency matching)
 const POPULAR_AREAS = [
@@ -156,6 +156,7 @@ export default function LocationPickerMap({
   useEffect(() => {
     if (!containerRef.current) return
     let isMounted = true
+    let stopResize = () => {}
 
     loadLeaflet().then((L) => {
       if (!L || !isMounted || !containerRef.current) return
@@ -175,6 +176,8 @@ export default function LocationPickerMap({
 
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
+        keepBuffer: 4,
+        updateWhenIdle: false,
         attribution: '&copy; OpenStreetMap contributors',
       }).addTo(map)
 
@@ -244,15 +247,13 @@ export default function LocationPickerMap({
       })
 
       // Force recalculate bounds on modal open
-      setTimeout(() => {
-        if (mapInstanceRef.current) {
-          mapInstanceRef.current.invalidateSize()
-        }
-      }, 300)
+      stopResize()
+      stopResize = attachMapResizeObserver(containerRef.current, map)
     })
 
     return () => {
       isMounted = false
+      stopResize()
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove()
         mapInstanceRef.current = null

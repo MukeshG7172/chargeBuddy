@@ -19,6 +19,7 @@ public class TripPlanResponseDTO implements Serializable {
     private String origin;
     private String destination;
     private Double totalDistanceKm;
+    private Integer estimatedDriveTimeMinutes;
     private Integer estimatedTravelTimeMinutes;
     private Integer totalChargingTimeMinutes;
     private Double initialSocPercent;
@@ -27,5 +28,10 @@ public class TripPlanResponseDTO implements Serializable {
     private BigDecimal estimatedChargingCost;
     private Boolean isFeasibleWithoutStranding;
     private String advice;
+    private String routeSource;
+    private String routeNotice;
+    private String encodedPolyline;
+    private List<RouteCoordinateDTO> routeGeometry;
+    private List<NavigationStepDTO> navigationSteps;
     private List<TripWaypointDTO> itinerary;
 }

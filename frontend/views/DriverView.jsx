@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/context/AuthContext'
 import { apiGet } from '@/lib/api'
+import { getDeviceLocation } from '@/components/driver/trip/geocode'
 import { TAMIL_NADU_MOCK_CHARGERS, TAMIL_NADU_RANGE_KM, haversineKm } from '@/data/tamilNaduChargers'
 import DriverSheet from '@/components/driver/DriverSheet'
 import FilterBar from '@/components/driver/FilterBar'
@@ -16,11 +17,11 @@ import '@/app/driver-tailwind.css'
 const DriverMapCanvas = dynamic(() => import('@/components/map/DriverMapCanvas'), { ssr: false })
 
 // Default search origin (Anna Nagar, Chennai).
-const ORIGIN = { lat: 13.085, lng: 80.2101 }
+const DEFAULT_ORIGIN = { lat: 13.085, lng: 80.2101 }
 const RADIUS_KM = 25
 
 /** ChargerResponseDTO → view model. Unknown values stay null. */
-function toCharger(dto) {
+function toCharger(dto, refOrigin = DEFAULT_ORIGIN) {
   return {
     id: dto.id,
     title: dto.title || 'Unnamed charger',
@@ -31,10 +32,9 @@ function toCharger(dto) {
     pricePerKwh: dto.pricePerKwh ?? null,
     pricePerHour: dto.pricePerHour ?? null,
     distance:
-      dto.distanceKm ??
-      (dto.latitude != null && dto.longitude != null
-        ? haversineKm(ORIGIN.lat, ORIGIN.lng, dto.latitude, dto.longitude)
-        : null),
+      dto.latitude != null && dto.longitude != null
+        ? haversineKm(refOrigin.lat, refOrigin.lng, dto.latitude, dto.longitude)
+        : (dto.distanceKm ?? null),
     status: dto.status,
     lat: dto.latitude,
     lng: dto.longitude,
@@ -52,6 +52,10 @@ export default function DriverView() {
   const router = useRouter()
   const { user, logout } = useAuth()
 
+  const [origin, setOrigin] = useState(DEFAULT_ORIGIN)
+  const [userLocation, setUserLocation] = useState(null)
+  const [locating, setLocating] = useState(false)
+  const [locateNotice, setLocateNotice] = useState('')
   const [chargers, setChargers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -70,10 +74,10 @@ export default function DriverView() {
       setError('')
       try {
         const res = await apiGet(
-          `/chargers/nearby?lat=${ORIGIN.lat}&lng=${ORIGIN.lng}&radiusKm=${RADIUS_KM}`
+          `/chargers/nearby?lat=${origin.lat}&lng=${origin.lng}&radiusKm=${RADIUS_KM}`
         )
         if (!Array.isArray(res?.data)) throw new Error('Unexpected response from the charger service.')
-        if (!cancelled) setChargers(res.data.map(toCharger))
+        if (!cancelled) setChargers(res.data.map((d) => toCharger(d, origin)))
       } catch (err) {
         if (!cancelled) {
           setChargers([])
@@ -87,14 +91,14 @@ export default function DriverView() {
     return () => {
       cancelled = true
     }
-  }, [attempt])
+  }, [attempt, origin])
 
   const combinedChargers = useMemo(() => {
     if (scope !== 'tn') return chargers
     const seen = new Set(chargers.map((c) => c.id))
-    const mocks = TAMIL_NADU_MOCK_CHARGERS.filter((m) => !seen.has(m.id)).map(toCharger)
+    const mocks = TAMIL_NADU_MOCK_CHARGERS.filter((m) => !seen.has(m.id)).map((m) => toCharger(m, origin))
     return [...chargers, ...mocks]
-  }, [chargers, scope])
+  }, [chargers, scope, origin])
 
   const visibleChargers = useMemo(() => {
     const query = searchQuery.toLowerCase().trim()
@@ -122,6 +126,36 @@ export default function DriverView() {
     setSelectionTick(0)
   }
 
+  const handleLocate = async () => {
+    setLocating(true)
+    setLocateNotice('')
+    try {
+      const fix = await getDeviceLocation()
+      setOrigin({ lat: fix.lat, lng: fix.lng })
+      setUserLocation({ lat: fix.lat, lng: fix.lng })
+      setSelectionTick((n) => n + 1)
+    } catch (err) {
+      setLocateNotice(err?.message || 'Could not access your current location.')
+    } finally {
+      setLocating(false)
+    }
+  }
+
+  const handleNavigate = (charger) => {
+    if (!charger || charger.lat == null || charger.lng == null) return
+    const q = new URLSearchParams({
+      destLat: String(charger.lat),
+      destLng: String(charger.lng),
+      destName: charger.title || 'Selected Charger',
+    })
+    if (userLocation) {
+      q.set('originLat', String(userLocation.lat))
+      q.set('originLng', String(userLocation.lng))
+      q.set('originName', 'Current location')
+    }
+    router.push(`/driver/trip-planner?${q.toString()}`)
+  }
+
   const handleReserve = (id) => {
     if (user?.isVerified === false) {
       setShowVerifyModal(true)
@@ -136,7 +170,8 @@ export default function DriverView() {
 
       <main className="relative isolate h-[calc(100dvh-64px)] min-h-[560px] overflow-hidden bg-[#E6EFF8] md:min-h-[720px]">
         <DriverMapCanvas
-          origin={ORIGIN}
+          origin={origin}
+          userLocation={userLocation}
           chargers={visibleChargers}
           selectedId={selectedId}
           onSelect={handleSelect}
@@ -154,7 +189,14 @@ export default function DriverView() {
               onFilterChange={setActiveFilter}
               scope={scope}
               onScopeChange={handleScopeChange}
+              onLocate={handleLocate}
+              locating={locating}
             />
+            {locateNotice && (
+              <p role="status" className="pointer-events-auto mt-2 rounded-[10px] bg-white/95 px-3 py-2 text-[12px] font-medium text-[#92400E] shadow">
+                {locateNotice}
+              </p>
+            )}
           </div>
 
           <div className="flex max-h-[58%] min-h-0 flex-col md:max-h-none md:flex-1 md:items-start">
@@ -165,6 +207,7 @@ export default function DriverView() {
               selectedId={selectedId}
               onSelect={handleSelect}
               onReserve={handleReserve}
+              onNavigate={handleNavigate}
               loading={scope === 'local' && loading}
               error={scope === 'local' ? error : ''}
               onRetry={() => setAttempt((n) => n + 1)}

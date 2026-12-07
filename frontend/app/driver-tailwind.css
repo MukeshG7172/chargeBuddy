@@ -131,19 +131,19 @@
   outline-offset: 2px;
 }
 
-/* Trip planner: light route map matching Explore Map */
+/* Trip planner: interactive Google Maps style canvas */
 .trip-map {
   isolation: isolate;
 }
-.trip-map .leaflet-tile-pane {
+.trip-map--minimal .leaflet-tile-pane {
   filter: grayscale(100%) contrast(0.9) brightness(1.05);
-  opacity: 0.85;
+  opacity: 0.88;
 }
 .trip-map .leaflet-control-zoom {
   overflow: hidden;
-  border: 1px solid rgba(15, 15, 17, 0.1) !important;
-  border-radius: 10px !important;
-  box-shadow: 0 2px 10px rgba(15, 15, 17, 0.12) !important;
+  border: 1px solid rgba(15, 15, 17, 0.12) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 2px 10px rgba(15, 15, 17, 0.14) !important;
 }
 .trip-map .leaflet-control-zoom a {
   color: #141d23 !important;
@@ -152,8 +152,61 @@
 .trip-map .leaflet-control-zoom a:hover {
   background-color: #ecf5fe !important;
 }
+.trip-map .leaflet-popup-content-wrapper {
+  border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(15, 15, 17, 0.18);
+  padding: 2px;
+}
+.trip-map .leaflet-popup-content {
+  margin: 10px 12px;
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+}
+.trip-map--picking .leaflet-container {
+  cursor: crosshair !important;
+}
+.trip-map--picking .trip-marker {
+  pointer-events: none !important;
+}
+.trip-marker--noninteractive {
+  pointer-events: none !important;
+}
+.trip-car-marker {
+  background: transparent !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+.trip-car {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  user-select: none;
+}
+.trip-car__img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  transform-origin: center center;
+  will-change: transform;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 8px rgba(15, 15, 17, 0.35));
+}
 .trip-node {
   position: relative;
+  cursor: grab;
+}
+.trip-node:active {
+  cursor: grabbing;
+}
+.trip-node--step-focus .trip-node__dot {
+  top: -9px;
+  left: -9px;
+  width: 18px;
+  height: 18px;
+  background: #f59e0b;
+  box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.28), 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 .trip-node__dot {
   position: absolute;
@@ -166,8 +219,11 @@
   background: #006e2a;
   box-shadow: 0 2px 8px rgba(15, 15, 17, 0.3);
 }
-.trip-node--destination .trip-node__dot {
-  background: #c62828;
+.trip-node__pin {
+  position: absolute;
+  top: -34px;
+  left: -14px;
+  filter: drop-shadow(0 3px 6px rgba(15, 15, 17, 0.32));
 }
 .trip-node__label {
   position: absolute;
@@ -183,6 +239,16 @@
   font-weight: 700;
   white-space: nowrap;
   box-shadow: 0 2px 8px rgba(15, 15, 17, 0.14);
+}
+.trip-node__label--origin {
+  top: 22px;
+  background: rgba(255, 255, 255, 0.94);
+}
+@media (max-width: 639px) {
+  .trip-node__label {
+    font-size: 11px;
+    padding: 2px 8px;
+  }
 }
 .trip-node--stop .trip-node__dot {
   top: -10px;
@@ -224,6 +290,13 @@
   filter: grayscale(100%) contrast(0.9) brightness(1.05);
   opacity: 0.85;
 }
+/* Safeguard Leaflet tiles against global CSS img max-width rules. */
+.leaflet-container img.leaflet-tile,
+.leaflet-container .leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+}
+
 /* Above tiles and pins, below the zoom control and attribution (z 1000). */
 .driver-map__fade {
   position: absolute;
@@ -232,10 +305,20 @@
   pointer-events: none;
   background: linear-gradient(
     to top,
-    #f6faff 0%,
-    rgba(246, 250, 255, 0) 50%,
-    rgba(246, 250, 255, 0.4) 100%
+    rgba(246, 250, 255, 0.85) 0%,
+    rgba(246, 250, 255, 0) 28%,
+    rgba(246, 250, 255, 0.25) 100%
   );
+}
+@media (min-width: 768px) {
+  .driver-map__fade {
+    background: linear-gradient(
+      to top,
+      rgba(246, 250, 255, 0.35) 0%,
+      rgba(246, 250, 255, 0) 14%,
+      rgba(246, 250, 255, 0.18) 100%
+    );
+  }
 }
 
 /* Charger pins */

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
-import { loadLeaflet } from './loadLeaflet'
+import { attachMapResizeObserver, loadLeaflet } from './loadLeaflet'
 
 // Mock fleet vans and depot for Fleet Logistics view
 const fleetVehicles = [
@@ -121,6 +121,7 @@ export default function OpenStreetMap({
   useEffect(() => {
     if (!containerRef.current) return
     let isMounted = true
+    let stopResize = () => {}
 
     loadLeaflet().then((L) => {
       if (!L || !isMounted || !containerRef.current) return
@@ -146,8 +147,12 @@ export default function OpenStreetMap({
       // OpenStreetMap Standard Tiles
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
+        keepBuffer: 4,
+        updateWhenIdle: false,
         attribution: '&copy; OpenStreetMap contributors',
       }).addTo(map)
+
+      stopResize = attachMapResizeObserver(containerRef.current, map)
 
       // Add Zoom Control at top-right for Driver view (as in the screenshot), bottomright for Fleet
       L.control
@@ -373,6 +378,7 @@ export default function OpenStreetMap({
 
     return () => {
       isMounted = false
+      stopResize()
       if (mapInstanceRef.current) {
         mapInstanceRef.current.remove()
         mapInstanceRef.current = null

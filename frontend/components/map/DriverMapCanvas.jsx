@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { loadLeaflet } from './loadLeaflet'
+import { attachMapResizeObserver, loadLeaflet } from './loadLeaflet'
 
 export { loadLeaflet }
 
@@ -28,6 +28,7 @@ function pinHtml(charger, selected) {
 
 export default function DriverMapCanvas({
   origin,
+  userLocation = null,
   chargers,
   selectedId,
   onSelect,
@@ -50,6 +51,7 @@ export default function DriverMapCanvas({
   // Create the map once.
   useEffect(() => {
     let cancelled = false
+    let stopResize = () => {}
     loadLeaflet()
       .then((L) => {
         if (cancelled || !containerRef.current) return
@@ -57,22 +59,27 @@ export default function DriverMapCanvas({
           center: scope === 'tn' ? [11.15, 78.65] : [origin.lat, origin.lng],
           zoom: scope === 'tn' ? 7 : 13,
           zoomControl: false,
-          scrollWheelZoom: false, // lets the page scroll to the footer
+          scrollWheelZoom: true,
         })
         L.control.zoom({ position: 'topright' }).addTo(map)
+        L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map)
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
           maxZoom: 19,
+          keepBuffer: 4,
+          updateWhenIdle: false,
           attribution: '&copy; OpenStreetMap contributors',
         }).addTo(map)
         mapRef.current = map
         rangeLayerRef.current = L.layerGroup().addTo(map)
         layerRef.current = L.layerGroup().addTo(map)
+        stopResize = attachMapResizeObserver(containerRef.current, map)
         setReady(true)
       })
       .catch(() => !cancelled && setFailed(true))
 
     return () => {
       cancelled = true
+      stopResize()
       markersRef.current.clear()
       mapRef.current?.remove()
       mapRef.current = null
@@ -86,23 +93,29 @@ export default function DriverMapCanvas({
     if (prevScopeRef.current === scope) return
     prevScopeRef.current = scope
     const map = mapRef.current
-    const { x: width } = map.getSize()
-    const desktop = width >= 768
-    if (scope === 'tn') {
-      map.fitBounds(
-        [
-          [8.05, 76.2],
-          [13.35, 80.45],
-        ],
-        {
-          paddingTopLeft: [desktop ? Math.min(540, width * 0.45) : 16, 72],
-          paddingBottomRight: [24, 24],
-          maxZoom: 8,
-        }
-      )
-    } else {
-      map.setView([origin.lat, origin.lng], 13)
-    }
+    const raf = requestAnimationFrame(() => {
+      if (!mapRef.current) return
+      map.invalidateSize({ animate: false, pan: false })
+      const { x: width } = map.getSize()
+      const desktop = width >= 768
+      if (scope === 'tn') {
+        map.fitBounds(
+          [
+            [8.05, 76.2],
+            [13.35, 80.45],
+          ],
+          {
+            paddingTopLeft: [desktop ? Math.min(540, width * 0.45) : 16, 72],
+            paddingBottomRight: [24, 24],
+            maxZoom: 8,
+            animate: false,
+          }
+        )
+      } else {
+        map.setView([origin.lat, origin.lng], 13, { animate: false })
+      }
+    })
+    return () => cancelAnimationFrame(raf)
   }, [ready, scope, origin.lat, origin.lng])
 
   // Rebuild markers only when the visible chargers list changes (avoid DOM thrash on pin selection).
@@ -175,6 +188,18 @@ export default function DriverMapCanvas({
       }).addTo(rangeLayerRef.current)
     }
 
+    if (userLocation?.lat != null && userLocation?.lng != null) {
+      L.circleMarker([userLocation.lat, userLocation.lng], {
+        radius: 8,
+        color: '#FFFFFF',
+        weight: 3,
+        fillColor: '#2563EB',
+        fillOpacity: 1,
+      })
+        .bindTooltip('Your current location', { direction: 'top', offset: [0, -8] })
+        .addTo(rangeLayerRef.current)
+    }
+
     if (scope === 'tn' && selectionTick === 0) return
 
     const map = mapRef.current
@@ -185,7 +210,7 @@ export default function DriverMapCanvas({
       paddingBottomRight: [0, desktop ? 0 : height * 0.55],
       maxZoom: Math.max(map.getZoom(), scope === 'tn' ? 9 : 13),
     })
-  }, [ready, selectedId, chargers, rangeKm, scope, selectionTick])
+  }, [ready, selectedId, chargers, rangeKm, scope, selectionTick, userLocation])
 
   return (
     <div className="driver-map absolute inset-0">

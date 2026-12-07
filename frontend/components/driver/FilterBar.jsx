@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Banknote, Compass, MapPin, Plug, Search, SlidersHorizontal, Zap } from 'lucide-react'
+import { Banknote, Compass, LocateFixed, MapPin, Plug, Search, SlidersHorizontal, Zap } from 'lucide-react'
 
 export const FILTERS = [
   { key: 'all', label: 'All Speeds', Icon: Zap },
@@ -22,6 +22,8 @@ export default function FilterBar({
   onFilterChange,
   scope = 'tn',
   onScopeChange,
+  onLocate,
+  locating = false,
 }) {
   const [showPills, setShowPills] = useState(true)
 
@@ -37,6 +39,19 @@ export default function FilterBar({
           aria-label="Search nearby address or charger"
           className="h-full min-w-0 flex-1 border-0 bg-transparent text-[16px] text-[#141D23] outline-none placeholder:text-[#77767B]"
         />
+        {onLocate && (
+          <button
+            type="button"
+            onClick={onLocate}
+            disabled={locating}
+            aria-label="Use my current location"
+            title="Use my current location"
+            className="flex h-10 shrink-0 items-center gap-1.5 rounded-[8px] bg-[#ECF5FE] px-2.5 text-[12px] font-semibold text-[#006E2A] hover:bg-[#DCE8F4] disabled:opacity-60"
+          >
+            <LocateFixed size={16} className={locating ? 'animate-pulse' : ''} aria-hidden="true" />
+            <span className="hidden sm:inline">{locating ? 'Locating…' : 'Near Me'}</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setShowPills((v) => !v)}

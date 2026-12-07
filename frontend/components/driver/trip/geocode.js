@@ -144,3 +144,39 @@ export async function reverseGeocode(lat, lng, { signal } = {}) {
   }
   return { name: 'Current location', label: 'Current location', lat, lng }
 }
+
+/**
+ * Resolve current device GPS coordinates with automatic fallback from
+ * high-accuracy GPS to network/Wi-Fi positioning on timeout/unavailable.
+ */
+export function getDeviceLocation() {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return Promise.reject(new Error('This browser cannot share your current location.'))
+  }
+
+  const readOnce = (options) =>
+    new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) =>
+          resolve({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            heading: Number.isFinite(pos.coords.heading) ? pos.coords.heading : null,
+            speed: Number.isFinite(pos.coords.speed) ? pos.coords.speed : null,
+            accuracy: pos.coords.accuracy ?? null,
+            timestamp: pos.timestamp || Date.now(),
+          }),
+        reject,
+        options
+      )
+    })
+
+  return readOnce({ enableHighAccuracy: true, timeout: 7000, maximumAge: 15000 }).catch((err) => {
+    if (err?.code === 1) {
+      throw new Error('Location permission was denied. Allow location access or type a city.')
+    }
+    return readOnce({ enableHighAccuracy: false, timeout: 9000, maximumAge: 60000 }).catch(() => {
+      throw new Error('Could not detect your current location. Check GPS or type a city.')
+    })
+  })
+}

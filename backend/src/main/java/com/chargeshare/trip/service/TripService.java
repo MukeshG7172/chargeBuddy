@@ -3,12 +3,17 @@ package com.chargeshare.trip.service;
 import com.chargeshare.charger.entity.Charger;
 import com.chargeshare.charger.entity.ChargerStatus;
 import com.chargeshare.charger.repository.ChargerRepository;
+import com.chargeshare.exception.ApiException;
 import com.chargeshare.trip.dto.CorridorRouteDTO;
+import com.chargeshare.trip.dto.NavigationStepDTO;
+import com.chargeshare.trip.dto.RouteCoordinateDTO;
 import com.chargeshare.trip.dto.TripPlanRequestDTO;
 import com.chargeshare.trip.dto.TripPlanResponseDTO;
 import com.chargeshare.trip.dto.TripWaypointDTO;
-import lombok.RequiredArgsConstructor;
+import com.chargeshare.trip.planner.OsrmRouteProvider;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -17,10 +22,20 @@ import java.util.*;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class TripService {
 
     private final ChargerRepository chargerRepository;
+    private final OsrmRouteProvider osrmRouteProvider;
+
+    public TripService(ChargerRepository chargerRepository) {
+        this(chargerRepository, null);
+    }
+
+    @Autowired
+    public TripService(ChargerRepository chargerRepository, OsrmRouteProvider osrmRouteProvider) {
+        this.chargerRepository = chargerRepository;
+        this.osrmRouteProvider = osrmRouteProvider;
+    }
 
     private static final Map<String, double[]> CITY_COORDINATES = Map.ofEntries(
             Map.entry("chennai", new double[]{13.0827, 80.2707}),
@@ -105,11 +120,15 @@ public class TripService {
      * Supports both pre-configured corridors and custom source/destination routes.
      */
     public TripPlanResponseDTO planTrip(TripPlanRequestDTO request) {
+        validateCoordinatePair(request.getOriginLatitude(), request.getOriginLongitude(), "Source");
+        validateCoordinatePair(request.getDestinationLatitude(), request.getDestinationLongitude(), "Destination");
+
         CorridorRouteDTO corridor;
         boolean hasCustomOriginDest = (request.getCustomOrigin() != null && !request.getCustomOrigin().isBlank()) &&
                                       (request.getCustomDestination() != null && !request.getCustomDestination().isBlank());
+        boolean hasExplicitCoords = request.getOriginLatitude() != null && request.getDestinationLatitude() != null;
 
-        if (hasCustomOriginDest || "custom".equalsIgnoreCase(request.getCorridorId())) {
+        if (hasCustomOriginDest || hasExplicitCoords || "custom".equalsIgnoreCase(request.getCorridorId())) {
             corridor = buildCustomCorridor(request);
         } else {
             String corridorId = (request.getCorridorId() != null && !request.getCorridorId().isBlank())
@@ -117,6 +136,7 @@ public class TripService {
                     : "chennai-bengaluru";
             corridor = getCorridorById(corridorId)
                     .orElseGet(this::buildChennaiBengaluruCorridor);
+            corridor = enrichPredefinedCorridorWithOsrm(corridor);
         }
 
         double batteryCapacity = (request.getBatteryCapacityKwh() != null && request.getBatteryCapacityKwh() > 0)
@@ -249,8 +269,10 @@ public class TripService {
             simulatedWaypoints.add(wp);
         }
 
-        // Drive time estimation assuming average 60 km/h highway speed + tolls/traffic
-        int drivingMinutes = (int) Math.round((corridor.getTotalDistanceKm() / 60.0) * 60.0);
+        // Prefer OSRM road duration when available; otherwise estimate at 60 km/h
+        int drivingMinutes = (corridor.getTotalDurationMinutes() != null && corridor.getTotalDurationMinutes() > 0)
+                ? corridor.getTotalDurationMinutes()
+                : (int) Math.round((corridor.getTotalDistanceKm() / 60.0) * 60.0);
         int totalTripMinutes = drivingMinutes + totalChargingMinutes;
 
         double finalArrivalSoc = simulatedWaypoints.isEmpty() ? 0.0 : simulatedWaypoints.get(simulatedWaypoints.size() - 1).getArrivalSocPercent();
@@ -273,6 +295,7 @@ public class TripService {
                 .origin(corridor.getOrigin())
                 .destination(corridor.getDestination())
                 .totalDistanceKm(corridor.getTotalDistanceKm())
+                .estimatedDriveTimeMinutes(drivingMinutes)
                 .estimatedTravelTimeMinutes(totalTripMinutes)
                 .totalChargingTimeMinutes(totalChargingMinutes)
                 .initialSocPercent(roundOneDecimal(startSoc))
@@ -281,6 +304,11 @@ public class TripService {
                 .estimatedChargingCost(totalChargingCost.setScale(2, RoundingMode.HALF_UP))
                 .isFeasibleWithoutStranding(isFeasible)
                 .advice(advice)
+                .routeSource(corridor.getRouteSource() != null ? corridor.getRouteSource() : "FALLBACK")
+                .routeNotice(corridor.getRouteNotice())
+                .encodedPolyline(corridor.getEncodedPolyline())
+                .routeGeometry(corridor.getRouteGeometry() != null ? corridor.getRouteGeometry() : Collections.emptyList())
+                .navigationSteps(corridor.getNavigationSteps() != null ? corridor.getNavigationSteps() : Collections.emptyList())
                 .itinerary(simulatedWaypoints)
                 .build();
     }
@@ -614,56 +642,94 @@ public class TripService {
 
         String originLower = origin.toLowerCase();
         String destLower = destination.toLowerCase();
+        boolean hasExplicitCoords = request.getOriginLatitude() != null && request.getDestinationLatitude() != null;
 
-        // 1. Check if user requested predefined corridor
-        if (originLower.contains("chennai") && (destLower.contains("bengaluru") || destLower.contains("bangalore"))) {
-            return buildChennaiBengaluruCorridor();
-        }
-        if (originLower.contains("chennai") && (destLower.contains("pondicherry") || destLower.contains("puducherry"))) {
-            return buildChennaiPondicherryCorridor();
-        }
-        if (originLower.contains("chennai") && destLower.contains("coimbatore")) {
-            return buildChennaiCoimbatoreCorridor();
+        // 1. Check if user requested predefined corridor (when explicit map coordinates weren't supplied)
+        if (!hasExplicitCoords) {
+            if (originLower.contains("chennai") && (destLower.contains("bengaluru") || destLower.contains("bangalore"))) {
+                return enrichPredefinedCorridorWithOsrm(buildChennaiBengaluruCorridor());
+            }
+            if (originLower.contains("chennai") && (destLower.contains("pondicherry") || destLower.contains("puducherry"))) {
+                return enrichPredefinedCorridorWithOsrm(buildChennaiPondicherryCorridor());
+            }
+            if (originLower.contains("chennai") && destLower.contains("coimbatore")) {
+                return enrichPredefinedCorridorWithOsrm(buildChennaiCoimbatoreCorridor());
+            }
+
+            // 2. Check if user requested reverse of predefined corridor
+            if ((originLower.contains("bengaluru") || originLower.contains("bangalore")) && destLower.contains("chennai")) {
+                return enrichPredefinedCorridorWithOsrm(reverseCorridor(buildChennaiBengaluruCorridor()));
+            }
+            if ((originLower.contains("pondicherry") || originLower.contains("puducherry")) && destLower.contains("chennai")) {
+                return enrichPredefinedCorridorWithOsrm(reverseCorridor(buildChennaiPondicherryCorridor()));
+            }
+            if (originLower.contains("coimbatore") && destLower.contains("chennai")) {
+                return enrichPredefinedCorridorWithOsrm(reverseCorridor(buildChennaiCoimbatoreCorridor()));
+            }
         }
 
-        // 2. Check if user requested reverse of predefined corridor
-        if ((originLower.contains("bengaluru") || originLower.contains("bangalore")) && destLower.contains("chennai")) {
-            return reverseCorridor(buildChennaiBengaluruCorridor());
-        }
-        if ((originLower.contains("pondicherry") || originLower.contains("puducherry")) && destLower.contains("chennai")) {
-            return reverseCorridor(buildChennaiPondicherryCorridor());
-        }
-        if (originLower.contains("coimbatore") && destLower.contains("chennai")) {
-            return reverseCorridor(buildChennaiCoimbatoreCorridor());
+        // Resolve source & destination coordinates
+        double[] c1 = (request.getOriginLatitude() != null && request.getOriginLongitude() != null)
+                ? new double[]{request.getOriginLatitude(), request.getOriginLongitude()}
+                : findCityCoordinates(origin);
+
+        double[] c2 = (request.getDestinationLatitude() != null && request.getDestinationLongitude() != null)
+                ? new double[]{request.getDestinationLatitude(), request.getDestinationLongitude()}
+                : findCityCoordinates(destination);
+
+        if (c1 == null && c2 == null && (request.getCustomDistanceKm() == null || request.getCustomDistanceKm() <= 0)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Could not resolve coordinates for source and destination.");
         }
 
-        // Calculate or determine total distance
+        OsrmRouteProvider.OsrmRouteResult osrmResult = null;
+        if (osrmRouteProvider != null && c1 != null && c2 != null) {
+            osrmResult = osrmRouteProvider.getRoute(c1[0], c1[1], c2[0], c2[1]);
+        }
+
+        boolean hasCustomDistance = request.getCustomDistanceKm() != null && request.getCustomDistanceKm() > 0;
         double totalDistanceKm;
-        double[] c1;
-        if (request.getOriginLatitude() != null && request.getOriginLongitude() != null) {
-            c1 = new double[]{request.getOriginLatitude(), request.getOriginLongitude()};
-        } else {
-            c1 = findCityCoordinates(origin);
-        }
+        int totalDuration;
+        String routeSource;
+        String routeNotice;
+        List<RouteCoordinateDTO> routeGeometry = Collections.emptyList();
+        List<NavigationStepDTO> navigationSteps = Collections.emptyList();
+        String encodedPolyline = null;
 
-        double[] c2;
-        if (request.getDestinationLatitude() != null && request.getDestinationLongitude() != null) {
-            c2 = new double[]{request.getDestinationLatitude(), request.getDestinationLongitude()};
+        if (osrmResult != null && osrmResult.isOk()) {
+            totalDistanceKm = hasCustomDistance
+                    ? roundOneDecimal(request.getCustomDistanceKm())
+                    : osrmResult.getDistanceKm();
+            totalDuration = hasCustomDistance
+                    ? (int) Math.round((totalDistanceKm / 60.0) * 60.0)
+                    : osrmResult.getDurationMinutes();
+            routeSource = "OSRM";
+            routeNotice = osrmResult.getMessage();
+            encodedPolyline = osrmResult.getEncodedPolyline();
+            routeGeometry = osrmResult.getGeometry();
+            navigationSteps = osrmResult.getSteps();
         } else {
-            c2 = findCityCoordinates(destination);
-        }
-
-        if (request.getCustomDistanceKm() != null && request.getCustomDistanceKm() > 0) {
-            totalDistanceKm = roundOneDecimal(request.getCustomDistanceKm());
-        } else if (c1 != null && c2 != null) {
-            // Road distance circuity multiplier ~1.25x straight line
-            totalDistanceKm = roundOneDecimal(calculateHaversineDistanceKm(c1[0], c1[1], c2[0], c2[1]) * 1.25);
-        } else {
-            totalDistanceKm = 300.0; // Sensible default highway distance
+            if (hasCustomDistance) {
+                totalDistanceKm = roundOneDecimal(request.getCustomDistanceKm());
+            } else if (c1 != null && c2 != null) {
+                // Road distance circuity multiplier ~1.25x straight line
+                totalDistanceKm = roundOneDecimal(calculateHaversineDistanceKm(c1[0], c1[1], c2[0], c2[1]) * 1.25);
+            } else {
+                totalDistanceKm = 300.0;
+            }
+            totalDuration = (int) Math.round((totalDistanceKm / 60.0) * 60.0);
+            routeSource = "FALLBACK";
+            routeNotice = (osrmResult != null && osrmResult.getMessage() != null)
+                    ? osrmResult.getMessage() + " Showing estimated corridor route."
+                    : "Estimated highway corridor (OSRM route unavailable).";
+            if (c1 != null && c2 != null) {
+                routeGeometry = List.of(
+                        new RouteCoordinateDTO(roundCoordinate(c1[0]), roundCoordinate(c1[1])),
+                        new RouteCoordinateDTO(roundCoordinate(c2[0]), roundCoordinate(c2[1]))
+                );
+            }
         }
 
         int stopsCount = Math.max(1, (int) Math.round(totalDistanceKm / 40.0));
-        int totalDuration = (int) Math.round((totalDistanceKm / 60.0) * 60.0);
 
         List<TripWaypointDTO> waypoints = new ArrayList<>();
 
@@ -678,7 +744,11 @@ public class TripService {
                 .amenities("Departure Hub & Navigation Start")
                 .build());
 
-        // Intermediate Hops
+        // Intermediate Hops (sampled directly along OSRM road polyline when available)
+        List<double[]> sampledPoints = (osrmResult != null && osrmResult.isOk() && routeGeometry.size() >= 2)
+                ? sampleAlongGeometry(routeGeometry, stopsCount)
+                : Collections.emptyList();
+
         double prevDist = 0.0;
         double latStep = (c1 != null && c2 != null) ? (c2[0] - c1[0]) / (stopsCount + 1) : 0.0;
         double lngStep = (c1 != null && c2 != null) ? (c2[1] - c1[1]) / (stopsCount + 1) : 0.0;
@@ -688,8 +758,16 @@ public class TripService {
             double hop = roundOneDecimal(currentDist - prevDist);
             prevDist = currentDist;
 
-            double wpLat = (c1 != null) ? roundCoordinate(c1[0] + latStep * i) : 0.0;
-            double wpLng = (c1 != null) ? roundCoordinate(c1[1] + lngStep * i) : 0.0;
+            double wpLat;
+            double wpLng;
+            if (sampledPoints.size() >= stopsCount) {
+                double[] pt = sampledPoints.get(i - 1);
+                wpLat = roundCoordinate(pt[0]);
+                wpLng = roundCoordinate(pt[1]);
+            } else {
+                wpLat = (c1 != null) ? roundCoordinate(c1[0] + latStep * i) : 0.0;
+                wpLng = (c1 != null) ? roundCoordinate(c1[1] + lngStep * i) : 0.0;
+            }
 
             String nearbyHub = findNearbyCity(wpLat, wpLng);
             String waypointName = (nearbyHub != null && !nearbyHub.equalsIgnoreCase(origin) && !nearbyHub.equalsIgnoreCase(destination))
@@ -733,13 +811,80 @@ public class TripService {
                 .title(origin + " to " + destination)
                 .origin(origin)
                 .destination(destination)
-                .highwayCode("NH EXPRESS")
+                .highwayCode("OSRM".equals(routeSource) ? "ROAD NETWORK" : "NH EXPRESS")
                 .totalDistanceKm(totalDistanceKm)
                 .totalDurationMinutes(totalDuration)
                 .recommendedStopsCount(stopsCount)
                 .elevationGainMeters(180)
                 .waypoints(waypoints)
+                .routeSource(routeSource)
+                .routeNotice(routeNotice)
+                .encodedPolyline(encodedPolyline)
+                .routeGeometry(routeGeometry)
+                .navigationSteps(navigationSteps)
                 .build();
+    }
+
+    private CorridorRouteDTO enrichPredefinedCorridorWithOsrm(CorridorRouteDTO corridor) {
+        if (osrmRouteProvider == null || corridor.getWaypoints() == null || corridor.getWaypoints().size() < 2) {
+            return corridor;
+        }
+        TripWaypointDTO first = corridor.getWaypoints().get(0);
+        TripWaypointDTO last = corridor.getWaypoints().get(corridor.getWaypoints().size() - 1);
+        if (first.getLatitude() == null || first.getLongitude() == null || last.getLatitude() == null || last.getLongitude() == null) {
+            return corridor;
+        }
+        OsrmRouteProvider.OsrmRouteResult res = osrmRouteProvider.getRoute(
+                first.getLatitude(), first.getLongitude(), last.getLatitude(), last.getLongitude()
+        );
+        if (res.isOk()) {
+            corridor.setRouteSource("OSRM");
+            corridor.setRouteNotice(res.getMessage());
+            corridor.setEncodedPolyline(res.getEncodedPolyline());
+            corridor.setRouteGeometry(res.getGeometry());
+            corridor.setNavigationSteps(res.getSteps());
+        } else {
+            corridor.setRouteSource("FALLBACK");
+            corridor.setRouteNotice(res.getMessage());
+        }
+        return corridor;
+    }
+
+    private List<double[]> sampleAlongGeometry(List<RouteCoordinateDTO> geometry, int stopsCount) {
+        if (geometry == null || geometry.size() < 2 || stopsCount <= 0) {
+            return Collections.emptyList();
+        }
+        double[] cumulative = new double[geometry.size()];
+        for (int i = 1; i < geometry.size(); i++) {
+            RouteCoordinateDTO prev = geometry.get(i - 1);
+            RouteCoordinateDTO curr = geometry.get(i);
+            cumulative[i] = cumulative[i - 1] + calculateHaversineDistanceKm(
+                    prev.getLat(), prev.getLng(), curr.getLat(), curr.getLng()
+            );
+        }
+        double totalRoad = cumulative[geometry.size() - 1];
+        if (totalRoad <= 0.0) {
+            return Collections.emptyList();
+        }
+
+        List<double[]> sampled = new ArrayList<>(stopsCount);
+        int cursor = 0;
+        for (int i = 1; i <= stopsCount; i++) {
+            double target = (totalRoad / (stopsCount + 1)) * i;
+            while (cursor < geometry.size() - 1 && cumulative[cursor] < target) {
+                cursor++;
+            }
+            RouteCoordinateDTO pt = geometry.get(cursor);
+            sampled.add(new double[]{pt.getLat(), pt.getLng()});
+        }
+        return sampled;
+    }
+
+    private void validateCoordinatePair(Double lat, Double lng, String label) {
+        if (lat == null && lng == null) return;
+        if (lat == null || lng == null || !OsrmRouteProvider.isValidCoordinate(lat, lng)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, label + " coordinates are invalid. Provide latitude in [-90, 90] and longitude in [-180, 180].");
+        }
     }
 
     private CorridorRouteDTO reverseCorridor(CorridorRouteDTO original) {

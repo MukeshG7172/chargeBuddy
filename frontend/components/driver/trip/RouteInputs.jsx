@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { LocateFixed, MapPin, X } from 'lucide-react'
+import { ArrowUpDown, LocateFixed, MapPin, X } from 'lucide-react'
 import { Spinner } from '@/components/common/ui'
 import { searchPlaces } from './geocode'
 
@@ -12,6 +12,8 @@ function PlaceAutocomplete({
   value,
   onChange,
   onSelect,
+  onQuickLocate,
+  locating = false,
   error,
   dotColor,
   trailing,
@@ -143,7 +145,7 @@ function PlaceAutocomplete({
             value={value}
             onChange={(event) => onChange(event.target.value)}
             onFocus={() => {
-              if (suggestions.length > 0) setOpen(true)
+              if (suggestions.length > 0 || onQuickLocate) setOpen(true)
             }}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
@@ -170,13 +172,31 @@ function PlaceAutocomplete({
         )}
       </div>
 
-      {open && suggestions.length > 0 && (
+      {open && (suggestions.length > 0 || onQuickLocate) && (
         <ul
           id={listboxId}
           role="listbox"
           aria-label={`${label} suggestions`}
           className="absolute top-full right-0 left-0 z-40 mt-1.5 max-h-64 overflow-y-auto rounded-[14px] border border-[#E5E7EB] bg-white p-1.5 shadow-[0_12px_32px_rgba(15,15,17,0.14)]"
         >
+          {onQuickLocate && (
+            <li
+              role="option"
+              aria-selected={false}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setOpen(false)
+                onQuickLocate()
+              }}
+              className="mb-1 flex cursor-pointer items-center gap-3 rounded-[10px] bg-[#ECF5FE]/70 px-3 py-2.5 text-[#006E2A] transition-colors hover:bg-[#ECF5FE]"
+            >
+              {locating ? <Spinner /> : <LocateFixed size={17} className="shrink-0" aria-hidden="true" />}
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-semibold">Use current location</span>
+                <span className="block text-[12px] text-[#4B5563]">Detect GPS &amp; set starting point</span>
+              </span>
+            </li>
+          )}
           {suggestions.map((item, idx) => {
             const active = idx === activeIndex
             return (
@@ -220,6 +240,7 @@ export default function RouteInputs({
   onOriginSelect,
   onDestinationChange,
   onDestinationSelect,
+  onSwap,
   onLocate,
   locating,
   errors,
@@ -230,6 +251,18 @@ export default function RouteInputs({
         <line x1="1" y1="0" x2="1" y2="100%" stroke="#C4C7CC" strokeWidth="2" strokeDasharray="6 5" />
       </svg>
 
+      {onSwap && (
+        <button
+          type="button"
+          onClick={onSwap}
+          aria-label="Swap starting point and destination"
+          title="Swap starting point and destination"
+          className="absolute top-1/2 right-3 z-20 flex size-9 -translate-y-1/2 items-center justify-center rounded-full border border-solid border-[#E5E7EB] bg-white text-[#141D23] shadow-[0_2px_8px_rgba(15,15,17,0.12)] transition-transform hover:scale-105 hover:bg-[#ECF5FE]"
+        >
+          <ArrowUpDown size={16} aria-hidden="true" />
+        </button>
+      )}
+
       <PlaceAutocomplete
         id="trip-origin"
         label="Starting Point"
@@ -237,6 +270,8 @@ export default function RouteInputs({
         value={origin}
         onChange={onOriginChange}
         onSelect={onOriginSelect}
+        onQuickLocate={onLocate}
+        locating={locating}
         error={errors.origin}
         dotColor="#006E2A"
         trailing={
@@ -246,9 +281,10 @@ export default function RouteInputs({
             disabled={locating}
             aria-label="Use my current location"
             title="Use my current location"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full text-[#006E2A] hover:bg-[#ECF5FE]"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#ECF5FE] px-3 text-[12px] font-semibold text-[#006E2A] transition-colors hover:bg-[#DCE8F4] disabled:opacity-60"
           >
-            {locating ? <Spinner /> : <LocateFixed size={18} aria-hidden="true" />}
+            {locating ? <Spinner /> : <LocateFixed size={15} aria-hidden="true" />}
+            <span className="hidden sm:inline">{locating ? 'Locating…' : 'Current'}</span>
           </button>
         }
       />
