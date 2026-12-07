@@ -8,11 +8,13 @@ import {
   CircleCheck,
   Copy,
   CreditCard,
+  ExternalLink,
   Loader2,
   Phone,
   ShieldCheck,
   Zap,
 } from 'lucide-react'
+import QrCodeSvg from '@/components/common/QrCodeSvg'
 
 const CARD_SHADOW = 'shadow-[0_8px_10px_-6px_rgba(0,0,0,0.1),0_20px_25px_-5px_rgba(0,0,0,0.1)]'
 const OTP_LENGTH = 6
@@ -222,46 +224,104 @@ export function TelemetryCard({ deliveredKwh, targetKwh, timeLeft, speedKw, cost
   )
 }
 
-/** Decorative code from the design. It does not encode a payment link. */
-function SimulatedQr() {
-  return (
-    <svg viewBox="234 552.562 100 100" className="size-[100px]" shapeRendering="crispEdges" aria-hidden="true">
-      <path
-        fill="#141D23"
-        d="M234 552.562h40v40h-40zM244 562.562v20h20v-20zM294 552.562h40v40h-40zM304 562.562v20h20v-20zM234 612.562h40v40h-40zM244 622.562v20h20v-20zM314 612.562v20h20v-20zM294 632.562h10v20h-10zM324 632.562h10v20h-10zM294 602.562h10v10h-10zM314 602.562h20v10h-20zM284 552.562h10v20h-10zM284 582.562h10v20h-10zM274 602.562h10v20h-10zM284 632.562h10v20h-10z"
-      />
-    </svg>
-  )
-}
-
-export function UpiPaymentCard({ upiId, amount, paid, canPay = true, reference, busy, error, lockedReason, onPay }) {
+export function UpiPaymentCard({
+  upiId,
+  upiUri = '',
+  qrPayload = '',
+  qrImageUrl = '',
+  qrId = '',
+  amount,
+  paid,
+  canPay = true,
+  reference,
+  busy,
+  busyMode = '',
+  error,
+  lockedReason,
+  onRazorpayPay,
+  onSimulatePay,
+  onPay,
+}) {
+  const [copiedUpi, setCopiedUpi] = useState(false)
   const showPayButton = !paid && canPay && !lockedReason
+  const handlePrimaryRazorpay = onRazorpayPay || onPay
+  const isRazorpayBusy = busy && busyMode !== 'simulate'
+  const isSimulateBusy = busy && busyMode === 'simulate'
+
+  const effectiveQrValue =
+    qrPayload ||
+    upiUri ||
+    (upiId && amount != null
+      ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=ChargeBuddy&am=${Number(amount).toFixed(2)}&cu=INR`
+      : upiId
+        ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=ChargeBuddy&cu=INR`
+        : 'upi://pay?pa=chargebuddy@razorpay&pn=ChargeBuddy&cu=INR')
+
+  const copyUpi = async () => {
+    if (!upiId) return
+    try {
+      await navigator.clipboard.writeText(upiId)
+      setCopiedUpi(true)
+      setTimeout(() => setCopiedUpi(false), 2000)
+    } catch {
+      // Clipboard blocked
+    }
+  }
+
   return (
     <section
       aria-label="Razorpay and UPI payment"
       className={`flex flex-col gap-6 rounded-[16px] bg-white p-6 md:flex-row md:gap-8 ${CARD_SHADOW}`}
     >
-      <div className="flex size-[200px] shrink-0 flex-col items-center justify-center gap-3 self-center rounded-[16px] bg-[#ECF5FE] shadow-[inset_0_2px_4px_rgba(0,0,0,0.05)] md:self-start">
-        <div className="flex size-36 items-center justify-center rounded-[12px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
-          <SimulatedQr />
+      <div className="flex w-[200px] shrink-0 flex-col items-center justify-center gap-2.5 self-center rounded-[16px] bg-[#ECF5FE] p-4 shadow-[inset_0_2px_4px_rgba(0,0,0,0.05)] md:self-start">
+        <div className="flex size-[152px] items-center justify-center rounded-[12px] bg-white p-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.05)]">
+          <QrCodeSvg
+            value={effectiveQrValue}
+            imageUrl={qrImageUrl}
+            size={132}
+            label={`QR Code to pay ${formatRupees(amount)}`}
+          />
         </div>
-        <p className="text-[12px] text-[#47464A]">Scan to Pay Securely</p>
+        <p className="text-center text-[11px] font-semibold text-[#141D23]">
+          {qrId ? `Razorpay QR · ${qrId}` : 'Scan to Pay via UPI'}
+        </p>
+        {upiUri && showPayButton && (
+          <a
+            href={upiUri}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#006E2A] no-underline hover:underline print:hidden"
+          >
+            Open UPI App
+            <ExternalLink size={11} aria-hidden="true" />
+          </a>
+        )}
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col justify-center">
         <h2 className="flex items-center gap-2 text-[18px] font-semibold">
           <Banknote size={20} className="text-[#006E2A]" aria-hidden="true" />
-          Razorpay &amp; UPI Payment
+          Razorpay &amp; UPI QR Payment
         </h2>
         <p className="mt-1 text-[14px] text-[#47464A]">
-          Pay online using Razorpay (Cards, UPI, NetBanking) or simulate instant payment settlement.
+          Scan the UPI QR code directly, pay via Razorpay Checkout (Cards, UPI, NetBanking), or simulate settlement in test mode.
         </p>
 
         <div className="mt-4 flex min-h-8 flex-wrap items-center justify-between gap-2 rounded-[8px] bg-[#E6EFF8] px-2.5 py-1.5">
           <code className="min-w-0 font-mono text-[12px] break-all text-[#47464A]">
-            {upiId || 'UPI / Razorpay order is issued on payment'}
+            {upiId || 'UPI / Razorpay QR loads when session ends'}
           </code>
-          <span className="text-[12px] font-semibold text-[#006E2A]">Razorpay · GPay / PhonePe / Cards</span>
+          <div className="flex items-center gap-2">
+            {upiId && (
+              <button
+                type="button"
+                onClick={copyUpi}
+                className="inline-flex items-center gap-1 rounded-[6px] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#141D23] hover:bg-[#F8FAFC]"
+              >
+                {copiedUpi ? <Check size={11} className="text-[#006E2A]" /> : <Copy size={11} />}
+                {copiedUpi ? 'Copied' : 'Copy'}
+              </button>
+            )}
+            <span className="text-[12px] font-semibold text-[#006E2A]">Razorpay · GPay / PhonePe / Cards</span>
+          </div>
         </div>
 
         {error && (
@@ -279,19 +339,39 @@ export function UpiPaymentCard({ upiId, amount, paid, canPay = true, reference, 
             {reference && <p className="text-[12px] break-all text-[#47464A]">Ref: {reference}</p>}
           </div>
         ) : showPayButton ? (
-          <button
-            type="button"
-            onClick={onPay}
-            disabled={busy}
-            className="mt-4 flex h-14 w-full items-center justify-center gap-2 rounded-[12px] bg-[#00C853] text-[16px] font-semibold text-white shadow-[0_4px_6px_-4px_rgba(0,200,83,0.2),0_10px_15px_-3px_rgba(0,200,83,0.2)] disabled:cursor-not-allowed disabled:opacity-50 print:hidden"
-          >
-            {busy ? (
-              <Loader2 size={18} className="cb-spin" aria-hidden="true" />
-            ) : (
-              <CircleCheck size={18} aria-hidden="true" />
+          <div className="mt-4 flex flex-col gap-2.5 print:hidden">
+            {handlePrimaryRazorpay && (
+              <button
+                type="button"
+                onClick={handlePrimaryRazorpay}
+                disabled={busy}
+                className="flex h-[52px] w-full items-center justify-center gap-2 rounded-[12px] bg-[#0F0F11] text-[15px] font-semibold text-white shadow-[0_4px_12px_rgba(15,15,17,0.18)] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isRazorpayBusy ? (
+                  <Loader2 size={18} className="cb-spin" aria-hidden="true" />
+                ) : (
+                  <CreditCard size={18} aria-hidden="true" />
+                )}
+                {isRazorpayBusy ? 'Opening Razorpay Checkout…' : `Pay with Razorpay (${formatRupees(amount)})`}
+              </button>
             )}
-            {busy ? 'Processing Payment…' : 'Simulate UPI Payment Success'}
-          </button>
+
+            {onSimulatePay && (
+              <button
+                type="button"
+                onClick={onSimulatePay}
+                disabled={busy}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-[12px] bg-[#00C853] text-[15px] font-semibold text-white shadow-[0_4px_6px_-4px_rgba(0,200,83,0.2),0_10px_15px_-3px_rgba(0,200,83,0.2)] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {isSimulateBusy ? (
+                  <Loader2 size={18} className="cb-spin" aria-hidden="true" />
+                ) : (
+                  <CircleCheck size={18} aria-hidden="true" />
+                )}
+                {isSimulateBusy ? 'Processing Payment…' : 'Simulate UPI Payment Success'}
+              </button>
+            )}
+          </div>
         ) : (
           <div role="status" className="mt-4 rounded-[12px] bg-[#ECF5FE] px-4 py-3 text-center text-[13px] font-medium text-[#47464A]">
             {lockedReason || 'Payment unlocks once your charging session ends.'}
@@ -303,6 +383,7 @@ export function UpiPaymentCard({ upiId, amount, paid, canPay = true, reference, 
 }
 
 export function BookingDetailsCard({ booking, slot, children }) {
+  const hostPhone = booking.hostPhone === '+91 98765 12345' ? '04447818054' : booking.hostPhone
   const vehicle = [booking.vehicleMakeModel, booking.vehicleRegNumber && `(${booking.vehicleRegNumber})`]
     .filter(Boolean)
     .join(' ')
@@ -328,13 +409,13 @@ export function BookingDetailsCard({ booking, slot, children }) {
     <section aria-label="Booking details" className={`rounded-[16px] bg-white p-6 ${CARD_SHADOW}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-[18px] font-semibold">Booking Details</h2>
-        {booking.hostPhone && (
+        {hostPhone && (
           <a
-            href={`tel:${booking.hostPhone.replace(/\s/g, '')}`}
+            href={`tel:${hostPhone.replace(/\s/g, '')}`}
             className="flex items-center gap-2 text-[13px] font-semibold text-[#006E2A] no-underline"
           >
             <Phone size={14} aria-hidden="true" />
-            Call Host: {booking.hostPhone}
+            Call Host: {hostPhone}
           </a>
         )}
       </div>

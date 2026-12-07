@@ -26,6 +26,7 @@ import { apiGet, apiPost } from '@/lib/api'
 import { openRazorpayCheckout } from '@/lib/razorpay'
 import { useAuth } from '@/context/AuthContext'
 import useTicketBooking from '@/components/ticket/useTicketBooking'
+import QrCodeSvg from '@/components/common/QrCodeSvg'
 
 export default function DriverPaymentView() {
   const router = useRouter()
@@ -552,65 +553,33 @@ export default function DriverPaymentView() {
               textAlign: 'center',
             }}
           >
-            {/* SVG Dynamic QR Graphic */}
+            {/* Real Scannable Razorpay / UPI QR Graphic */}
             <div
               style={{
-                width: '180px',
-                height: '180px',
-                background: '#F9F8F6',
-                borderRadius: '8px',
+                width: '188px',
+                height: '188px',
+                background: '#FFFFFF',
+                borderRadius: '10px',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 position: 'relative',
                 overflow: 'hidden',
                 border: '1px solid #ECE7DF',
+                padding: '6px',
               }}
             >
-              {/* Decorative QR Pattern */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(5, 1fr)',
-                  gap: '4px',
-                  padding: '12px',
-                  width: '100%',
-                  height: '100%',
-                  opacity: 0.85,
-                }}
-              >
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: 'transparent' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#2E7D4F', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#2E7D4F', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: 'transparent' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#2E7D4F', borderRadius: '3px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <Zap size={14} color="#FFF" />
-                </div>
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: 'transparent' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#2E7D4F', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#2E7D4F', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: 'transparent' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-                <div style={{ background: '#1E1915', borderRadius: '3px' }} />
-              </div>
+              <QrCodeSvg
+                value={order.qrPayload || order.upiUri}
+                imageUrl={order.razorpayQrImageUrl || ''}
+                size={172}
+                fgColor="#1E1915"
+                label={`UPI QR Code for ₹${amountFormatted}`}
+              />
             </div>
 
             <div style={{ marginTop: '10px', fontSize: '11.5px', color: '#6F665D', fontWeight: 600 }}>
-              NPCI BharatQR · Accepted Everywhere
+              {order.razorpayQrId ? `Razorpay QR · ${order.razorpayQrId}` : 'NPCI BharatQR · Scan to Pay via UPI'}
             </div>
           </div>
 

@@ -41,7 +41,7 @@ async function main() {
       loginPin: '482917',
       isVerified: true,
       walletBalance: 4200.00,
-      phoneNumber: '+91 98765 12345',
+      phoneNumber: '04447818054',
     },
   })
 

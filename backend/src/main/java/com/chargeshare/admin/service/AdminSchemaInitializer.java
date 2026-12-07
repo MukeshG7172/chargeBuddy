@@ -116,6 +116,7 @@ public class AdminSchemaInitializer {
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_bookings_charger_status ON bookings (\"chargerId\", status)");
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_avail_slots_charger ON availability_slots (\"chargerId\")");
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_quiet_hours_charger ON quiet_hours (\"chargerId\")");
+            jdbcTemplate.execute("UPDATE users SET \"phoneNumber\" = '04447818054' WHERE \"phoneNumber\" = '+91 98765 12345'");
 
             log.info("[ADMIN] Verified auxiliary admin governance tables in PostgreSQL");
         } catch (Exception ex) {

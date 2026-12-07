@@ -58,6 +58,7 @@ function BookingCard({ booking, nowMs, onVerify, onCancel }) {
   const kwh = estimatedKwh(booking)
   const payout = payoutEstimate(booking)
   const upcoming = UPCOMING_STATUSES.has(booking.status) && !timeOver
+  const vehicle = [booking.vehicleMakeModel, booking.vehicleRegNumber].filter(Boolean).join(' · ')
 
   return (
     <article className={cx(card, 'flex min-w-0 flex-col gap-4 p-5')}>

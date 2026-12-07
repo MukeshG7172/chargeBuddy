@@ -82,8 +82,7 @@ function telemetryFor(booking, session, stage, nowMs) {
 }
 
 /**
- * Settle the booking's charging session through the simulated UPI gateway
- * without prematurely stopping an active charging session.
+ * Prepare a Razorpay / UPI payment order for the booking's session without capturing yet.
  */
 async function prepareBookingOrder(bookingId) {
   const encoded = encodeURIComponent(bookingId)
@@ -99,18 +98,25 @@ async function prepareBookingOrder(bookingId) {
   if (!order?.paymentId || order.bookingId !== bookingId) {
     throw new Error('The payment service returned no order for this booking.')
   }
-  if (order.status !== 'CAPTURED') {
-    const receipt = (
-      await apiPost('/payments/verify', {
-        paymentId: order.paymentId,
-        orderId: order.orderId,
-        simulateSuccess: true,
-      })
-    )?.data
-    if (receipt?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
-    return receipt
+  if (order.status === 'CAPTURED') {
+    const existing = (await apiGet(`/payments/session/${encodeURIComponent(session.id)}`))?.data
+    return { order, receipt: existing }
   }
-  return (await apiGet(`/payments/session/${encodeURIComponent(session.id)}`))?.data
+  return { order, receipt: null }
+}
+
+async function captureBookingOrder(order, { razorpayPaymentId, razorpaySignature, simulateSuccess }) {
+  const receipt = (
+    await apiPost('/payments/verify', {
+      paymentId: order.paymentId,
+      orderId: order.orderId,
+      ...(razorpayPaymentId ? { razorpayPaymentId } : {}),
+      ...(razorpaySignature ? { razorpaySignature } : {}),
+      simulateSuccess: Boolean(simulateSuccess),
+    })
+  )?.data
+  if (receipt?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
+  return receipt
 }
 
 function EndSessionDialog({ title, busy, error, onClose, onConfirm }) {
@@ -215,13 +221,31 @@ function TicketPassContent({ requestedId }) {
 
   // Results are tagged with their booking ID so they never show on another pass.
   const [payment, setPayment] = useState({ id: '', busy: false, mode: '', error: '', receipt: null })
+  const [pendingOrder, setPendingOrder] = useState({ bookingId: '', order: null })
   const [cancel, setCancel] = useState({ open: false, busy: false, error: '' })
   const [endSession, setEndSession] = useState({ open: false, busy: false, error: '' })
   const [notice, setNotice] = useState('')
   const [nowMs, setNowMs] = useState(() => Date.now())
   const expiredRefreshRef = useRef('')
+  const orderFetchedForRef = useRef('')
 
   const currentStage = booking ? passStage(booking, nowMs) : ''
+
+  useEffect(() => {
+    if (!booking?.id || currentStage !== 'COMPLETED') return
+    if (receipt?.bookingId === booking.id && receipt?.status === 'CAPTURED') return
+    if (orderFetchedForRef.current === booking.id) return
+    orderFetchedForRef.current = booking.id
+    let live = true
+    prepareBookingOrder(booking.id)
+      .then(({ order }) => {
+        if (live && order) setPendingOrder({ bookingId: booking.id, order })
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [booking?.id, currentStage, receipt])
 
   useEffect(() => {
     if (!booking || currentStage !== 'IN_PROGRESS') return undefined
@@ -238,22 +262,82 @@ function TicketPassContent({ requestedId }) {
     return () => clearInterval(timer)
   }, [booking, currentStage, refresh])
 
-  async function handlePay() {
+  function finishPaidRedirect(id, paidReceipt) {
+    setPayment({ id, busy: false, mode: '', error: '', receipt: paidReceipt })
+    if (paidReceipt?.status === 'CAPTURED' && paidReceipt.bookingId === id) {
+      router.push(
+        `/driver/impact?bookingId=${encodeURIComponent(id)}&sessionId=${encodeURIComponent(paidReceipt.sessionId)}`,
+      )
+      return true
+    }
+    return false
+  }
+
+  async function handleRazorpayPay() {
     const id = booking.id
-    const stageBeforePay = passStage(booking, Date.now())
-    setPayment({ id, busy: true, error: '', receipt: null })
+    setPayment({ id, busy: true, mode: 'razorpay', error: '', receipt: null })
     try {
-      const paid = await settleBooking(id)
-      setPayment({ id, busy: false, error: '', receipt: paid })
-      if (paid?.status === 'CAPTURED' && paid.bookingId === id && stageBeforePay === 'COMPLETED') {
-        router.push(
-          `/driver/impact?bookingId=${encodeURIComponent(id)}&sessionId=${encodeURIComponent(paid.sessionId)}`,
-        )
+      const prepared =
+        pendingOrder.bookingId === id && pendingOrder.order
+          ? { order: pendingOrder.order, receipt: null }
+          : await prepareBookingOrder(id)
+      if (prepared.order) setPendingOrder({ bookingId: id, order: prepared.order })
+      if (prepared.receipt) {
+        if (finishPaidRedirect(id, prepared.receipt)) return
+        refresh()
         return
       }
-      if (paid?.status === 'CAPTURED') {
-        setNotice('UPI payment recorded. Your charging session stays active until you end it or the timer runs out.')
-      }
+
+      const { order } = prepared
+      await openRazorpayCheckout({
+        order,
+        user,
+        themeColor: '#006E2A',
+        onSuccess: async (resp) => {
+          setPayment({ id, busy: true, mode: 'razorpay', error: '', receipt: null })
+          try {
+            const paid = await captureBookingOrder(order, {
+              razorpayPaymentId: resp.razorpay_payment_id,
+              razorpaySignature: resp.razorpay_signature,
+              simulateSuccess: false,
+            })
+            if (finishPaidRedirect(id, paid)) return
+            refresh()
+          } catch (verifyErr) {
+            setPayment({
+              id,
+              busy: false,
+              mode: '',
+              error: `${verifyErr.message || 'Could not verify Razorpay payment.'} Ref: ${resp.razorpay_payment_id}`,
+              receipt: null,
+            })
+          }
+        },
+        onDismiss: () => {
+          setPayment((prev) => (prev.id === id ? { ...prev, busy: false, mode: '' } : prev))
+          refresh()
+        },
+        onFailed: (msg) => {
+          setPayment({ id, busy: false, mode: '', error: msg, receipt: null })
+          refresh()
+        },
+      })
+    } catch (err) {
+      setPayment({ id, busy: false, mode: '', error: err.message || 'Could not launch Razorpay checkout.', receipt: null })
+    }
+  }
+
+  async function handleSimulatePay() {
+    const id = booking.id
+    setPayment({ id, busy: true, mode: 'simulate', error: '', receipt: null })
+    try {
+      const prepared =
+        pendingOrder.bookingId === id && pendingOrder.order
+          ? { order: pendingOrder.order, receipt: null }
+          : await prepareBookingOrder(id)
+      const paid =
+        prepared.receipt || (await captureBookingOrder(prepared.order, { simulateSuccess: true }))
+      if (finishPaidRedirect(id, paid)) return
     } catch (err) {
       setPayment({ id, busy: false, mode: '', error: err.message || 'Simulated payment failed.', receipt: null })
     }
@@ -333,8 +417,26 @@ function TicketPassContent({ requestedId }) {
 
         <div className="mt-10 flex flex-col gap-6">
           <UpiPaymentCard
-            upiId={settled?.hostVpa}
-            amount={settled?.totalAmount ?? booking.finalCost ?? liveSession?.currentCost}
+            upiId={
+              settled?.hostVpa ||
+              (pendingOrder.bookingId === booking.id ? pendingOrder.order?.upiId : '')
+            }
+            upiUri={pendingOrder.bookingId === booking.id ? pendingOrder.order?.upiUri : ''}
+            qrPayload={
+              pendingOrder.bookingId === booking.id
+                ? pendingOrder.order?.qrPayload || pendingOrder.order?.upiUri
+                : ''
+            }
+            qrImageUrl={
+              pendingOrder.bookingId === booking.id ? pendingOrder.order?.razorpayQrImageUrl : ''
+            }
+            qrId={pendingOrder.bookingId === booking.id ? pendingOrder.order?.razorpayQrId : ''}
+            amount={
+              settled?.totalAmount ??
+              (pendingOrder.bookingId === booking.id ? pendingOrder.order?.amount : null) ??
+              booking.finalCost ??
+              liveSession?.currentCost
+            }
             paid={paid}
             canPay={canPay}
             reference={settled?.transactionReference}

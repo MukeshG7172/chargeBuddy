@@ -298,7 +298,8 @@ export default function LiveSessionDashboard({ bookingId: propBookingId }) {
   const chargerTitle = booking?.chargerTitle || session.chargerTitle
   const chargerAddress = booking?.chargerAddress || session.chargerAddress
   const hostName = booking?.hostName || session.hostName
-  const hostPhone = booking?.hostPhone || session.hostPhone
+  const rawHostPhone = booking?.hostPhone || session.hostPhone
+  const hostPhone = rawHostPhone === '+91 98765 12345' ? '04447818054' : rawHostPhone
   const checkinOtp = booking?.checkinOtp || '—'
   // No telemetry fallback: the backend substitutes a sample vehicle when none is linked.
   const vehicleModel = booking ? booking.vehicleMakeModel || 'Not linked' : '—'

@@ -52,6 +52,7 @@ import java.util.stream.Collectors;
 public class PaymentService {
 
     private static final String RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders";
+    private static final String RAZORPAY_QR_URL = "https://api.razorpay.com/v1/payments/qr_codes";
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final PaymentRepository paymentRepository;
@@ -346,6 +347,10 @@ public class PaymentService {
                 urlEncode("Charge Buddy EV Charging - " + booking.getId())
         );
 
+        RazorpayQrDetails qrDetails = payment.getPaymentStatus() == PaymentStatus.CAPTURED
+                ? null
+                : createOptionalRazorpayQr(payment.getAmount(), session.getId(), payeeName);
+
         BigDecimal energyCharges = payment.getAmount().multiply(BigDecimal.valueOf(0.95)).setScale(2, RoundingMode.HALF_UP);
         BigDecimal platformFee = payment.getAmount().multiply(BigDecimal.valueOf(0.0423)).setScale(2, RoundingMode.HALF_UP);
         BigDecimal taxAmount = payment.getAmount().subtract(energyCharges).subtract(platformFee);
@@ -363,6 +368,9 @@ public class PaymentService {
                 .upiId(hostVpa)
                 .upiUri(upiUri)
                 .payeeName(payeeName)
+                .razorpayQrId(qrDetails != null ? qrDetails.qrId : null)
+                .razorpayQrImageUrl(qrDetails != null ? qrDetails.imageUrl : null)
+                .qrPayload(upiUri)
                 .chargerTitle(charger.getTitle())
                 .chargerAddress(charger.getAddress())
                 .energyDeliveredKwh(session.getEnergyDeliveredKwh())
@@ -484,6 +492,71 @@ public class PaymentService {
         }
         return fallback;
     }
+
+    /**
+     * Best-effort optional Razorpay UPI QR creation for Test/Live keys.
+     * Always falls back gracefully when the QR Codes API is unavailable or disabled in test mode.
+     */
+    private RazorpayQrDetails createOptionalRazorpayQr(BigDecimal amount, String sessionId, String chargerTitle) {
+        if (razorpayKeyId == null || razorpayKeyId.isBlank() || razorpayKeyId.contains("placeholder")
+                || razorpayKeySecret == null || razorpayKeySecret.isBlank() || razorpayKeySecret.contains("placeholder")) {
+            return null;
+        }
+
+        HttpURLConnection conn = null;
+        try {
+            long amountPaise = Math.max(100L, amount.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).longValue());
+            long closeByEpoch = (System.currentTimeMillis() / 1000L) + 1800L;
+            String label = chargerTitle != null && !chargerTitle.isBlank() ? chargerTitle : "ChargeBuddy EV";
+            if (label.length() > 40) label = label.substring(0, 40);
+
+            byte[] payloadBytes = OBJECT_MAPPER.writeValueAsString(Map.of(
+                    "type", "upi_qr",
+                    "name", label,
+                    "usage", "single_use",
+                    "fixed_amount", true,
+                    "payment_amount", amountPaise,
+                    "description", "EV Session " + (sessionId != null ? sessionId : ""),
+                    "close_by", closeByEpoch
+            )).getBytes(StandardCharsets.UTF_8);
+
+            String credentials = Base64.getEncoder().encodeToString(
+                    (razorpayKeyId.trim() + ":" + razorpayKeySecret.trim()).getBytes(StandardCharsets.UTF_8));
+
+            conn = (HttpURLConnection) URI.create(RAZORPAY_QR_URL).toURL().openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(4000);
+            conn.setReadTimeout(4000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Authorization", "Basic " + credentials);
+            conn.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payloadBytes);
+            }
+
+            int status = conn.getResponseCode();
+            InputStream stream = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
+            String body = stream != null ? new String(stream.readAllBytes(), StandardCharsets.UTF_8) : "";
+
+            if (status >= 200 && status < 300) {
+                JsonNode json = OBJECT_MAPPER.readTree(body);
+                String qrId = json.hasNonNull("id") ? json.get("id").asText() : null;
+                String imageUrl = json.hasNonNull("image_url") ? json.get("image_url").asText() : null;
+                if (qrId != null || imageUrl != null) {
+                    log.info("Created Razorpay QR code: id={}", qrId);
+                    return new RazorpayQrDetails(qrId, imageUrl);
+                }
+            }
+            log.debug("Optional Razorpay QR API returned status={}; continuing with UPI URI fallback", status);
+        } catch (Exception e) {
+            log.debug("Optional Razorpay QR API skipped ({}); continuing with UPI URI fallback", e.getMessage());
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return null;
+    }
+
+    private record RazorpayQrDetails(String qrId, String imageUrl) {}
 
     private boolean verifyRazorpaySignature(String orderId, String paymentId, String signature) {
         if (orderId == null || paymentId == null || signature == null
