@@ -170,6 +170,28 @@
 .trip-marker--noninteractive {
   pointer-events: none !important;
 }
+.trip-charger-pin {
+  background: transparent !important;
+  border: 0 !important;
+}
+.trip-charger-pin__dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #006e2a;
+  color: #ffffff;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.18);
+  transition: transform 0.15s ease;
+}
+.trip-charger-pin__dot.is-busy {
+  background: #1b1b1d;
+}
+.trip-charger-pin:hover .trip-charger-pin__dot {
+  transform: scale(1.14);
+}
 .trip-car-marker {
   background: transparent !important;
   border: 0 !important;
@@ -251,12 +273,16 @@
   }
 }
 .trip-node--stop .trip-node__dot {
-  top: -10px;
-  left: -10px;
-  width: 20px;
-  height: 20px;
-  border: 3px solid #ffffff;
+  top: -12px;
+  left: -12px;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
   background: #006e2a;
+  color: #ffffff;
   box-shadow: 0 2px 10px rgba(0, 110, 42, 0.4);
 }
 .trip-node--stop .trip-node__label {

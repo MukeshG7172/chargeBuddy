@@ -3,25 +3,34 @@
 import { Zap } from 'lucide-react'
 
 /**
- * Unified dark-emerald loading screen for ChargeBuddy transitions and startup.
+ * Full-bleed ambient animated loading screen for ChargeBuddy transitions and startup.
  */
 export default function AppLoader({ message = 'Starting ChargeBuddy…' }) {
   return (
     <div className="cb-app-loader" role="status" aria-live="polite" suppressHydrationWarning>
-      <div className="cb-app-loader-glow" aria-hidden="true" />
+      <img
+        src="/loading.gif"
+        alt=""
+        aria-hidden="true"
+        className="cb-app-loader-bg"
+        draggable="false"
+      />
+      <div className="cb-app-loader-vignette" aria-hidden="true" />
 
-      <div className="cb-app-loader-card" suppressHydrationWarning>
-        <div className="cb-app-loader-emblem" aria-hidden="true">
-          <span className="cb-app-loader-pulse" />
-          <span className="cb-app-loader-ring" />
-          <span className="cb-app-loader-core">
-            <Zap size={24} fill="#0F0F11" color="#0F0F11" />
-          </span>
+      <div className="cb-app-loader-stage" suppressHydrationWarning>
+        <div className="cb-app-loader-pill" aria-hidden="true">
+          <span className="cb-app-loader-status-dot" />
+          <span>EV Charging Network</span>
         </div>
 
-        <h1 className="cb-app-loader-brand">
-          ChargeBuddy<span className="cb-app-loader-dot">.</span>
-        </h1>
+        <div className="cb-app-loader-title-row">
+          <span className="cb-app-loader-mark" aria-hidden="true">
+            <Zap size={18} strokeWidth={2.4} />
+          </span>
+          <h1 className="cb-app-loader-brand">
+            ChargeBuddy<span className="cb-app-loader-dot">.</span>
+          </h1>
+        </div>
 
         <p className="cb-app-loader-text">{message}</p>
 

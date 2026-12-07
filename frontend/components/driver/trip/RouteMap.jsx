@@ -60,6 +60,32 @@ function getCarSize(zoom) {
   return isMobile ? Math.round(base * 0.88) : base
 }
 
+function createBoltSvg(size = 12) {
+  const svgNS = 'http://www.w3.org/2000/svg'
+  const svg = document.createElementNS(svgNS, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('width', String(size))
+  svg.setAttribute('height', String(size))
+  svg.setAttribute('fill', 'currentColor')
+  svg.setAttribute('aria-hidden', 'true')
+  const path = document.createElementNS(svgNS, 'path')
+  path.setAttribute('d', 'M13 2 3 14h9l-1 8 10-12h-9z')
+  svg.appendChild(path)
+  return svg
+}
+
+function buildChargerIcon(L, status) {
+  const dot = document.createElement('span')
+  dot.className = `trip-charger-pin__dot ${status === 'AVAILABLE' ? 'is-available' : 'is-busy'}`
+  dot.appendChild(createBoltSvg(12))
+  return L.divIcon({
+    className: 'trip-charger-pin',
+    html: dot,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+  })
+}
+
 function buildCarIcon(L, size, bearing) {
   const wrap = document.createElement('div')
   wrap.className = 'trip-car'
@@ -126,6 +152,9 @@ function node(kind, text) {
 
   const dot = document.createElement('span')
   dot.className = 'trip-node__dot'
+  if (kind === 'stop') {
+    dot.appendChild(createBoltSvg(12))
+  }
   const label = document.createElement('span')
   label.className = 'trip-node__label'
   label.textContent = text
@@ -398,18 +427,16 @@ export default function RouteMap({
 
     mockChargers.forEach((charger) => {
       if (charger.latitude == null || charger.longitude == null) return
-      const dot = L.circleMarker([charger.latitude, charger.longitude], {
-        radius: 5.5,
-        color: '#004D1D',
-        weight: 1.5,
-        fillColor: '#10B981',
-        fillOpacity: 0.92,
+      const pin = L.marker([charger.latitude, charger.longitude], {
+        icon: buildChargerIcon(L, charger.status),
+        title: charger.title,
+        zIndexOffset: 180,
       }).addTo(layer.current)
-      dot.bindTooltip(
+      pin.bindTooltip(
         `${charger.title} • ${charger.powerOutputKw} kW (${rangeKm} km grid)`,
-        { direction: 'top', offset: [0, -6] }
+        { direction: 'top', offset: [0, -14] }
       )
-      dot.bindPopup(() =>
+      pin.bindPopup(() =>
         buildChargerPopup(
           charger,
           rangeKm,
