@@ -10,7 +10,6 @@ const NAV_LINKS = [
   { href: '/host/bookings', label: 'Sessions' },
   { href: '/host/chargers', label: 'Chargers' },
   { href: '/host/earnings', label: 'Earnings' },
-  { href: '/host/chargers/setup', label: 'Quiet Hours' },
 ]
 
 const MENU_LINKS = [

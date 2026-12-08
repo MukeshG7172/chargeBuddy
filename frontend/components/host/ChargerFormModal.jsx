@@ -10,9 +10,9 @@ import {
   DEFAULT_FORM,
   POWER_PRESETS,
   QUIET_FIELDS,
-  RATE_LIMITS,
   buildPayload,
   formFromCharger,
+  getRateLimits,
   validateHardwareStep,
 } from './charger-setup/setupRules'
 
@@ -92,7 +92,7 @@ export default function ChargerFormModal({ charger = null, onClose, onSaved }) {
   const connectors = CONNECTORS.filter(
     (c) => MAIN_CONNECTORS.includes(c.value) || c.value === original.connectorType
   )
-  const rate = RATE_LIMITS[form.pricingModel]
+  const rate = getRateLimits(form.pricingModel, form.connectorType)
 
   const useMyLocation = () => {
     if (!navigator.geolocation) {
@@ -207,9 +207,22 @@ export default function ChargerFormModal({ charger = null, onClose, onSaved }) {
           />
         </div>
 
-        <Field label={`Base rate (₹ ${rate.unit})`} error={errors.baseRate}>
-          <input className={cx(field, 'cb-num')} type="number" step={rate.step} min={rate.min} max={rate.max} {...bind('baseRate')} />
-        </Field>
+        <div className="flex flex-col gap-1.5">
+          <Field label={`Base rate (₹ ${rate.unit})`} error={errors.baseRate}>
+            <input
+              className={cx(field, 'cb-num')}
+              type="number"
+              step={rate.step}
+              min={rate.min}
+              max={rate.max}
+              placeholder={`₹${rate.min} – ₹${rate.max}`}
+              {...bind('baseRate')}
+            />
+          </Field>
+          <p className="text-[12px] text-[#6B7280]">
+            Govt. permitted range (MoP / TNERC): ₹{rate.min} – ₹{rate.max} {rate.unit}
+          </p>
+        </div>
 
         <fieldset className={cx(inset, 'm-0 flex min-w-0 flex-col gap-3 border-0')}>
           <label className="flex items-center justify-between gap-3 text-[14px] font-semibold">

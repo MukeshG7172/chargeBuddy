@@ -35,9 +35,9 @@ import {
   CONNECTORS,
   EVERY_DAY,
   POWER_PRESETS,
-  RATE_LIMITS,
   buildPayload,
   formFromCharger,
+  getRateLimits,
   validateHardwareStep,
 } from '@/components/host/charger-setup/setupRules'
 import { getDeviceLocation } from '@/components/driver/trip/geocode'
@@ -291,7 +291,7 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
   if (!charger || !form) return null
 
   const badge = STATUS_BADGE[charger.status] || { tone: 'slate', label: charger.status || 'Unknown' }
-  const rate = RATE_LIMITS[form.pricingModel] || RATE_LIMITS.PER_KWH
+  const rate = getRateLimits(form.pricingModel, form.connectorType)
 
   return (
     <>
@@ -487,17 +487,22 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={`Primary base rate (₹ ${rate.unit})`} error={errors.baseRate}>
-                <input
-                  type="number"
-                  step={rate.step}
-                  min={rate.min}
-                  max={rate.max}
-                  className={cx(field, 'cb-num')}
-                  value={form.baseRate}
-                  onChange={(e) => setField('baseRate', e.target.value)}
-                />
-              </Field>
+              <div className="flex flex-col gap-1.5">
+                <Field label={`Primary base rate (₹ ${rate.unit})`} error={errors.baseRate}>
+                  <input
+                    type="number"
+                    step={rate.step}
+                    min={rate.min}
+                    max={rate.max}
+                    className={cx(field, 'cb-num')}
+                    value={form.baseRate}
+                    onChange={(e) => setField('baseRate', e.target.value)}
+                  />
+                </Field>
+                <p className="text-[12px] text-[#6B7280]">
+                  Govt. permitted range (MoP / TNERC): ₹{rate.min} – ₹{rate.max} {rate.unit}
+                </p>
+              </div>
               {form.pricingModel === 'PER_KWH' && (
                 <Field label="Optional idle/hourly parking rate (₹ / hour)">
                   <input
