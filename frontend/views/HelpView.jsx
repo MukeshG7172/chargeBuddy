@@ -88,7 +88,7 @@ const FAQ_SECTIONS = [
         id: 'host-status',
         question: 'How do I switch my charger between Available, Offline, and Maintenance?',
         answer:
-          'Use the status controls on your Host Overview dashboard or Chargers page. Set status to Available to accept bookings, Offline to hide the listing temporarily, or Maintenance when servicing hardware. Operating slots and quiet hours can be managed under Setup & Quiet Hours.',
+          'Use the status controls on your Host Overview dashboard or Chargers page. Set status to Available to accept bookings, Offline to hide the listing temporarily, or Maintenance when servicing hardware. Operating slots can be managed under Chargers and quiet hours under Quiet Hours.',
       },
       {
         id: 'host-otp',

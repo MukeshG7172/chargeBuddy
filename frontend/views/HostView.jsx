@@ -11,6 +11,7 @@ const HostVerificationPage = dynamic(() => import('@/components/host/HostVerific
 const HostDashboard = dynamic(() => import('@/components/host/dashboard/HostDashboard'))
 const HostChargerSettingsPage = dynamic(() => import('@/components/host/HostChargerSettingsPage'))
 const ChargerSetupView = dynamic(() => import('@/views/ChargerSetupView'))
+const HostQuietHoursView = dynamic(() => import('@/views/HostQuietHoursView'))
 const HostAvailabilityPage = dynamic(() => import('@/components/host/HostAvailabilityPage'))
 const HostBookingDetailPage = dynamic(() => import('@/components/host/HostBookingDetailPage'))
 const HostChargersView = dynamic(() => import('@/views/HostChargersView'))
@@ -18,7 +19,6 @@ const HostBookingsView = dynamic(() => import('@/views/HostBookingsView'))
 const HostCheckinView = dynamic(() => import('@/views/HostCheckinView'))
 const HostEarningsView = dynamic(() => import('@/views/HostEarningsView'))
 const HostReviewsView = dynamic(() => import('@/views/HostReviewsView'))
-const ProfileView = dynamic(() => import('@/views/ProfileView'))
 
 export default function HostView({ section: propSection, segments: propSegments }) {
   const pathname = usePathname()
@@ -44,7 +44,6 @@ export default function HostView({ section: propSection, segments: propSegments 
   else if (subSection === 'earnings') currentSidebarKey = 'earnings'
   else if (subSection === 'reviews') currentSidebarKey = 'reviews'
   else if (subSection === 'disputes') currentSidebarKey = 'disputes'
-  else if (subSection === 'profile') currentSidebarKey = 'profile'
   else if (subSection === 'verification') currentSidebarKey = 'overview'
 
   // Accepts either (message, type) or ({ message, type }) so every child page
@@ -62,23 +61,24 @@ export default function HostView({ section: propSection, segments: propSegments 
   // The overview and the pages below bring their own header and footer.
   // Verification and the charger detail pages still use HostLayout.
   const isOverview = ![
-    'verification', 'chargers', 'bookings', 'checkin', 'earnings', 'reviews', 'disputes', 'profile',
+    'verification', 'chargers', 'bookings', 'checkin', 'earnings', 'reviews', 'disputes',
   ].includes(subSection)
   const isShellPage =
-    ['checkin', 'earnings', 'reviews', 'disputes', 'profile', 'bookings'].includes(subSection) ||
+    ['checkin', 'earnings', 'reviews', 'disputes', 'bookings'].includes(subSection) ||
     (subSection === 'chargers' && !subId)
 
-  // Charger setup (add or edit) also has its own header and footer:
-  // /host/chargers/new, /host/chargers/setup, /host/chargers/[id]/setup
+  // Quiet hours (/host/chargers/setup) and full charger setup (/host/chargers/new,
+  // /host/chargers/[id]/setup) bring their own header and footer.
   const setupChargerId = subAction === 'setup' ? subId : null
-  const isSetup =
-    subSection === 'chargers' && (subId === 'new' || subId === 'setup' || Boolean(setupChargerId))
+  const isQuietHours = subSection === 'chargers' && subId === 'setup'
+  const isSetup = subSection === 'chargers' && (subId === 'new' || Boolean(setupChargerId))
 
   // Same verification gate HostLayout applies to the other host pages.
-  const isGated = (isOverview || isSetup || isShellPage) && kycStatus !== 'APPROVED'
+  const isGated = (isOverview || isQuietHours || isSetup || isShellPage) && kycStatus !== 'APPROVED'
   useEffect(() => {
     if (isGated) router.replace('/host/verification')
-  }, [isGated, router])
+    else if (subSection === 'profile') router.replace('/host')
+  }, [isGated, subSection, router])
 
   // Render the matching sub-page
   const renderSubPage = () => {
@@ -132,8 +132,6 @@ export default function HostView({ section: propSection, segments: propSegments 
         return <HostReviewsView />
       case 'disputes': // /host/disputes?bookingId=
         return <DisputesView initialBookingId={bookingId} onShowToast={showToast} />
-      case 'profile':
-        return <ProfileView />
       default:
         return null
     }
@@ -147,7 +145,6 @@ export default function HostView({ section: propSection, segments: propSegments 
         kycStatus={kycStatus}
         toast={toastNotification}
         onDismissToast={dismissToast}
-        narrow={subSection === 'profile'}
       >
         {renderShellPage()}
       </PortalShell>
@@ -158,6 +155,20 @@ export default function HostView({ section: propSection, segments: propSegments 
     if (isGated) return null
     return (
       <HostDashboard
+        activeChargerId={activeChargerId}
+        onChangeCharger={setActiveChargerId}
+        kycStatus={kycStatus}
+        toast={toastNotification}
+        onShowToast={showToast}
+        onDismissToast={dismissToast}
+      />
+    )
+  }
+
+  if (isQuietHours) {
+    if (isGated) return null
+    return (
+      <HostQuietHoursView
         activeChargerId={activeChargerId}
         onChangeCharger={setActiveChargerId}
         kycStatus={kycStatus}

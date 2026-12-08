@@ -118,6 +118,8 @@ export const isEndpointPending = (error) => [404, 500, 501].includes(error?.stat
 export const getHostChargers = () => apiGet('/chargers/my-listings').then(asList)
 export const createCharger = (payload) => apiPost('/chargers', payload).then(unwrap)
 export const updateCharger = (chargerId, payload) => apiPut(`/chargers/${segment(chargerId)}`, payload).then(unwrap)
+export const updateChargerAvailability = (chargerId, payload) =>
+  apiPut(`/chargers/${segment(chargerId)}/availability`, payload).then(unwrap)
 export const updateChargerStatus = (chargerId, status) =>
   apiPatch(`/chargers/${segment(chargerId)}/status`, { status }).then(unwrap)
 

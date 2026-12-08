@@ -9,7 +9,6 @@ import {
   TrendingUp,
   Star,
   AlertOctagon,
-  User,
   Bell,
   Lock,
   ChevronDown,
@@ -37,7 +36,6 @@ export const HOST_SIDEBAR_ITEMS = [
   { key: 'earnings', label: 'Earnings', path: '/host/earnings', icon: TrendingUp },
   { key: 'reviews', label: 'Reviews', path: '/host/reviews', icon: Star },
   { key: 'disputes', label: 'Disputes', path: '/host/disputes', icon: AlertOctagon },
-  { key: 'profile', label: 'Profile', path: '/host/profile', icon: User },
 ]
 
 export default function HostLayout({
@@ -109,9 +107,9 @@ export default function HostLayout({
   }, [activeChargerId, chargers])
 
   // Verification Gate Redirect
-  // If host's KYC status is not APPROVED, every /host/** route except /host/verification and /host/profile redirects to /host/verification
+  // If host's KYC status is not APPROVED, every /host/** route except /host/verification redirects to /host/verification
   const isKycApproved = kycStatus === 'APPROVED'
-  const isWhitelistedPage = pathname === '/host/verification' || pathname === '/host/profile'
+  const isWhitelistedPage = pathname === '/host/verification'
 
   useEffect(() => {
     if (!isKycApproved && !isWhitelistedPage) {
@@ -414,25 +412,6 @@ export default function HostLayout({
                   type="button"
                   onClick={() => {
                     setShowProfileMenu(false)
-                    navigateTo('/host/profile')
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '8px 14px',
-                    textAlign: 'left',
-                    background: 'none',
-                    border: 'none',
-                    fontSize: '12px',
-                    color: '#1E1915',
-                    cursor: 'pointer',
-                  }}
-                >
-                  Host Profile & Payout Settings
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProfileMenu(false)
                     navigateTo('/driver')
                   }}
                   style={{
@@ -540,7 +519,7 @@ export default function HostLayout({
           <nav style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
             {HOST_SIDEBAR_ITEMS.map((item) => {
               const Icon = item.icon
-              const isLocked = !isKycApproved && item.key !== 'verification' && item.key !== 'profile'
+              const isLocked = !isKycApproved && item.key !== 'verification'
               const isActive =
                 item.key === 'overview'
                   ? pathname === '/host' || pathname === '/host/'
