@@ -5,7 +5,6 @@ import {
   Banknote,
   Check,
   CheckCircle2,
-  CircleCheck,
   Copy,
   CreditCard,
   ExternalLink,
@@ -235,18 +234,15 @@ export function UpiPaymentCard({
   canPay = true,
   reference,
   busy,
-  busyMode = '',
   error,
   lockedReason,
   onRazorpayPay,
-  onSimulatePay,
   onPay,
 }) {
   const [copiedUpi, setCopiedUpi] = useState(false)
   const showPayButton = !paid && canPay && !lockedReason
   const handlePrimaryRazorpay = onRazorpayPay || onPay
-  const isRazorpayBusy = busy && busyMode !== 'simulate'
-  const isSimulateBusy = busy && busyMode === 'simulate'
+  const isRazorpayBusy = Boolean(busy)
 
   const effectiveQrValue =
     qrPayload ||
@@ -302,7 +298,7 @@ export function UpiPaymentCard({
           Razorpay &amp; UPI QR Payment
         </h2>
         <p className="mt-1 text-[14px] text-[#47464A]">
-          Scan the UPI QR code directly, pay via Razorpay Checkout (Cards, UPI, NetBanking), or simulate settlement in test mode.
+          Scan the UPI QR code directly or continue to Razorpay Checkout (Cards, UPI, NetBanking) for payment and test simulation.
         </p>
 
         <div className="mt-4 flex min-h-8 flex-wrap items-center justify-between gap-2 rounded-[8px] bg-[#E6EFF8] px-2.5 py-1.5">
@@ -352,23 +348,7 @@ export function UpiPaymentCard({
                 ) : (
                   <CreditCard size={18} aria-hidden="true" />
                 )}
-                {isRazorpayBusy ? 'Opening Razorpay Checkout…' : `Pay with Razorpay (${formatRupees(amount)})`}
-              </button>
-            )}
-
-            {onSimulatePay && (
-              <button
-                type="button"
-                onClick={onSimulatePay}
-                disabled={busy}
-                className="flex h-12 w-full items-center justify-center gap-2 rounded-[12px] bg-[#00C853] text-[15px] font-semibold text-white shadow-[0_4px_6px_-4px_rgba(0,200,83,0.2),0_10px_15px_-3px_rgba(0,200,83,0.2)] disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {isSimulateBusy ? (
-                  <Loader2 size={18} className="cb-spin" aria-hidden="true" />
-                ) : (
-                  <CircleCheck size={18} aria-hidden="true" />
-                )}
-                {isSimulateBusy ? 'Processing Payment…' : 'Simulate UPI Payment Success'}
+                {isRazorpayBusy ? 'Redirecting to Razorpay…' : `Pay with Razorpay (${formatRupees(amount)})`}
               </button>
             )}
           </div>

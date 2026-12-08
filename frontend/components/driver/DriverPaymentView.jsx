@@ -1,29 +1,27 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
-  QrCode,
   CheckCircle2,
   AlertTriangle,
   Copy,
   Check,
   CreditCard,
-  ExternalLink,
   ShieldCheck,
-  Clock,
   Zap,
   ArrowRight,
   ArrowLeft,
   Loader2,
-  FileText,
   Download,
-  Share2,
-  Building,
-  User,
 } from 'lucide-react'
 import { apiGet, apiPost } from '@/lib/api'
-import { openRazorpayCheckout } from '@/lib/razorpay'
+import {
+  buildRazorpayCallbackUrl,
+  extractRazorpayCallbackFromSearchParams,
+  openRazorpayCheckout,
+  stripRazorpayCallbackParams,
+} from '@/lib/razorpay'
 import { useAuth } from '@/context/AuthContext'
 import useTicketBooking from '@/components/ticket/useTicketBooking'
 import QrCodeSvg from '@/components/common/QrCodeSvg'
@@ -42,24 +40,79 @@ export default function DriverPaymentView() {
   const [errorMessage, setErrorMessage] = useState('')
   const [copiedVpa, setCopiedVpa] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const handledCallbackRef = useRef('')
   const { user } = useAuth()
-  const { booking: liveBooking } = useTicketBooking(order?.bookingId || null)
+  const activeBookingId = order?.bookingId || receipt?.bookingId || queryBookingId || null
+  const { booking: liveBooking } = useTicketBooking(activeBookingId)
   // Never show another booking's vehicle on this order.
-  const booking = liveBooking?.id === order?.bookingId ? liveBooking : null
+  const booking = liveBooking?.id === activeBookingId ? liveBooking : null
   const vehicleLabel = booking
     ? [booking.vehicleMakeModel, booking.vehicleRegNumber].filter(Boolean).join(' · ') || 'No vehicle on this booking'
     : 'Loading vehicle…'
 
-  // 1. Initiate or Load Payment Order from Backend
+  // 1. Handle Razorpay Redirect Callback (if returning from hosted checkout) & Load Order
   useEffect(() => {
     let isMounted = true
 
-    async function loadOrder() {
+    async function initPaymentPage() {
       setIsLoadingOrder(true)
       setErrorMessage('')
-
       setOrder(null)
       setReceipt(null)
+
+      const callback = extractRazorpayCallbackFromSearchParams(searchParams)
+      if (callback && handledCallbackRef.current !== callback.callbackKey) {
+        handledCallbackRef.current = callback.callbackKey
+        if (typeof window !== 'undefined') {
+          window.history.replaceState({}, '', stripRazorpayCallbackParams(window.location.href))
+        }
+
+        if (callback.isFailed) {
+          if (isMounted) {
+            setErrorMessage(
+              callback.errorDescription || 'Razorpay payment was cancelled or did not complete. Please try again.',
+            )
+          }
+        } else {
+          if (isMounted) setIsVerifying(true)
+          try {
+            const paid = (
+              await apiPost('/payments/verify', {
+                ...(callback.paymentId ? { paymentId: callback.paymentId } : {}),
+                ...(callback.orderId ? { orderId: callback.orderId } : {}),
+                ...(queryBookingId ? { bookingId: queryBookingId } : {}),
+                ...(querySessionId ? { sessionId: querySessionId } : {}),
+                razorpayPaymentId: callback.razorpayPaymentId,
+                ...(callback.razorpayPaymentLinkId ? { razorpayPaymentLinkId: callback.razorpayPaymentLinkId } : {}),
+                ...(callback.razorpayPaymentLinkReferenceId
+                  ? { razorpayPaymentLinkReferenceId: callback.razorpayPaymentLinkReferenceId }
+                  : {}),
+                ...(callback.razorpayPaymentLinkStatus
+                  ? { razorpayPaymentLinkStatus: callback.razorpayPaymentLinkStatus }
+                  : {}),
+                ...(callback.razorpaySignature ? { razorpaySignature: callback.razorpaySignature } : {}),
+                simulateSuccess: false,
+              })
+            )?.data
+
+            if (paid?.status !== 'CAPTURED') {
+              throw new Error('The payment was not captured.')
+            }
+            if (!isMounted) return
+            setReceipt(paid)
+            setIsVerifying(false)
+            setIsLoadingOrder(false)
+            return
+          } catch (verifyErr) {
+            if (isMounted) {
+              setErrorMessage(
+                `${verifyErr.message || 'Could not confirm the Razorpay payment.'} Reference: ${callback.razorpayPaymentId}`,
+              )
+              setIsVerifying(false)
+            }
+          }
+        }
+      }
 
       try {
         const payload = {
@@ -78,17 +131,17 @@ export default function DriverPaymentView() {
         // Already paid, load receipt
         if (data.status === 'CAPTURED') fetchReceipt(data.sessionId)
       } catch (err) {
-        if (isMounted) setErrorMessage(err.message || 'Could not start the payment.')
+        if (isMounted) setErrorMessage((prev) => prev || err.message || 'Could not start the payment.')
       } finally {
         if (isMounted) setIsLoadingOrder(false)
       }
     }
 
-    loadOrder()
+    initPaymentPage()
     return () => {
       isMounted = false
     }
-  }, [querySessionId, queryBookingId, attempt])
+  }, [querySessionId, queryBookingId, attempt, searchParams])
 
   // Fetch full receipt
   const fetchReceipt = async (refId) => {
@@ -128,32 +181,47 @@ export default function DriverPaymentView() {
     setIsVerifying(false)
   }
 
-  // Load Razorpay Standard Checkout SDK
-  const loadRazorpayScript = () => {
-    return new Promise((resolve) => {
-      if (typeof window !== 'undefined' && window.Razorpay) {
-        resolve(true)
-        return
-      }
-      const script = document.createElement('script')
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js'
-      script.async = true
-      script.onload = () => resolve(true)
-      script.onerror = () => resolve(false)
-      document.body.appendChild(script)
-    })
-  }
-
-  // Handle Online Payment via Razorpay Gateway
+  // Handle Online Payment via Razorpay Hosted Checkout Redirect
   const handleRazorpayCheckout = async () => {
     if (!order) return
     setIsVerifying(true)
     setErrorMessage('')
 
     try {
-      await openRazorpayCheckout({
-        order,
+      const callbackUrl = buildRazorpayCallbackUrl({
+        basePath: '/driver/payment',
+        params: {
+          sessionId: order.sessionId || querySessionId,
+          bookingId: order.bookingId || queryBookingId,
+        },
+        paymentId: order.paymentId,
+      })
+
+      let checkoutOrder = order
+      if (!checkoutOrder.razorpayCheckoutUrl) {
+        const refreshed = (
+          await apiPost('/payments/initiate', {
+            sessionId: order.sessionId || querySessionId || undefined,
+            bookingId: order.bookingId || queryBookingId || undefined,
+            paymentMethod: 'UPI_QR',
+            callbackUrl,
+          })
+        )?.data
+        if (refreshed?.paymentId) {
+          checkoutOrder = refreshed
+          setOrder(refreshed)
+          if (refreshed.status === 'CAPTURED') {
+            await fetchReceipt(refreshed.sessionId)
+            setIsVerifying(false)
+            return
+          }
+        }
+      }
+
+      const result = await openRazorpayCheckout({
+        order: checkoutOrder,
         user,
+        callbackUrl,
         themeColor: '#3A271C',
         onSuccess: async (response) => {
           setIsVerifying(true)
@@ -176,22 +244,9 @@ export default function DriverPaymentView() {
           setIsVerifying(false)
         },
       })
+      if (result?.redirected) return
     } catch (e) {
       setErrorMessage(e.message || 'Could not initialize Razorpay checkout.')
-      setIsVerifying(false)
-    }
-  }
-
-  // Verify / Confirm Payment
-  const handleConfirmPayment = async () => {
-    if (!order) return
-    setIsVerifying(true)
-    setErrorMessage('')
-
-    try {
-      await verifyAndFinish({ simulateSuccess: true })
-    } catch (err) {
-      setErrorMessage(err.message || 'Could not confirm the payment.')
       setIsVerifying(false)
     }
   }
@@ -216,23 +271,8 @@ export default function DriverPaymentView() {
       >
         <Loader2 size={32} className="animate-spin text-green" style={{ color: '#2E7D4F' }} />
         <p style={{ color: '#6F665D', fontSize: '14px', fontWeight: 500 }}>
-          Generating dynamic UPI BharatQR order…
+          {isVerifying ? 'Verifying Razorpay payment…' : 'Generating dynamic UPI BharatQR order…'}
         </p>
-      </div>
-    )
-  }
-
-  if (!order) {
-    return (
-      <div role="alert" style={{ maxWidth: '640px', margin: '0 auto', padding: '40px 8px', textAlign: 'center' }}>
-        <AlertTriangle size={28} style={{ color: '#B42323' }} />
-        <p style={{ color: '#1E1915', fontSize: '14px' }}>{errorMessage || 'Could not start the payment.'}</p>
-        <button type="button" onClick={() => setAttempt((n) => n + 1)}>
-          Try again
-        </button>{' '}
-        <button type="button" onClick={() => router.push('/driver/bookings')}>
-          My Bookings
-        </button>
       </div>
     )
   }
@@ -442,7 +482,7 @@ export default function DriverPaymentView() {
               router.push(
                 booking?.status === 'COMPLETED'
                   ? impactHref(receipt)
-                  : `/driver/live-session?bookingId=${encodeURIComponent(receipt.bookingId || order.bookingId || '')}`,
+                  : `/driver/live-session?bookingId=${encodeURIComponent(receipt.bookingId || order?.bookingId || '')}`,
               )
             }
             style={{
@@ -464,6 +504,21 @@ export default function DriverPaymentView() {
             <ArrowRight size={16} />
           </button>
         </div>
+      </div>
+    )
+  }
+
+  if (!order) {
+    return (
+      <div role="alert" style={{ maxWidth: '640px', margin: '0 auto', padding: '40px 8px', textAlign: 'center' }}>
+        <AlertTriangle size={28} style={{ color: '#B42323' }} />
+        <p style={{ color: '#1E1915', fontSize: '14px' }}>{errorMessage || 'Could not start the payment.'}</p>
+        <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+          Try again
+        </button>{' '}
+        <button type="button" onClick={() => router.push('/driver/bookings')}>
+          My Bookings
+        </button>
       </div>
     )
   }
@@ -766,7 +821,7 @@ export default function DriverPaymentView() {
           </div>
         ) : (
           <>
-            {/* Primary Action Button: Razorpay Gateway Checkout */}
+            {/* Primary Action Button: Razorpay Hosted Checkout Redirect */}
             <button
               type="button"
               onClick={handleRazorpayCheckout}
@@ -776,43 +831,7 @@ export default function DriverPaymentView() {
                 padding: '13px 20px',
                 borderRadius: '10px',
                 border: 'none',
-                background: '#F0A500',
-                color: '#1E1915',
-                fontSize: '14px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                boxShadow: '0 4px 14px rgba(240,165,0,0.3)',
-                marginBottom: '10px',
-              }}
-            >
-              {isVerifying ? (
-                <>
-                  <Loader2 size={16} className="animate-spin" />
-                  <span>Launching Secure Payment Gateway…</span>
-                </>
-              ) : (
-                <>
-                  <CreditCard size={17} />
-                  <span>Pay Online via Razorpay (Cards / UPI / NetBanking)</span>
-                </>
-              )}
-            </button>
-
-            {/* Secondary Action: Direct BharatQR / UPI Confirmation */}
-            <button
-              type="button"
-              onClick={handleConfirmPayment}
-              disabled={isVerifying}
-              style={{
-                width: '100%',
-                padding: '13px 20px',
-                borderRadius: '10px',
-                border: 'none',
-                background: '#2E7D4F',
+                background: '#0F0F11',
                 color: '#FFFFFF',
                 fontSize: '14px',
                 fontWeight: 700,
@@ -821,18 +840,18 @@ export default function DriverPaymentView() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '8px',
-                boxShadow: '0 4px 14px rgba(46,125,79,0.25)',
+                boxShadow: '0 4px 12px rgba(15,15,17,0.18)',
               }}
             >
               {isVerifying ? (
                 <>
                   <Loader2 size={16} className="animate-spin" />
-                  <span>Verifying UPI Authorization with Bank…</span>
+                  <span>Redirecting to Razorpay Checkout…</span>
                 </>
               ) : (
                 <>
-                  <CheckCircle2 size={16} />
-                  <span>I Have Completed UPI Payment (₹{amountFormatted})</span>
+                  <CreditCard size={17} />
+                  <span>Pay with Razorpay (₹{amountFormatted})</span>
                 </>
               )}
             </button>

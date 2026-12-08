@@ -26,13 +26,15 @@ public class PaymentOrderResponseDTO implements Serializable {
     private PaymentStatus status;
     private PaymentMethod method;
 
-    // UPI & Razorpay QR details
+    // UPI & Razorpay QR / Hosted Checkout details
     private String upiId;
     private String upiUri;
     private String payeeName;
     private String razorpayQrId;
     private String razorpayQrImageUrl;
     private String qrPayload;
+    private String razorpayPaymentLinkId;
+    private String razorpayCheckoutUrl;
 
     // Session & breakdown metadata
     private String chargerTitle;

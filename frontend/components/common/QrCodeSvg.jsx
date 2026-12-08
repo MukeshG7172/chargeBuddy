@@ -1,11 +1,14 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { encodeQrMatrix } from '@/lib/qrEncoder'
+import mockQrImage from '@/data/mock_qr.png'
+
+const DEFAULT_QR_SRC = typeof mockQrImage === 'string' ? mockQrImage : mockQrImage?.src || ''
 
 /**
- * Renders a real, scannable QR code either from an official Razorpay QR image URL
- * (when provided and reachable) or directly as a crisp inline SVG encoded from `value`.
+ * Renders a QR code from an official Razorpay QR image URL when provided and reachable,
+ * or falls back to the default ChargeBuddy mock QR image (`frontend/data/mock_qr.png`).
  */
 export default function QrCodeSvg({
   value,
@@ -16,6 +19,10 @@ export default function QrCodeSvg({
   label = 'Scan to pay via Razorpay / UPI',
 }) {
   const [imgFailed, setImgFailed] = useState(false)
+
+  useEffect(() => {
+    setImgFailed(false)
+  }, [imageUrl])
 
   const svgData = useMemo(() => {
     const text = String(value || '').trim()
@@ -51,6 +58,18 @@ export default function QrCodeSvg({
         width={size}
         height={size}
         onError={() => setImgFailed(true)}
+        style={{ width: size, height: size, objectFit: 'contain', display: 'block', borderRadius: 8 }}
+      />
+    )
+  }
+
+  if (DEFAULT_QR_SRC) {
+    return (
+      <img
+        src={DEFAULT_QR_SRC}
+        alt={label}
+        width={size}
+        height={size}
         style={{ width: size, height: size, objectFit: 'contain', display: 'block', borderRadius: 8 }}
       />
     )

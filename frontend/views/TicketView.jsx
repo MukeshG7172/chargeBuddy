@@ -17,7 +17,12 @@ import {
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import { apiGet, apiPost } from '@/lib/api'
-import { openRazorpayCheckout } from '@/lib/razorpay'
+import {
+  buildRazorpayCallbackUrl,
+  extractRazorpayCallbackFromSearchParams,
+  openRazorpayCheckout,
+  stripRazorpayCallbackParams,
+} from '@/lib/razorpay'
 import DriverHeader from '@/components/driver/DriverHeader'
 import DriverFooter from '@/components/driver/DriverFooter'
 import DriverBookingsView from '@/views/DriverBookingsView'
@@ -84,7 +89,7 @@ function telemetryFor(booking, session, stage, nowMs) {
 /**
  * Prepare a Razorpay / UPI payment order for the booking's session without capturing yet.
  */
-async function prepareBookingOrder(bookingId) {
+async function prepareBookingOrder(bookingId, callbackUrl = '') {
   const encoded = encodeURIComponent(bookingId)
   const session = (await apiGet(`/sessions/active?bookingId=${encoded}`))?.data
   // These endpoints fall back to the driver's latest session, so never pay without this check.
@@ -93,7 +98,12 @@ async function prepareBookingOrder(bookingId) {
   }
 
   const order = (
-    await apiPost('/payments/initiate', { sessionId: session.id, bookingId, paymentMethod: 'UPI_QR' })
+    await apiPost('/payments/initiate', {
+      sessionId: session.id,
+      bookingId,
+      paymentMethod: 'UPI_QR',
+      ...(callbackUrl ? { callbackUrl } : {}),
+    })
   )?.data
   if (!order?.paymentId || order.bookingId !== bookingId) {
     throw new Error('The payment service returned no order for this booking.')
@@ -105,14 +115,30 @@ async function prepareBookingOrder(bookingId) {
   return { order, receipt: null }
 }
 
-async function captureBookingOrder(order, { razorpayPaymentId, razorpaySignature, simulateSuccess }) {
+async function captureBookingOrder(
+  order,
+  {
+    bookingId,
+    sessionId,
+    razorpayPaymentId,
+    razorpayPaymentLinkId,
+    razorpayPaymentLinkReferenceId,
+    razorpayPaymentLinkStatus,
+    razorpaySignature,
+  },
+) {
   const receipt = (
     await apiPost('/payments/verify', {
-      paymentId: order.paymentId,
-      orderId: order.orderId,
+      ...(order?.paymentId ? { paymentId: order.paymentId } : {}),
+      ...(order?.orderId ? { orderId: order.orderId } : {}),
+      ...(bookingId ? { bookingId } : {}),
+      ...(sessionId ? { sessionId } : {}),
       ...(razorpayPaymentId ? { razorpayPaymentId } : {}),
+      ...(razorpayPaymentLinkId ? { razorpayPaymentLinkId } : {}),
+      ...(razorpayPaymentLinkReferenceId ? { razorpayPaymentLinkReferenceId } : {}),
+      ...(razorpayPaymentLinkStatus ? { razorpayPaymentLinkStatus } : {}),
       ...(razorpaySignature ? { razorpaySignature } : {}),
-      simulateSuccess: Boolean(simulateSuccess),
+      simulateSuccess: false,
     })
   )?.data
   if (receipt?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
@@ -216,6 +242,7 @@ function CancelDialog({ title, busy, error, onClose, onConfirm }) {
 
 function TicketPassContent({ requestedId }) {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const { user, logout } = useAuth()
   const { booking, session, receipt, loading, error, refresh } = useTicketBooking(requestedId)
 
@@ -228,8 +255,64 @@ function TicketPassContent({ requestedId }) {
   const [nowMs, setNowMs] = useState(() => Date.now())
   const expiredRefreshRef = useRef('')
   const orderFetchedForRef = useRef('')
+  const handledCallbackRef = useRef('')
 
   const currentStage = booking ? passStage(booking, nowMs) : ''
+
+  useEffect(() => {
+    const callback = extractRazorpayCallbackFromSearchParams(searchParams)
+    if (!callback || !requestedId) return
+    if (handledCallbackRef.current === callback.callbackKey) return
+    handledCallbackRef.current = callback.callbackKey
+
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', stripRazorpayCallbackParams(window.location.href))
+    }
+
+    if (callback.isFailed) {
+      setPayment({
+        id: requestedId,
+        busy: false,
+        mode: '',
+        error: callback.errorDescription || 'Razorpay payment was cancelled or did not complete. Please try again.',
+        receipt: null,
+      })
+      return
+    }
+
+    let live = true
+    setPayment({ id: requestedId, busy: true, mode: 'razorpay', error: '', receipt: null })
+    captureBookingOrder(
+      { paymentId: callback.paymentId, orderId: callback.orderId },
+      {
+        bookingId: requestedId,
+        razorpayPaymentId: callback.razorpayPaymentId,
+        razorpayPaymentLinkId: callback.razorpayPaymentLinkId,
+        razorpayPaymentLinkReferenceId: callback.razorpayPaymentLinkReferenceId,
+        razorpayPaymentLinkStatus: callback.razorpayPaymentLinkStatus,
+        razorpaySignature: callback.razorpaySignature,
+      },
+    )
+      .then((paid) => {
+        if (!live) return
+        if (finishPaidRedirect(requestedId, paid)) return
+        refresh()
+      })
+      .catch((verifyErr) => {
+        if (!live) return
+        setPayment({
+          id: requestedId,
+          busy: false,
+          mode: '',
+          error: `${verifyErr.message || 'Could not verify Razorpay payment.'} Ref: ${callback.razorpayPaymentId}`,
+          receipt: null,
+        })
+      })
+
+    return () => {
+      live = false
+    }
+  }, [searchParams, requestedId, refresh])
 
   useEffect(() => {
     if (!booking?.id || currentStage !== 'COMPLETED') return
@@ -277,10 +360,14 @@ function TicketPassContent({ requestedId }) {
     const id = booking.id
     setPayment({ id, busy: true, mode: 'razorpay', error: '', receipt: null })
     try {
+      const callbackUrl = buildRazorpayCallbackUrl({
+        basePath: typeof window !== 'undefined' ? window.location.pathname : '/booking',
+        params: { id },
+      })
       const prepared =
-        pendingOrder.bookingId === id && pendingOrder.order
+        pendingOrder.bookingId === id && pendingOrder.order?.razorpayCheckoutUrl
           ? { order: pendingOrder.order, receipt: null }
-          : await prepareBookingOrder(id)
+          : await prepareBookingOrder(id, callbackUrl)
       if (prepared.order) setPendingOrder({ bookingId: id, order: prepared.order })
       if (prepared.receipt) {
         if (finishPaidRedirect(id, prepared.receipt)) return
@@ -289,17 +376,18 @@ function TicketPassContent({ requestedId }) {
       }
 
       const { order } = prepared
-      await openRazorpayCheckout({
+      const result = await openRazorpayCheckout({
         order,
         user,
+        callbackUrl,
         themeColor: '#006E2A',
         onSuccess: async (resp) => {
           setPayment({ id, busy: true, mode: 'razorpay', error: '', receipt: null })
           try {
             const paid = await captureBookingOrder(order, {
+              bookingId: id,
               razorpayPaymentId: resp.razorpay_payment_id,
               razorpaySignature: resp.razorpay_signature,
-              simulateSuccess: false,
             })
             if (finishPaidRedirect(id, paid)) return
             refresh()
@@ -322,26 +410,10 @@ function TicketPassContent({ requestedId }) {
           refresh()
         },
       })
+      if (result?.redirected) return
     } catch (err) {
       setPayment({ id, busy: false, mode: '', error: err.message || 'Could not launch Razorpay checkout.', receipt: null })
     }
-  }
-
-  async function handleSimulatePay() {
-    const id = booking.id
-    setPayment({ id, busy: true, mode: 'simulate', error: '', receipt: null })
-    try {
-      const prepared =
-        pendingOrder.bookingId === id && pendingOrder.order
-          ? { order: pendingOrder.order, receipt: null }
-          : await prepareBookingOrder(id)
-      const paid =
-        prepared.receipt || (await captureBookingOrder(prepared.order, { simulateSuccess: true }))
-      if (finishPaidRedirect(id, paid)) return
-    } catch (err) {
-      setPayment({ id, busy: false, mode: '', error: err.message || 'Simulated payment failed.', receipt: null })
-    }
-    refresh()
   }
 
   async function handleEndSession() {
@@ -441,11 +513,9 @@ function TicketPassContent({ requestedId }) {
             canPay={canPay}
             reference={settled?.transactionReference}
             busy={own && payment.busy}
-            busyMode={own ? payment.mode : ''}
             error={own ? payment.error : ''}
             lockedReason={lockedReason}
             onRazorpayPay={handleRazorpayPay}
-            onSimulatePay={handleSimulatePay}
           />
 
           {stage === 'COMPLETED' && paid && (

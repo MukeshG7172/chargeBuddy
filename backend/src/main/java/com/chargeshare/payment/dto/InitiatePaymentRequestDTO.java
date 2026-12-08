@@ -14,5 +14,6 @@ public class InitiatePaymentRequestDTO {
     private String sessionId;
     private String bookingId;
     private PaymentMethod paymentMethod;
+    private String callbackUrl;
 }
 

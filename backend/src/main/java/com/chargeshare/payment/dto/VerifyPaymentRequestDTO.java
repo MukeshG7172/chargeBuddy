@@ -12,7 +12,12 @@ import lombok.NoArgsConstructor;
 public class VerifyPaymentRequestDTO {
     private String paymentId;
     private String orderId;
+    private String bookingId;
+    private String sessionId;
     private String razorpayPaymentId;
+    private String razorpayPaymentLinkId;
+    private String razorpayPaymentLinkReferenceId;
+    private String razorpayPaymentLinkStatus;
     private String razorpaySignature;
     private Boolean simulateSuccess;
 }

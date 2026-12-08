@@ -40,6 +40,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -53,6 +54,7 @@ public class PaymentService {
 
     private static final String RAZORPAY_ORDERS_URL = "https://api.razorpay.com/v1/orders";
     private static final String RAZORPAY_QR_URL = "https://api.razorpay.com/v1/payments/qr_codes";
+    private static final String RAZORPAY_PAYMENT_LINKS_URL = "https://api.razorpay.com/v1/payment_links";
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     private final PaymentRepository paymentRepository;
@@ -135,7 +137,7 @@ public class PaymentService {
             log.info("New PaymentRecord created: id={}, orderId={}, amount=₹{}", payment.getId(), orderId, amount);
         }
 
-        return buildOrderResponse(payment, session);
+        return buildOrderResponse(payment, session, request.getCallbackUrl());
     }
 
     /**
@@ -144,8 +146,8 @@ public class PaymentService {
      */
     @Transactional
     public PaymentReceiptDTO verifyPayment(UserPrincipal principal, VerifyPaymentRequestDTO request) {
-        log.info("Verifying payment request: paymentId={}, orderId={}, payId={}",
-                request.getPaymentId(), request.getOrderId(), request.getRazorpayPaymentId());
+        log.info("Verifying payment request: paymentId={}, orderId={}, payId={}, linkId={}",
+                request.getPaymentId(), request.getOrderId(), request.getRazorpayPaymentId(), request.getRazorpayPaymentLinkId());
 
         PaymentRecord payment = null;
         if (request.getPaymentId() != null && !request.getPaymentId().isBlank()) {
@@ -156,6 +158,12 @@ public class PaymentService {
         }
         if (payment == null && request.getRazorpayPaymentId() != null && !request.getRazorpayPaymentId().isBlank()) {
             payment = paymentRepository.findByRazorpayPaymentId(request.getRazorpayPaymentId()).orElse(null);
+        }
+        if (payment == null && request.getSessionId() != null && !request.getSessionId().isBlank()) {
+            payment = paymentRepository.findBySessionId(request.getSessionId()).orElse(null);
+        }
+        if (payment == null && request.getBookingId() != null && !request.getBookingId().isBlank()) {
+            payment = paymentRepository.findBySessionBookingId(request.getBookingId()).orElse(null);
         }
 
         if (payment == null) {
@@ -173,22 +181,43 @@ public class PaymentService {
             return mapToReceipt(payment);
         }
 
-        // Verify Razorpay HMAC-SHA256 signature when settling a real Razorpay order with signature
+        // Verify Razorpay HMAC-SHA256 signature for Payment Link redirect callbacks or Standard Checkout orders
         boolean isSimulated = Boolean.TRUE.equals(request.getSimulateSuccess());
         String orderId = payment.getRazorpayOrderId();
         boolean hasSignature = request.getRazorpaySignature() != null && !request.getRazorpaySignature().isBlank();
-        if (!isSimulated
-                && hasSignature
-                && orderId != null
-                && !orderId.startsWith("order_CB_")
-                && razorpayKeySecret != null
-                && !razorpayKeySecret.isBlank()
-                && !razorpayKeySecret.contains("placeholder")) {
-            if (!verifyRazorpaySignature(orderId, request.getRazorpayPaymentId(), request.getRazorpaySignature())) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Razorpay signature verification failed.");
+        boolean hasPaymentLink = request.getRazorpayPaymentLinkId() != null && !request.getRazorpayPaymentLinkId().isBlank();
+        boolean hasSecret = hasConfiguredSecret();
+
+        if (!isSimulated) {
+            if (request.getRazorpayPaymentId() == null || request.getRazorpayPaymentId().isBlank()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Missing Razorpay payment confirmation reference.");
             }
-        } else if (!isSimulated && (request.getRazorpayPaymentId() == null || request.getRazorpayPaymentId().isBlank())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Missing Razorpay payment confirmation reference.");
+            if (hasPaymentLink) {
+                String linkStatus = request.getRazorpayPaymentLinkStatus();
+                if (linkStatus != null && !linkStatus.isBlank() && !"paid".equalsIgnoreCase(linkStatus.trim())) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Razorpay payment was not completed (status: " + linkStatus + ").");
+                }
+                if (hasSecret) {
+                    if (!hasSignature) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "Missing Razorpay payment link signature.");
+                    }
+                    String linkPayload = String.join("|",
+                            request.getRazorpayPaymentLinkId().trim(),
+                            request.getRazorpayPaymentLinkReferenceId() != null ? request.getRazorpayPaymentLinkReferenceId().trim() : "",
+                            linkStatus != null ? linkStatus.trim() : "",
+                            request.getRazorpayPaymentId().trim());
+                    if (!verifyHmacSha256(linkPayload, request.getRazorpaySignature())) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "Razorpay payment link signature verification failed.");
+                    }
+                }
+            } else if (hasSignature
+                    && orderId != null
+                    && !orderId.startsWith("order_CB_")
+                    && hasSecret) {
+                if (!verifyRazorpaySignature(orderId, request.getRazorpayPaymentId(), request.getRazorpaySignature())) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Razorpay signature verification failed.");
+                }
+            }
         }
 
         // Finalize payment capture
@@ -327,7 +356,7 @@ public class PaymentService {
         return session;
     }
 
-    private PaymentOrderResponseDTO buildOrderResponse(PaymentRecord payment, ChargingSession session) {
+    private PaymentOrderResponseDTO buildOrderResponse(PaymentRecord payment, ChargingSession session, String callbackUrl) {
         Booking booking = session.getBooking();
         Charger charger = booking.getCharger();
         User host = charger.getHost();
@@ -347,7 +376,12 @@ public class PaymentService {
                 urlEncode("Charge Buddy EV Charging - " + booking.getId())
         );
 
-        RazorpayQrDetails qrDetails = payment.getPaymentStatus() == PaymentStatus.CAPTURED
+        boolean wantsRedirectLink = payment.getPaymentStatus() != PaymentStatus.CAPTURED && isHttpUrl(callbackUrl);
+        RazorpayPaymentLinkDetails linkDetails = wantsRedirectLink
+                ? createRazorpayPaymentLink(payment, session, payeeName, callbackUrl.trim())
+                : null;
+
+        RazorpayQrDetails qrDetails = (payment.getPaymentStatus() == PaymentStatus.CAPTURED || wantsRedirectLink)
                 ? null
                 : createOptionalRazorpayQr(payment.getAmount(), session.getId(), payeeName);
 
@@ -371,6 +405,8 @@ public class PaymentService {
                 .razorpayQrId(qrDetails != null ? qrDetails.qrId : null)
                 .razorpayQrImageUrl(qrDetails != null ? qrDetails.imageUrl : null)
                 .qrPayload(upiUri)
+                .razorpayPaymentLinkId(linkDetails != null ? linkDetails.paymentLinkId : null)
+                .razorpayCheckoutUrl(linkDetails != null ? linkDetails.shortUrl : null)
                 .chargerTitle(charger.getTitle())
                 .chargerAddress(charger.getAddress())
                 .energyDeliveredKwh(session.getEnergyDeliveredKwh())
@@ -436,35 +472,36 @@ public class PaymentService {
         return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    /**
-     * Creates a Razorpay Order via REST API when live/test keys are configured.
-     * Falls back to an internal order_CB_* reference when keys are placeholders or offline.
-     */
-    private String createRazorpayOrder(BigDecimal amount, String sessionId) {
-        String fallback = "order_CB_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        if (razorpayKeyId == null || razorpayKeyId.isBlank() || razorpayKeyId.contains("placeholder")
-                || razorpayKeySecret == null || razorpayKeySecret.isBlank() || razorpayKeySecret.contains("placeholder")) {
-            return fallback;
-        }
+    private boolean hasConfiguredKeys() {
+        return razorpayKeyId != null && !razorpayKeyId.isBlank() && !razorpayKeyId.contains("placeholder")
+                && hasConfiguredSecret();
+    }
 
+    private boolean hasConfiguredSecret() {
+        return razorpayKeySecret != null && !razorpayKeySecret.isBlank() && !razorpayKeySecret.contains("placeholder");
+    }
+
+    private boolean isHttpUrl(String value) {
+        if (value == null || value.isBlank()) return false;
+        String lower = value.trim().toLowerCase();
+        return lower.startsWith("http://") || lower.startsWith("https://");
+    }
+
+    private long toAmountPaise(BigDecimal amount) {
+        return Math.max(100L, amount.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).longValue());
+    }
+
+    private JsonNode postRazorpayJson(String url, Map<String, Object> payload, int timeoutMs) throws Exception {
         HttpURLConnection conn = null;
         try {
-            long amountPaise = Math.max(100L, amount.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).longValue());
-            String receiptRef = sessionId != null && sessionId.length() > 36 ? sessionId.substring(0, 36) : (sessionId != null ? sessionId : fallback);
-            byte[] payloadBytes = OBJECT_MAPPER.writeValueAsString(Map.of(
-                    "amount", amountPaise,
-                    "currency", "INR",
-                    "receipt", "cb_" + receiptRef,
-                    "payment_capture", 1
-            )).getBytes(StandardCharsets.UTF_8);
-
+            byte[] payloadBytes = OBJECT_MAPPER.writeValueAsString(payload).getBytes(StandardCharsets.UTF_8);
             String credentials = Base64.getEncoder().encodeToString(
                     (razorpayKeyId.trim() + ":" + razorpayKeySecret.trim()).getBytes(StandardCharsets.UTF_8));
 
-            conn = (HttpURLConnection) URI.create(RAZORPAY_ORDERS_URL).toURL().openConnection();
+            conn = (HttpURLConnection) URI.create(url).toURL().openConnection();
             conn.setRequestMethod("POST");
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
+            conn.setConnectTimeout(timeoutMs);
+            conn.setReadTimeout(timeoutMs);
             conn.setDoOutput(true);
             conn.setRequestProperty("Authorization", "Basic " + credentials);
             conn.setRequestProperty("Content-Type", "application/json");
@@ -477,20 +514,113 @@ public class PaymentService {
             String body = stream != null ? new String(stream.readAllBytes(), StandardCharsets.UTF_8) : "";
 
             if (status >= 200 && status < 300) {
-                JsonNode json = OBJECT_MAPPER.readTree(body);
-                if (json.hasNonNull("id")) {
-                    String rzpOrderId = json.get("id").asText();
-                    log.info("Created Razorpay gateway order: {} ({} paise)", rzpOrderId, amountPaise);
-                    return rzpOrderId;
-                }
+                return OBJECT_MAPPER.readTree(body);
             }
-            log.warn("Razorpay Orders API returned status={} body={}; falling back to {}", status, body, fallback);
-        } catch (Exception e) {
-            log.warn("Could not create remote Razorpay order ({}); falling back to {}", e.getMessage(), fallback);
+            log.warn("Razorpay API {} returned status={} body={}", url, status, body);
+            return null;
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    /**
+     * Creates a Razorpay Order via REST API when live/test keys are configured.
+     * Falls back to an internal order_CB_* reference when keys are placeholders or offline.
+     */
+    private String createRazorpayOrder(BigDecimal amount, String sessionId) {
+        String fallback = "order_CB_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        if (!hasConfiguredKeys()) {
+            return fallback;
+        }
+
+        try {
+            long amountPaise = toAmountPaise(amount);
+            String receiptRef = sessionId != null && sessionId.length() > 36 ? sessionId.substring(0, 36) : (sessionId != null ? sessionId : fallback);
+            JsonNode json = postRazorpayJson(RAZORPAY_ORDERS_URL, Map.of(
+                    "amount", amountPaise,
+                    "currency", "INR",
+                    "receipt", "cb_" + receiptRef,
+                    "payment_capture", 1
+            ), 5000);
+            if (json != null && json.hasNonNull("id")) {
+                String rzpOrderId = json.get("id").asText();
+                log.info("Created Razorpay gateway order: {} ({} paise)", rzpOrderId, amountPaise);
+                return rzpOrderId;
+            }
+        } catch (Exception e) {
+            log.warn("Could not create remote Razorpay order ({}); falling back to {}", e.getMessage(), fallback);
+        }
         return fallback;
+    }
+
+    /**
+     * Creates a hosted Razorpay Payment Link so the browser redirects straight to Razorpay
+     * for test/live simulation and returns to ChargeBuddy via callbackUrl.
+     */
+    private RazorpayPaymentLinkDetails createRazorpayPaymentLink(
+            PaymentRecord payment, ChargingSession session, String chargerTitle, String callbackUrl) {
+        if (!hasConfiguredKeys()) {
+            return null;
+        }
+
+        try {
+            long amountPaise = toAmountPaise(payment.getAmount());
+            Booking booking = session.getBooking();
+            User driver = booking != null ? booking.getDriver() : null;
+
+            String rawRef = payment.getId() != null ? payment.getId().replaceAll("[^a-zA-Z0-9_-]", "") : "pay";
+            if (rawRef.length() > 18) rawRef = rawRef.substring(0, 18);
+            String referenceId = "cb_" + rawRef + "_" + Long.toString(System.currentTimeMillis(), 36);
+
+            String label = chargerTitle != null && !chargerTitle.isBlank() ? chargerTitle.trim() : "Station";
+            String description = "ChargeBuddy EV Charging - " + label;
+            if (description.length() > 100) description = description.substring(0, 100);
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("amount", amountPaise);
+            payload.put("currency", "INR");
+            payload.put("accept_partial", false);
+            payload.put("reference_id", referenceId);
+            payload.put("description", description);
+
+            if (driver != null) {
+                Map<String, Object> customer = new LinkedHashMap<>();
+                if (driver.getFullName() != null && !driver.getFullName().isBlank()) {
+                    customer.put("name", driver.getFullName().trim());
+                }
+                if (driver.getEmail() != null && driver.getEmail().contains("@")) {
+                    customer.put("email", driver.getEmail().trim());
+                }
+                if (!customer.isEmpty()) {
+                    payload.put("customer", customer);
+                }
+            }
+
+            payload.put("notify", Map.of("sms", false, "email", false));
+            payload.put("reminder_enable", false);
+
+            Map<String, Object> notes = new LinkedHashMap<>();
+            if (payment.getId() != null) notes.put("paymentId", payment.getId());
+            if (booking != null && booking.getId() != null) notes.put("bookingId", booking.getId());
+            if (session.getId() != null) notes.put("sessionId", session.getId());
+            if (!notes.isEmpty()) {
+                payload.put("notes", notes);
+            }
+
+            payload.put("callback_url", callbackUrl);
+            payload.put("callback_method", "get");
+
+            JsonNode json = postRazorpayJson(RAZORPAY_PAYMENT_LINKS_URL, payload, 5000);
+            if (json != null && json.hasNonNull("short_url")) {
+                String linkId = json.hasNonNull("id") ? json.get("id").asText() : null;
+                String shortUrl = json.get("short_url").asText();
+                log.info("Created Razorpay hosted payment link: id={}, url={}", linkId, shortUrl);
+                return new RazorpayPaymentLinkDetails(linkId, shortUrl);
+            }
+        } catch (Exception e) {
+            log.warn("Could not create Razorpay hosted payment link ({}); frontend will use Checkout redirect fallback", e.getMessage());
+        }
+        return null;
     }
 
     /**
@@ -498,19 +628,17 @@ public class PaymentService {
      * Always falls back gracefully when the QR Codes API is unavailable or disabled in test mode.
      */
     private RazorpayQrDetails createOptionalRazorpayQr(BigDecimal amount, String sessionId, String chargerTitle) {
-        if (razorpayKeyId == null || razorpayKeyId.isBlank() || razorpayKeyId.contains("placeholder")
-                || razorpayKeySecret == null || razorpayKeySecret.isBlank() || razorpayKeySecret.contains("placeholder")) {
+        if (!hasConfiguredKeys()) {
             return null;
         }
 
-        HttpURLConnection conn = null;
         try {
-            long amountPaise = Math.max(100L, amount.multiply(BigDecimal.valueOf(100)).setScale(0, RoundingMode.HALF_UP).longValue());
+            long amountPaise = toAmountPaise(amount);
             long closeByEpoch = (System.currentTimeMillis() / 1000L) + 1800L;
             String label = chargerTitle != null && !chargerTitle.isBlank() ? chargerTitle : "ChargeBuddy EV";
             if (label.length() > 40) label = label.substring(0, 40);
 
-            byte[] payloadBytes = OBJECT_MAPPER.writeValueAsString(Map.of(
+            JsonNode json = postRazorpayJson(RAZORPAY_QR_URL, Map.of(
                     "type", "upi_qr",
                     "name", label,
                     "usage", "single_use",
@@ -518,28 +646,9 @@ public class PaymentService {
                     "payment_amount", amountPaise,
                     "description", "EV Session " + (sessionId != null ? sessionId : ""),
                     "close_by", closeByEpoch
-            )).getBytes(StandardCharsets.UTF_8);
+            ), 4000);
 
-            String credentials = Base64.getEncoder().encodeToString(
-                    (razorpayKeyId.trim() + ":" + razorpayKeySecret.trim()).getBytes(StandardCharsets.UTF_8));
-
-            conn = (HttpURLConnection) URI.create(RAZORPAY_QR_URL).toURL().openConnection();
-            conn.setRequestMethod("POST");
-            conn.setConnectTimeout(4000);
-            conn.setReadTimeout(4000);
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Authorization", "Basic " + credentials);
-            conn.setRequestProperty("Content-Type", "application/json");
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(payloadBytes);
-            }
-
-            int status = conn.getResponseCode();
-            InputStream stream = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
-            String body = stream != null ? new String(stream.readAllBytes(), StandardCharsets.UTF_8) : "";
-
-            if (status >= 200 && status < 300) {
-                JsonNode json = OBJECT_MAPPER.readTree(body);
+            if (json != null) {
                 String qrId = json.hasNonNull("id") ? json.get("id").asText() : null;
                 String imageUrl = json.hasNonNull("image_url") ? json.get("image_url").asText() : null;
                 if (qrId != null || imageUrl != null) {
@@ -547,28 +656,32 @@ public class PaymentService {
                     return new RazorpayQrDetails(qrId, imageUrl);
                 }
             }
-            log.debug("Optional Razorpay QR API returned status={}; continuing with UPI URI fallback", status);
         } catch (Exception e) {
             log.debug("Optional Razorpay QR API skipped ({}); continuing with UPI URI fallback", e.getMessage());
-        } finally {
-            if (conn != null) conn.disconnect();
         }
         return null;
     }
 
     private record RazorpayQrDetails(String qrId, String imageUrl) {}
 
+    private record RazorpayPaymentLinkDetails(String paymentLinkId, String shortUrl) {}
+
     private boolean verifyRazorpaySignature(String orderId, String paymentId, String signature) {
-        if (orderId == null || paymentId == null || signature == null
-                || orderId.isBlank() || paymentId.isBlank() || signature.isBlank()) {
+        if (orderId == null || paymentId == null || orderId.isBlank() || paymentId.isBlank()) {
+            return false;
+        }
+        return verifyHmacSha256(orderId.trim() + "|" + paymentId.trim(), signature);
+    }
+
+    private boolean verifyHmacSha256(String payload, String signature) {
+        if (payload == null || signature == null || payload.isBlank() || signature.isBlank() || !hasConfiguredSecret()) {
             return false;
         }
         try {
-            String data = orderId.trim() + "|" + paymentId.trim();
             Mac mac = Mac.getInstance("HmacSHA256");
             SecretKeySpec secretKey = new SecretKeySpec(razorpayKeySecret.trim().getBytes(StandardCharsets.UTF_8), "HmacSHA256");
             mac.init(secretKey);
-            byte[] rawHmac = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+            byte[] rawHmac = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
 
             StringBuilder hex = new StringBuilder(rawHmac.length * 2);
             for (byte b : rawHmac) {
