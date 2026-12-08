@@ -90,6 +90,29 @@ export function windowsOverlap(aStart, aEnd, bStart, bEnd) {
 }
 
 /**
+ * Validate quiet-hour fields independently of hardware or operating-window rules.
+ * @returns {Object<string,string>} field -> message
+ */
+export function validateQuietHours(form) {
+  const errors = {}
+  if (!form.quietEnabled) return errors
+
+  const start = toMinutes(form.quietStart)
+  const end = toMinutes(form.quietEnd)
+  if (start === null || end === null) {
+    errors.quietRange = 'Set both a quiet-hours start and end time.'
+  } else if (start === end) {
+    errors.quietRange = 'Quiet hours cannot start and end at the same time.'
+  }
+
+  if (!form.quietDays?.length) {
+    errors.quietDays = 'Select at least one day for quiet hours.'
+  }
+
+  return errors
+}
+
+/**
  * @param {boolean} checkSchedule false when editing and the stored schedule is left untouched
  * @returns {Object<string,string>} field -> message
  */
@@ -127,20 +150,13 @@ export function validateHardwareStep(form, { checkSchedule = true } = {}) {
     errors.operatingRange = 'Set a bookable window with different start and end times.'
   }
 
-  if (form.quietEnabled) {
+  Object.assign(errors, validateQuietHours(form))
+
+  if (form.quietEnabled && !errors.quietRange && openValid) {
     const start = toMinutes(form.quietStart)
     const end = toMinutes(form.quietEnd)
-
-    if (start === null || end === null) {
-      errors.quietRange = 'Set both a quiet-hours start and end time.'
-    } else if (start === end) {
-      errors.quietRange = 'Quiet hours cannot start and end at the same time.'
-    } else if (openValid && windowsOverlap(start, end, openStart, openEnd)) {
+    if (windowsOverlap(start, end, openStart, openEnd)) {
       errors.quietRange = `Quiet hours (${form.quietStart}–${form.quietEnd}) overlap your bookable window (${form.operatingStart}–${form.operatingEnd}).`
-    }
-
-    if (!form.quietDays?.length) {
-      errors.quietDays = 'Select at least one day for quiet hours.'
     }
   }
 
@@ -179,10 +195,33 @@ export function deriveGridArea(address) {
 const uniqueDays = (list) =>
   [...new Set(list.map((item) => Number(item.dayOfWeek)).filter(Boolean))].sort((a, b) => a - b)
 
+/** Extract quiet-hour form fields from a charger API object. */
+export function quietFormFromCharger(data) {
+  const quiet = data?.quietHours || []
+  return {
+    quietEnabled: quiet.length > 0,
+    quietStart: quiet[0]?.quietStart || DEFAULT_FORM.quietStart,
+    quietEnd: quiet[0]?.quietEnd || DEFAULT_FORM.quietEnd,
+    quietDays: quiet.length ? uniqueDays(quiet) : EVERY_DAY,
+    quietReason: quiet[0]?.reason || DEFAULT_FORM.quietReason,
+  }
+}
+
+/** Build the quietHours array for charger create/update/availability endpoints. */
+export function buildQuietHoursPayload(form) {
+  return form.quietEnabled
+    ? form.quietDays.map((dayOfWeek) => ({
+        dayOfWeek,
+        quietStart: form.quietStart,
+        quietEnd: form.quietEnd,
+        reason: form.quietReason || DEFAULT_FORM.quietReason,
+      }))
+    : []
+}
+
 /** GET /chargers/{id} response -> form state. */
 export function formFromCharger(data) {
   const slots = data.availabilitySlots || []
-  const quiet = data.quietHours || []
   const pricingModel = data.pricingModel === 'PER_HOUR' ? 'PER_HOUR' : 'PER_KWH'
   const storedRate = pricingModel === 'PER_HOUR' ? data.pricePerHour : data.pricePerKwh
 
@@ -193,11 +232,7 @@ export function formFromCharger(data) {
     powerOutputKw: data.powerOutputKw ?? '',
     pricingModel,
     baseRate: storedRate ?? '',
-    quietEnabled: quiet.length > 0,
-    quietStart: quiet[0]?.quietStart || DEFAULT_FORM.quietStart,
-    quietEnd: quiet[0]?.quietEnd || DEFAULT_FORM.quietEnd,
-    quietDays: quiet.length ? uniqueDays(quiet) : EVERY_DAY,
-    quietReason: quiet[0]?.reason || DEFAULT_FORM.quietReason,
+    ...quietFormFromCharger(data),
     operatingStart: slots[0]?.startTime || DEFAULT_FORM.operatingStart,
     operatingEnd: slots[0]?.endTime || DEFAULT_FORM.operatingEnd,
     availableDays: slots.length ? uniqueDays(slots) : EVERY_DAY,
@@ -243,14 +278,7 @@ export function buildPayload(form, { includeSlots = true, includeQuiet = true } 
   }
 
   if (includeQuiet) {
-    payload.quietHours = form.quietEnabled
-      ? form.quietDays.map((dayOfWeek) => ({
-          dayOfWeek,
-          quietStart: form.quietStart,
-          quietEnd: form.quietEnd,
-          reason: form.quietReason,
-        }))
-      : []
+    payload.quietHours = buildQuietHoursPayload(form)
   }
 
   return payload

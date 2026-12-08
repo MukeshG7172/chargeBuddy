@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import { ReceiptText, Wallet } from 'lucide-react'
 import { getHostWallet } from '@/lib/api'
 import useApi from '@/components/common/useApi'
@@ -105,9 +104,6 @@ export default function HostEarningsView() {
               <p className="text-[13px] text-[#6B7280]">Wallet balance</p>
               <p className="cb-num mt-1 text-[17px] font-bold">{formatInr(wallet.walletBalance, 2)}</p>
             </div>
-            <Link href="/host/profile" className={secondaryButton}>
-              Payout settings
-            </Link>
           </section>
 
           <div className="flex flex-col gap-3">
