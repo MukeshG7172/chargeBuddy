@@ -231,12 +231,24 @@ export async function fetchOsrmRoute(origin, destination, { signal } = {}) {
   try {
     const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
     const data = await res.json().catch(() => null)
-    if (!data || data.code !== 'Ok' || !Array.isArray(data.routes) || !data.routes[0]) {
+    if (!data) return null
+    if (data.code === 'NoRoute' || data.code === 'NoSegment') {
+      return {
+        routeSource: 'NO_ROUTE',
+        routeNotice: data.message || 'No drivable road route found between these points.',
+      }
+    }
+    if (data.code !== 'Ok' || !Array.isArray(data.routes) || !data.routes[0]) {
       return null
     }
     const primary = data.routes[0]
     const routeGeometry = decodePolyline(primary.geometry)
-    if (routeGeometry.length < 2 || !(primary.distance > 0)) return null
+    if (routeGeometry.length < 2 || !(primary.distance > 0)) {
+      return {
+        routeSource: 'NO_ROUTE',
+        routeNotice: 'No drivable road route found between these points.',
+      }
+    }
 
     const navigationSteps = []
     const legs = Array.isArray(primary.legs) ? primary.legs : []

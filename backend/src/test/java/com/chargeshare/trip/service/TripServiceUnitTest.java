@@ -303,5 +303,39 @@ public class TripServiceUnitTest {
         ApiException ex = assertThrows(ApiException.class, () -> tripService.planTrip(badRequest));
         assertEquals(HttpStatus.BAD_REQUEST, ex.getStatus());
     }
+
+    @Test
+    @DisplayName("planTrip should return NO_ROUTE with empty itinerary when OSRM finds no drivable route")
+    void testPlanTripNoRouteReturnsNoStopRecommendation() {
+        OsrmRouteProvider noRouteProvider = new OsrmRouteProvider() {
+            @Override
+            public OsrmRouteResult getRoute(double originLat, double originLng, double destLat, double destLng) {
+                return OsrmRouteResult.failure("NO_ROUTE", "No drivable road route found between these points.");
+            }
+        };
+
+        TripService osrmTripService = new TripService(chargerRepository, noRouteProvider);
+        TripPlanRequestDTO request = TripPlanRequestDTO.builder()
+                .corridorId("custom")
+                .customOrigin("Chennai")
+                .customDestination("Island")
+                .originLatitude(13.0827)
+                .originLongitude(80.2707)
+                .destinationLatitude(11.6234)
+                .destinationLongitude(92.7265)
+                .build();
+
+        TripPlanResponseDTO response = osrmTripService.planTrip(request);
+
+        assertEquals("NO_ROUTE", response.getRouteSource());
+        assertEquals(0.0, response.getTotalDistanceKm());
+        assertEquals(0, response.getTotalChargingTimeMinutes());
+        assertFalse(response.getIsFeasibleWithoutStranding());
+        assertNotNull(response.getItinerary());
+        assertTrue(response.getItinerary().isEmpty());
+        assertNotNull(response.getRouteGeometry());
+        assertTrue(response.getRouteGeometry().isEmpty());
+        assertTrue(response.getAdvice().contains("No stop recommendation available"));
+    }
 }
 
