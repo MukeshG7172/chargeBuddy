@@ -7,6 +7,9 @@ import {
   X,
   Loader2,
   Info,
+  Eye,
+  EyeOff,
+  ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
 import RolePillToggle   from '@/components/auth/RolePillToggle'
@@ -79,8 +82,9 @@ export default function LoginView({ initialSection = 'driver' }) {
     batteryCapacityKwh: 40.5,
     connectorType: 'CCS_2',
   })
-  const [regError, setRegError]         = useState('')
-  const [isRegistering, setIsRegistering] = useState(false)
+  const [regError, setRegError]               = useState('')
+  const [isRegistering, setIsRegistering]     = useState(false)
+  const [showRegPassword, setShowRegPassword] = useState(false)
 
   /* Background video ref (deferred playback so it doesn't compete with initial paint/hydration) */
   const videoRef = useRef(null)
@@ -312,20 +316,26 @@ export default function LoginView({ initialSection = 'driver' }) {
       {/* ── Registration modal ───────────────────────────────────────────── */}
       {showRegisterModal && (
         <div
-          className="cb-modal-backdrop"
+          className="cb-register-backdrop"
+          onClick={() => setShowRegisterModal(false)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="cb-register-modal-title"
         >
-          <div className="cb-modal-card">
-            <div className="flex items-center justify-between mb-4">
-              <h3 id="cb-register-modal-title" className="cb-modal-title">
-                Create ChargeBuddy Account
-              </h3>
+          <div className="cb-register-card" onClick={(e) => e.stopPropagation()}>
+            <div className="cb-register-header">
+              <div className="cb-register-title-group">
+                <h3 id="cb-register-modal-title" className="cb-register-title">
+                  Create Account
+                </h3>
+                <p className="cb-register-subtitle">
+                  Join ChargeBuddy to find or share EV chargers
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setShowRegisterModal(false)}
-                className="cb-modal-close"
+                className="cb-register-close"
                 aria-label="Close"
               >
                 <X size={18} />
@@ -339,94 +349,135 @@ export default function LoginView({ initialSection = 'driver' }) {
               </div>
             )}
 
-            <form onSubmit={handleRegisterSubmit} className="space-y-3">
-              {[
-                { label: 'Full Name',   key: 'fullName',    type: 'text',     ph: 'e.g. Arun Kumar' },
-                { label: 'Email',       key: 'email',       type: 'email',    ph: 'arun@example.com' },
-                { label: 'Mobile Phone',key: 'phoneNumber', type: 'tel',      ph: '+91 98765 43210' },
-                { label: 'Password',    key: 'password',    type: 'password', ph: 'At least 6 characters' },
-              ].map(({ label, key, type, ph }) => (
-                <div key={key}>
-                  <label className="cb-modal-field-label">{label}</label>
-                  <input
-                    type={type}
-                    required={key !== 'phoneNumber'}
-                    value={regData[key]}
-                    onChange={(e) => setRegData({ ...regData, [key]: e.target.value })}
-                    placeholder={ph}
-                    className="cb-modal-input"
-                  />
-                </div>
-              ))}
+            <div className="cb-input-group">
+              <span className="cb-input-label">Account Role</span>
+              <RolePillToggle
+                role={regData.role === 'HOST' ? 'host' : 'driver'}
+                onChange={(r) => setRegData({ ...regData, role: r === 'host' ? 'HOST' : 'DRIVER' })}
+              />
+            </div>
 
-              <div>
-                <label className="cb-modal-field-label">Account Role</label>
-                <select
-                  value={regData.role}
-                  onChange={(e) => setRegData({ ...regData, role: e.target.value })}
-                  className="cb-modal-input"
-                >
-                  <option value="DRIVER">EV Driver (Find &amp; Book Chargers)</option>
-                  <option value="HOST">Charger Host (Share Home Charger)</option>
-                </select>
-              </div>
+            <form onSubmit={handleRegisterSubmit} className="cb-email-pin-form">
+              {[
+                { label: 'Full Name',    key: 'fullName',    type: 'text',     ph: 'e.g. Arun Kumar' },
+                { label: 'Email',        key: 'email',       type: 'email',    ph: 'arun@example.com' },
+                { label: 'Mobile Phone', key: 'phoneNumber', type: 'tel',      ph: '+91 98765 43210' },
+                { label: 'Password',     key: 'password',    type: 'password', ph: 'At least 6 characters' },
+              ].map(({ label, key, type, ph }) => {
+                const isPassword = key === 'password'
+                return (
+                  <div key={key} className="cb-input-group">
+                    <label htmlFor={`cb-reg-${key}`} className="cb-input-label">{label}</label>
+                    {isPassword ? (
+                      <div className="cb-input-wrapper">
+                        <input
+                          id={`cb-reg-${key}`}
+                          type={showRegPassword ? 'text' : 'password'}
+                          required
+                          value={regData[key]}
+                          onChange={(e) => setRegData({ ...regData, [key]: e.target.value })}
+                          placeholder={ph}
+                          className="cb-text-input has-toggle"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRegPassword((v) => !v)}
+                          className="cb-password-toggle-btn"
+                          aria-label={showRegPassword ? 'Hide password' : 'Show password'}
+                        >
+                          {showRegPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                        </button>
+                      </div>
+                    ) : (
+                      <input
+                        id={`cb-reg-${key}`}
+                        type={type}
+                        required={key !== 'phoneNumber'}
+                        value={regData[key]}
+                        onChange={(e) => setRegData({ ...regData, [key]: e.target.value })}
+                        placeholder={ph}
+                        className="cb-text-input"
+                      />
+                    )}
+                  </div>
+                )
+              })}
 
               {regData.role === 'DRIVER' && (
                 <>
-                  <div>
-                    <label className="cb-modal-field-label">EV Model</label>
+                  <div className="cb-input-group">
+                    <label htmlFor="cb-reg-vehicleModel" className="cb-input-label">EV Model</label>
                     <input
+                      id="cb-reg-vehicleModel"
                       type="text"
                       value={regData.vehicleModel}
                       onChange={(e) => setRegData({ ...regData, vehicleModel: e.target.value })}
                       placeholder="e.g. Tata Nexon EV"
-                      className="cb-modal-input"
+                      className="cb-text-input"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="cb-modal-field-label">Battery (kWh)</label>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="cb-input-group">
+                      <label htmlFor="cb-reg-batteryCapacityKwh" className="cb-input-label">Battery (kWh)</label>
                       <input
+                        id="cb-reg-batteryCapacityKwh"
                         type="number"
                         step="0.1"
                         value={regData.batteryCapacityKwh}
                         onChange={(e) => setRegData({ ...regData, batteryCapacityKwh: e.target.value })}
-                        className="cb-modal-input"
+                        className="cb-text-input"
                       />
                     </div>
-                    <div>
-                      <label className="cb-modal-field-label">Port Type</label>
-                      <select
-                        value={regData.connectorType}
-                        onChange={(e) => setRegData({ ...regData, connectorType: e.target.value })}
-                        className="cb-modal-input"
-                      >
-                        <option value="CCS_2">CCS 2 (Fast DC/AC)</option>
-                        <option value="TYPE_2">Type 2 (AC)</option>
-                        <option value="CHADEMO">CHAdeMO</option>
-                      </select>
+                    <div className="cb-input-group">
+                      <label htmlFor="cb-reg-connectorType" className="cb-input-label">Port Type</label>
+                      <div className="cb-select-wrapper">
+                        <select
+                          id="cb-reg-connectorType"
+                          value={regData.connectorType}
+                          onChange={(e) => setRegData({ ...regData, connectorType: e.target.value })}
+                          className="cb-text-input cb-text-select"
+                        >
+                          <option value="CCS_2">CCS 2 (Fast DC/AC)</option>
+                          <option value="TYPE_2">Type 2 (AC)</option>
+                          <option value="CHADEMO">CHAdeMO</option>
+                        </select>
+                        <ChevronDown size={15} className="cb-select-chevron" />
+                      </div>
                     </div>
                   </div>
                 </>
               )}
 
-              <div className="pt-2 flex gap-2">
+              <div className="cb-register-actions">
                 <button
                   type="button"
                   onClick={() => setShowRegisterModal(false)}
-                  className="cb-modal-btn-cancel"
+                  className="cb-register-btn-cancel"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isRegistering}
-                  className="cb-modal-btn-submit"
+                  className="cb-btn-primary-new"
                 >
+                  {isRegistering && <Loader2 size={16} className="cb-spin" />}
                   {isRegistering ? 'Registering…' : 'Register Account'}
                 </button>
               </div>
             </form>
+
+            <div className="cb-signup-row" style={{ marginTop: 0 }}>
+              <span>Already have an account? </span>
+              <button
+                type="button"
+                onClick={() => setShowRegisterModal(false)}
+                className="cb-signup-link"
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+              >
+                Sign in
+              </button>
+            </div>
           </div>
         </div>
       )}
