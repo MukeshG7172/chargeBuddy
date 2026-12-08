@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Crosshair, ExternalLink, Layers, MapPin, Maximize2, Navigation, X } from 'lucide-react'
 import { loadLeaflet } from '@/components/map/DriverMapCanvas'
 import { attachMapResizeObserver } from '@/components/map/loadLeaflet'
+import { TILE_LAYERS, applyTileStyle } from '@/components/map/tileLayers'
 import {
   bearingDegrees,
   distanceKm,
@@ -13,33 +14,6 @@ import {
 } from '@/components/driver/trip/tripPlan'
 
 const TAMIL_NADU = [11.4, 78.6]
-
-const TILE_LAYERS = {
-  streets: {
-    label: 'Map',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
-  },
-  satellite: {
-    label: 'Satellite',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: '&copy; Esri &amp; OpenStreetMap contributors',
-    maxZoom: 18,
-  },
-  terrain: {
-    label: 'Terrain',
-    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenTopoMap &amp; OpenStreetMap contributors',
-    maxZoom: 17,
-  },
-  minimal: {
-    label: 'Light',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
-  },
-}
 
 const CONNECTOR_NAMES = {
   TYPE_2: 'Type 2',
@@ -276,7 +250,7 @@ export default function RouteMap({
 }) {
   const container = useRef(null)
   const mapRef = useRef(null)
-  const tileRef = useRef(null)
+  const tileRefs = useRef({ base: null, overlay: null })
   const layer = useRef(null)
   const stepLayer = useRef(null)
   const carMarkerRef = useRef(null)
@@ -317,13 +291,7 @@ export default function RouteMap({
         L.control.zoom({ position: 'bottomright' }).addTo(map)
         L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map)
 
-        const def = TILE_LAYERS.streets
-        tileRef.current = L.tileLayer(def.url, {
-          maxZoom: def.maxZoom,
-          keepBuffer: 4,
-          updateWhenIdle: false,
-          attribution: def.attribution,
-        }).addTo(map)
+        applyTileStyle(L, map, tileRefs.current, mapStyle)
 
         const vPane = map.createPane('vehiclePane')
         vPane.style.zIndex = '680'
@@ -373,6 +341,7 @@ export default function RouteMap({
       cancelled = true
       if (carAnimRef.current) cancelAnimationFrame(carAnimRef.current)
       window.removeEventListener('resize', syncCarZoom)
+      tileRefs.current = { base: null, overlay: null }
       carMarkerRef.current = null
       stopResize()
       mapRef.current?.remove()
@@ -380,20 +349,10 @@ export default function RouteMap({
     }
   }, [])
 
-  // Swap tile layer smoothly when user switches Map / Satellite / Terrain / Light.
+  // Swap tile layer smoothly when user switches Map / Satellite / Hybrid / Terrain / Dark / Light.
   useEffect(() => {
     if (!ready || !mapRef.current || !window.L) return
-    const L = window.L
-    const spec = TILE_LAYERS[mapStyle] || TILE_LAYERS.streets
-    if (tileRef.current) {
-      mapRef.current.removeLayer(tileRef.current)
-    }
-    tileRef.current = L.tileLayer(spec.url, {
-      maxZoom: spec.maxZoom,
-      keepBuffer: 4,
-      updateWhenIdle: false,
-      attribution: spec.attribution,
-    }).addTo(mapRef.current)
+    applyTileStyle(window.L, mapRef.current, tileRefs.current, mapStyle)
   }, [ready, mapStyle])
 
   const pathSummary = path.length
@@ -692,7 +651,7 @@ export default function RouteMap({
 
   return (
     <div
-      className={`trip-map ${mapStyle === 'minimal' ? 'trip-map--minimal' : ''} ${pickMode ? 'trip-map--picking' : ''} relative h-[380px] w-full overflow-hidden rounded-[16px] bg-[#E6EFF8] md:h-[520px]`}
+      className={`trip-map ${mapStyle === 'light' ? 'trip-map--minimal' : ''} ${pickMode ? 'trip-map--picking' : ''} relative h-[380px] w-full overflow-hidden rounded-[16px] bg-[#E6EFF8] md:h-[520px]`}
     >
       <div ref={container} className="h-full w-full" />
 
@@ -780,7 +739,7 @@ export default function RouteMap({
       <div
         role="group"
         aria-label="Map style"
-        className="absolute bottom-8 left-3 z-[500] flex items-center gap-1 rounded-[12px] bg-white/95 p-1 shadow-[0_2px_10px_rgba(0,0,0,0.2)] backdrop-blur-sm"
+        className="absolute bottom-8 left-3 z-[500] flex max-w-[calc(100%-96px)] items-center gap-1 overflow-x-auto rounded-[12px] bg-white/95 p-1 shadow-[0_2px_10px_rgba(0,0,0,0.2)] backdrop-blur-sm [scrollbar-width:none]"
       >
         <Layers size={14} className="mx-1.5 text-[#4B5563]" aria-hidden="true" />
         {Object.entries(TILE_LAYERS).map(([key, spec]) => {

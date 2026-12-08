@@ -1,7 +1,9 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { Layers } from 'lucide-react'
 import { attachMapResizeObserver, loadLeaflet } from './loadLeaflet'
+import { TILE_LAYERS, applyTileStyle } from './tileLayers'
 
 export { loadLeaflet }
 
@@ -61,6 +63,7 @@ export default function DriverMapCanvas({
 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
+  const tileRefs = useRef({ base: null, overlay: null })
   const layerRef = useRef(null)
   const rangeLayerRef = useRef(null)
   const markersRef = useRef(new Map())
@@ -73,6 +76,8 @@ export default function DriverMapCanvas({
   onSelectRef.current = onSelect
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [mapStyle, setMapStyle] = useState('streets')
+  const [layersOpen, setLayersOpen] = useState(false)
 
   // Create the map once on mount so geolocation updates never tear down Leaflet mid-render.
   useEffect(() => {
@@ -89,12 +94,7 @@ export default function DriverMapCanvas({
         })
         L.control.zoom({ position: 'topright' }).addTo(map)
         L.control.scale({ imperial: false, position: 'bottomright' }).addTo(map)
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          keepBuffer: 4,
-          updateWhenIdle: false,
-          attribution: '&copy; OpenStreetMap contributors',
-        }).addTo(map)
+        applyTileStyle(L, map, tileRefs.current, mapStyle)
         mapRef.current = map
         rangeLayerRef.current = L.layerGroup().addTo(map)
         layerRef.current = L.layerGroup().addTo(map)
@@ -109,6 +109,7 @@ export default function DriverMapCanvas({
       cancelled = true
       setReady(false)
       stopResize()
+      tileRefs.current = { base: null, overlay: null }
       markersRef.current.clear()
       mapRef.current?.remove()
       mapRef.current = null
@@ -117,6 +118,12 @@ export default function DriverMapCanvas({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Switch between Map / Satellite / Hybrid / Terrain / Dark / Light tile layers cleanly.
+  useEffect(() => {
+    if (!ready || !mapRef.current || !window.L) return
+    applyTileStyle(window.L, mapRef.current, tileRefs.current, mapStyle)
+  }, [ready, mapStyle])
 
   // Reframe map cleanly when switching between Tamil Nadu 40 km grid and local view.
   useEffect(() => {
@@ -270,9 +277,78 @@ export default function DriverMapCanvas({
   }, [ready, selectedId, chargers, rangeKm, scope, selectionTick, locateTick, userLocation])
 
   return (
-    <div className="driver-map absolute inset-0">
+    <div className={`driver-map driver-map--${mapStyle} absolute inset-0`}>
       <div ref={containerRef} className="h-full w-full bg-[#E6EFF8]" />
-      <div aria-hidden="true" className="driver-map__fade" />
+      {(mapStyle === 'streets' || mapStyle === 'light') && (
+        <div aria-hidden="true" className="driver-map__fade" />
+      )}
+
+      {/* Desktop floating Map Type Bar (Map / Satellite / Hybrid / Terrain / Dark / Light) */}
+      <div
+        role="group"
+        aria-label="Map style"
+        className="pointer-events-auto absolute right-4 bottom-8 z-[500] hidden items-center gap-1 rounded-[12px] bg-white/95 p-1 shadow-[0_4px_16px_rgba(15,15,17,0.18)] backdrop-blur-md md:flex"
+      >
+        <Layers size={14} className="mx-1.5 shrink-0 text-[#4B5563]" aria-hidden="true" />
+        {Object.entries(TILE_LAYERS).map(([key, spec]) => {
+          const active = mapStyle === key
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setMapStyle(key)}
+              aria-pressed={active}
+              className={`rounded-[8px] px-2.5 py-1 text-[12px] font-semibold transition-colors ${
+                active ? 'bg-[#0F0F11] text-white' : 'text-[#4B5563] hover:bg-[#ECF5FE] hover:text-[#141D23]'
+              }`}
+            >
+              {spec.label}
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Mobile compact Map Layers toggle + popover above bottom sheet */}
+      <div className="pointer-events-auto absolute right-3 bottom-[calc(58%+36px)] z-[500] flex flex-col items-end gap-2 md:hidden">
+        {layersOpen && (
+          <div
+            role="group"
+            aria-label="Choose map style"
+            className="grid grid-cols-2 gap-1.5 rounded-[14px] bg-white/95 p-2 shadow-[0_8px_24px_rgba(15,15,17,0.22)] backdrop-blur-md"
+          >
+            {Object.entries(TILE_LAYERS).map(([key, spec]) => {
+              const active = mapStyle === key
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setMapStyle(key)
+                    setLayersOpen(false)
+                  }}
+                  aria-pressed={active}
+                  className={`rounded-[8px] px-3 py-1.5 text-[12px] font-semibold whitespace-nowrap transition-colors ${
+                    active ? 'bg-[#0F0F11] text-white' : 'bg-[#F6FAFF] text-[#141D23] hover:bg-[#ECF5FE]'
+                  }`}
+                >
+                  {spec.label}
+                </button>
+              )
+            })}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => setLayersOpen((v) => !v)}
+          aria-expanded={layersOpen}
+          aria-label="Toggle map style"
+          className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/95 px-3 text-[12px] font-semibold text-[#141D23] shadow-[0_4px_14px_rgba(15,15,17,0.2)] backdrop-blur-md"
+        >
+          <Layers size={14} className="text-[#006E2A]" aria-hidden="true" />
+          <span>{TILE_LAYERS[mapStyle]?.label || 'Map'}</span>
+        </button>
+      </div>
+
       {failed && (
         <p role="alert" className="absolute top-1/2 right-6 text-[13px] text-[#BA1A1A]">
           The map could not be loaded.
