@@ -71,7 +71,7 @@ export default function AdminSettingsPage({ onShowToast }) {
             type="button"
             disabled={saving}
             onClick={handleSave}
-            className="inline-flex h-10 items-center gap-2 rounded-[10px] border-0 bg-[#00C853] px-5 text-[13px] font-bold text-[#141D23] hover:bg-[#00b248] disabled:opacity-60"
+            className="inline-flex h-10 items-center gap-2 rounded-full border-0 bg-[#00C853] px-5 text-[13px] font-bold text-[#0F0F11] shadow-[0_4px_14px_rgba(0,200,83,0.32)] transition-all hover:bg-[#00E676] disabled:opacity-60"
           >
             <Save size={15} /> {saving ? 'Saving…' : 'Save Configuration'}
           </button>

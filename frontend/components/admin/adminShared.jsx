@@ -59,24 +59,27 @@ export function AdminPageHeader({ eyebrow, title, subtitle, badge, actions }) {
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         {eyebrow && (
-          <p className="m-0 text-[11px] font-semibold tracking-[0.06em] text-[#47464A] uppercase">
-            {eyebrow}
-          </p>
+          <div className="inline-flex items-center gap-1.5">
+            <span className="size-1.5 rounded-full bg-[#00C853]" aria-hidden="true" />
+            <p className="m-0 text-[11px] font-bold tracking-[0.08em] text-[#006E2A] uppercase">
+              {eyebrow}
+            </p>
+          </div>
         )}
-        <div className="mt-1 flex flex-wrap items-center gap-2.5">
-          <h1 className="m-0 text-[22px] font-bold tracking-[-0.02em] text-[#141D23] sm:text-[26px]">
+        <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+          <h1 className="m-0 text-[24px] leading-tight font-bold tracking-[-0.03em] text-[#141D23] sm:text-[30px]">
             {title}
           </h1>
           {badge}
         </div>
         {subtitle && (
-          <p className="mt-1.5 mb-0 text-[13px] leading-relaxed text-[#47464A] sm:text-[14px]">
+          <p className="mt-1.5 mb-0 max-w-2xl text-[13px] leading-relaxed text-[#47464A] sm:text-[14px]">
             {subtitle}
           </p>
         )}
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">{actions}</div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>
       )}
     </div>
   )
@@ -86,12 +89,14 @@ export function AdminCard({ children, className = '', glow = false, onClick }) {
   return (
     <div
       onClick={onClick}
-      className={`relative overflow-hidden rounded-[16px] border border-[#E6EFF8] bg-white shadow-[0_8px_24px_rgba(15,15,17,0.04)] ${
-        onClick ? 'cursor-pointer transition-all hover:border-[#006E2A]/35 hover:shadow-[0_12px_28px_rgba(15,15,17,0.08)]' : ''
+      className={`relative overflow-hidden rounded-[16px] border border-[#E6EFF8] bg-white shadow-[0_1px_3px_rgba(15,15,17,0.04),0_8px_24px_rgba(15,15,17,0.03)] ${
+        onClick
+          ? 'group cursor-pointer transition-all duration-200 hover:-translate-y-0.5 hover:border-[#00C853]/45 hover:shadow-[0_12px_30px_rgba(0,110,42,0.09)]'
+          : ''
       } ${className}`}
     >
       {glow && (
-        <div className="pointer-events-none absolute -top-20 -right-20 size-48 rounded-full bg-[#006E2A]/10 blur-[64px]" />
+        <div className="pointer-events-none absolute -top-20 -right-20 size-52 rounded-full bg-[#5CFD80]/20 blur-[64px]" />
       )}
       <div className="relative">{children}</div>
     </div>
@@ -101,7 +106,7 @@ export function AdminCard({ children, className = '', glow = false, onClick }) {
 export function AdminSkyPanel({ children, className = '' }) {
   return (
     <div
-      className={`rounded-[14px] border border-[#DBE4ED]/80 bg-[#ECF5FE] ${className}`}
+      className={`rounded-[16px] border border-[#DBE4ED]/90 bg-gradient-to-br from-[#ECF5FE] via-[#F2F8FF] to-[#F8FBFF] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] ${className}`}
     >
       {children}
     </div>
@@ -109,11 +114,11 @@ export function AdminSkyPanel({ children, className = '' }) {
 }
 
 const PILL_STYLES = {
-  green: { wrap: 'bg-[#E8F8EE] text-[#006E2A]', dot: 'bg-[#00C853]' },
-  amber: { wrap: 'bg-[#FEF3C7] text-[#92400E]', dot: 'bg-[#F59E0B]' },
-  red: { wrap: 'bg-[#FFDAD6]/60 text-[#BA1A1A]', dot: 'bg-[#BA1A1A]' },
-  sky: { wrap: 'bg-[#ECF5FE] text-[#141D23]', dot: 'bg-[#141D23]' },
-  slate: { wrap: 'bg-[#F1F5F9] text-[#47464A]', dot: 'bg-[#64748B]' },
+  green: { wrap: 'bg-[#E8F8EE] text-[#006E2A] ring-1 ring-[#00C853]/20', dot: 'bg-[#00C853]' },
+  amber: { wrap: 'bg-[#FEF3C7] text-[#92400E] ring-1 ring-[#F59E0B]/20', dot: 'bg-[#F59E0B]' },
+  red: { wrap: 'bg-[#FFDAD6]/65 text-[#BA1A1A] ring-1 ring-[#BA1A1A]/15', dot: 'bg-[#BA1A1A]' },
+  sky: { wrap: 'bg-[#ECF5FE] text-[#141D23] ring-1 ring-[#DBE4ED]', dot: 'bg-[#141D23]' },
+  slate: { wrap: 'bg-[#F1F5F9] text-[#47464A] ring-1 ring-[#E2E8F0]', dot: 'bg-[#64748B]' },
 }
 
 export function resolveStatusTone(status) {
@@ -148,10 +153,17 @@ export function StatusPill({ status, label, tone }) {
 
 export function LoadingState({ label = 'Loading live platform data…' }) {
   return (
-    <AdminCard className="p-10 text-center">
-      <div className="flex flex-col items-center justify-center gap-3">
-        <Loader2 size={28} className="animate-spin text-[#006E2A]" />
-        <p className="m-0 text-[13px] font-medium text-[#47464A]">{label}</p>
+    <AdminCard className="p-8">
+      <div className="flex flex-col items-center justify-center gap-3 py-4 text-center">
+        <div className="flex size-12 items-center justify-center rounded-2xl bg-[#E8F8EE] text-[#006E2A] ring-1 ring-[#00C853]/25">
+          <Loader2 size={24} className="animate-spin" />
+        </div>
+        <p className="m-0 text-[13px] font-semibold text-[#141D23]">{label}</p>
+        <div className="mt-2 grid w-full max-w-md grid-cols-3 gap-2.5">
+          <div className="h-2.5 animate-pulse rounded-full bg-[#ECF5FE]" />
+          <div className="h-2.5 animate-pulse rounded-full bg-[#E8F8EE]" />
+          <div className="h-2.5 animate-pulse rounded-full bg-[#ECF5FE]" />
+        </div>
       </div>
     </AdminCard>
   )
@@ -196,25 +208,25 @@ export function EmptyState({ icon: Icon = Inbox, title = 'No records found', sub
 export function ModalShell({ open, title, subtitle, onClose, children, footer }) {
   if (!open) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141D23]/50 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg rounded-[16px] border border-[#E6EFF8] bg-white shadow-[0_20px_50px_rgba(15,15,17,0.22)]">
-        <div className="flex items-start justify-between gap-3 border-b border-[#E6EFF8] px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F11]/55 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-lg overflow-hidden rounded-[20px] border border-[#E6EFF8] bg-white shadow-[0_24px_60px_rgba(15,15,17,0.24)]">
+        <div className="flex items-start justify-between gap-3 border-b border-[#E6EFF8] bg-[#F6FAFF]/70 px-5 py-4">
           <div>
-            <h3 className="m-0 text-[16px] font-bold text-[#141D23]">{title}</h3>
+            <h3 className="m-0 text-[17px] font-bold tracking-[-0.02em] text-[#141D23]">{title}</h3>
             {subtitle && <p className="mt-1 mb-0 text-[12px] text-[#47464A]">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="flex size-8 items-center justify-center rounded-[8px] border border-[#DBE4ED] bg-white text-[#47464A] hover:bg-[#ECF5FE]"
+            className="flex size-8 items-center justify-center rounded-full border border-[#DBE4ED] bg-white text-[#47464A] transition-colors hover:bg-[#ECF5FE] hover:text-[#141D23]"
           >
             <X size={16} />
           </button>
         </div>
         <div className="max-h-[70vh] overflow-y-auto px-5 py-4">{children}</div>
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E6EFF8] px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-[#E6EFF8] bg-[#F6FAFF]/50 px-5 py-3.5">
             {footer}
           </div>
         )}
@@ -229,7 +241,7 @@ export function AuditBadgeToast({ toast, onDismiss }) {
   return (
     <div
       role="status"
-      className="fixed right-4 bottom-4 left-4 z-50 flex items-start gap-3 rounded-[14px] border border-[#E6EFF8] bg-[#1B1B1D] p-4 text-white shadow-[0_16px_40px_rgba(15,15,17,0.28)] sm:left-auto sm:max-w-md"
+      className="fixed right-4 bottom-4 left-4 z-50 flex items-start gap-3 rounded-2xl border border-white/10 bg-[#0F0F11] p-4 text-white shadow-[0_18px_44px_rgba(15,15,17,0.32)] sm:right-6 sm:bottom-6 sm:left-auto sm:max-w-md"
     >
       <div className={`mt-0.5 shrink-0 ${isError ? 'text-[#FCA5A5]' : 'text-[#5CFD80]'}`}>
         {isError ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
@@ -246,7 +258,7 @@ export function AuditBadgeToast({ toast, onDismiss }) {
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss notification"
-        className="shrink-0 rounded-[6px] p-1 text-[#CBD5E1] hover:bg-white/10 hover:text-white"
+        className="shrink-0 rounded-full p-1 text-[#CBD5E1] transition-colors hover:bg-white/10 hover:text-white"
       >
         <X size={15} />
       </button>
