@@ -12,6 +12,13 @@ import {
   ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import {
+  sanitizeMobileInput,
+  validateEmail,
+  validateFullName,
+  validateMobile10,
+  validatePassword,
+} from '@/lib/validators'
 import RolePillToggle   from '@/components/auth/RolePillToggle'
 import RoleHintBanner   from '@/components/auth/RoleHintBanner'
 import EmailPinForm     from '@/components/auth/EmailPinForm'
@@ -118,12 +125,14 @@ export default function LoginView({ initialSection = 'driver' }) {
     e.preventDefault()
     clearMessages()
 
-    if (!email.trim()) {
-      setError('Please enter your email address to continue.')
+    const emailErr = validateEmail(email)
+    if (emailErr) {
+      setError(emailErr)
       return
     }
-    if (!password) {
-      setError('Please enter your password or PIN to continue.')
+    const passwordErr = validatePassword(password, { minLength: 4, label: 'Password or PIN' })
+    if (passwordErr) {
+      setError(passwordErr)
       return
     }
 
@@ -157,12 +166,45 @@ export default function LoginView({ initialSection = 'driver' }) {
   const handleRegisterSubmit = async (e) => {
     e.preventDefault()
     setRegError('')
+
+    const nameErr = validateFullName(regData.fullName)
+    if (nameErr) {
+      setRegError(nameErr)
+      return
+    }
+    const emailErr = validateEmail(regData.email)
+    if (emailErr) {
+      setRegError(emailErr)
+      return
+    }
+    const phoneErr = validateMobile10(regData.phoneNumber, { required: true })
+    if (phoneErr) {
+      setRegError(phoneErr)
+      return
+    }
+    const passErr = validatePassword(regData.password, { minLength: 6, label: 'Password' })
+    if (passErr) {
+      setRegError(passErr)
+      return
+    }
+    if (regData.role === 'DRIVER') {
+      if (!String(regData.vehicleModel || '').trim()) {
+        setRegError('EV model is required for driver registration.')
+        return
+      }
+      const cap = Number(regData.batteryCapacityKwh)
+      if (!Number.isFinite(cap) || cap < 5 || cap > 250) {
+        setRegError('Battery capacity must be between 5 and 250 kWh.')
+        return
+      }
+    }
+
     setIsRegistering(true)
     try {
       await register({
         fullName: regData.fullName.trim(),
         email: regData.email.trim(),
-        phoneNumber: regData.phoneNumber ? regData.phoneNumber.trim() : null,
+        phoneNumber: sanitizeMobileInput(regData.phoneNumber),
         password: regData.password,
         role: regData.role,
         vehicleModel: regData.role === 'DRIVER' ? regData.vehicleModel : null,
@@ -239,7 +281,7 @@ export default function LoginView({ initialSection = 'driver' }) {
           <RoleHintBanner role={isPrimaryRole ? section : 'driver'} />
 
           {/* Email + password form */}
-          <form onSubmit={handleEmailSubmit} className="cb-auth-form-new">
+          <form onSubmit={handleEmailSubmit} noValidate className="cb-auth-form-new">
             <EmailPinForm
               email={email}
               password={password}
@@ -357,14 +399,15 @@ export default function LoginView({ initialSection = 'driver' }) {
               />
             </div>
 
-            <form onSubmit={handleRegisterSubmit} className="cb-email-pin-form">
+            <form onSubmit={handleRegisterSubmit} noValidate className="cb-email-pin-form">
               {[
                 { label: 'Full Name',    key: 'fullName',    type: 'text',     ph: 'e.g. Arun Kumar' },
                 { label: 'Email',        key: 'email',       type: 'email',    ph: 'arun@example.com' },
-                { label: 'Mobile Phone', key: 'phoneNumber', type: 'tel',      ph: '+91 98765 43210' },
+                { label: 'Mobile Phone', key: 'phoneNumber', type: 'tel',      ph: '10-digit mobile (e.g. 9876543210)' },
                 { label: 'Password',     key: 'password',    type: 'password', ph: 'At least 6 characters' },
               ].map(({ label, key, type, ph }) => {
                 const isPassword = key === 'password'
+                const isPhone = key === 'phoneNumber'
                 return (
                   <div key={key} className="cb-input-group">
                     <label htmlFor={`cb-reg-${key}`} className="cb-input-label">{label}</label>
@@ -374,6 +417,7 @@ export default function LoginView({ initialSection = 'driver' }) {
                           id={`cb-reg-${key}`}
                           type={showRegPassword ? 'text' : 'password'}
                           required
+                          minLength={6}
                           value={regData[key]}
                           onChange={(e) => setRegData({ ...regData, [key]: e.target.value })}
                           placeholder={ph}
@@ -392,9 +436,17 @@ export default function LoginView({ initialSection = 'driver' }) {
                       <input
                         id={`cb-reg-${key}`}
                         type={type}
-                        required={key !== 'phoneNumber'}
+                        required
+                        inputMode={isPhone ? 'numeric' : undefined}
+                        maxLength={isPhone ? 10 : undefined}
+                        pattern={isPhone ? '[6-9][0-9]{9}' : undefined}
                         value={regData[key]}
-                        onChange={(e) => setRegData({ ...regData, [key]: e.target.value })}
+                        onChange={(e) =>
+                          setRegData({
+                            ...regData,
+                            [key]: isPhone ? sanitizeMobileInput(e.target.value) : e.target.value,
+                          })
+                        }
                         placeholder={ph}
                         className="cb-text-input"
                       />

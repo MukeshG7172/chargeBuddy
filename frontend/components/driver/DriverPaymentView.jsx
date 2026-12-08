@@ -102,6 +102,9 @@ export default function DriverPaymentView() {
             setReceipt(paid)
             setIsVerifying(false)
             setIsLoadingOrder(false)
+            setTimeout(() => {
+              router.push(impactHref(paid))
+            }, 1500)
             return
           } catch (verifyErr) {
             if (isMounted) {
@@ -167,18 +170,17 @@ export default function DriverPaymentView() {
   const impactHref = (paid) =>
     `/driver/impact?bookingId=${encodeURIComponent(paid.bookingId)}&sessionId=${encodeURIComponent(paid.sessionId)}`
 
-  // Capture on the backend, then move on only if the session itself is completed.
+  // Capture on the backend, confirm payment, then open the host review page.
   const verifyAndFinish = async (proof) => {
     const paid = (
       await apiPost('/payments/verify', { paymentId: order.paymentId, orderId: order.orderId, ...proof })
     )?.data
     if (paid?.status !== 'CAPTURED') throw new Error('The payment was not captured.')
-    if (booking?.status === 'COMPLETED') {
-      router.push(impactHref(paid))
-      return
-    }
     setReceipt(paid)
     setIsVerifying(false)
+    setTimeout(() => {
+      router.push(impactHref(paid))
+    }, 1500)
   }
 
   // Handle Online Payment via Razorpay Hosted Checkout Redirect
@@ -478,13 +480,7 @@ export default function DriverPaymentView() {
 
           <button
             type="button"
-            onClick={() =>
-              router.push(
-                booking?.status === 'COMPLETED'
-                  ? impactHref(receipt)
-                  : `/driver/live-session?bookingId=${encodeURIComponent(receipt.bookingId || order?.bookingId || '')}`,
-              )
-            }
+            onClick={() => router.push(impactHref(receipt))}
             style={{
               padding: '11px 24px',
               borderRadius: '8px',
@@ -500,7 +496,7 @@ export default function DriverPaymentView() {
               boxShadow: '0 4px 14px rgba(46,125,79,0.25)',
             }}
           >
-            <span>{booking?.status === 'COMPLETED' ? 'View Session Impact' : 'Return to Live Session'}</span>
+            <span>Review Host</span>
             <ArrowRight size={16} />
           </button>
         </div>

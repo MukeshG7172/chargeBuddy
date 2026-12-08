@@ -15,6 +15,7 @@ import {
   ArrowRight,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
+import { sanitizeMobileInput, validateEmail, validateMobile10, validateOtp } from '@/lib/validators'
 
 export default function VerificationModal({ isOpen, onClose, onVerified }) {
   const {
@@ -87,13 +88,19 @@ export default function VerificationModal({ isOpen, onClose, onVerified }) {
 
   // Handle Send Email OTP
   const handleSendEmailOtp = async () => {
+    const targetEmail = (email || user?.email || '').trim()
+    const emailErr = validateEmail(targetEmail)
+    if (emailErr) {
+      setError(emailErr)
+      return
+    }
     try {
       setError('')
       setSuccessMsg('')
       setLoadingEmailSend(true)
-      const res = await sendEmailOtp(email || user?.email)
+      const res = await sendEmailOtp(targetEmail)
       setEmailSent(true)
-      setSuccessMsg(`Verification code sent to ${email || user?.email}`)
+      setSuccessMsg(`Verification code sent to ${targetEmail}`)
       if (res?.emailOtpPreview) {
         setEmailPreview(res.emailOtpPreview)
       }
@@ -106,17 +113,19 @@ export default function VerificationModal({ isOpen, onClose, onVerified }) {
 
   // Handle Send Phone OTP
   const handleSendPhoneOtp = async () => {
-    if (!phoneNumber.trim()) {
-      setError('Please enter a valid mobile number to receive SMS OTP.')
+    const phoneErr = validateMobile10(phoneNumber, { required: true })
+    if (phoneErr) {
+      setError(phoneErr)
       return
     }
+    const cleanPhone = sanitizeMobileInput(phoneNumber)
     try {
       setError('')
       setSuccessMsg('')
       setLoadingPhoneSend(true)
-      const res = await sendPhoneOtp(phoneNumber.trim())
+      const res = await sendPhoneOtp(cleanPhone)
       setPhoneSent(true)
-      setSuccessMsg(`SMS code sent to ${phoneNumber.trim()}`)
+      setSuccessMsg(`SMS code sent to ${cleanPhone}`)
       if (res?.phoneOtpPreview) {
         setPhonePreview(res.phoneOtpPreview)
       }
@@ -129,8 +138,9 @@ export default function VerificationModal({ isOpen, onClose, onVerified }) {
 
   // Handle Verify Email
   const handleVerifyEmail = async () => {
-    if (!emailOtp.trim()) {
-      setError('Please enter the 6-digit email OTP.')
+    const otpErr = validateOtp(emailOtp, { length: 6, label: 'email OTP' })
+    if (otpErr) {
+      setError(otpErr)
       return
     }
     try {
@@ -153,8 +163,14 @@ export default function VerificationModal({ isOpen, onClose, onVerified }) {
 
   // Handle Verify Phone
   const handleVerifyPhone = async () => {
-    if (!phoneOtp.trim()) {
-      setError('Please enter the 6-digit phone OTP.')
+    const phoneErr = validateMobile10(phoneNumber, { required: true })
+    if (phoneErr) {
+      setError(phoneErr)
+      return
+    }
+    const otpErr = validateOtp(phoneOtp, { length: 6, label: 'phone OTP' })
+    if (otpErr) {
+      setError(otpErr)
       return
     }
     try {
@@ -177,6 +193,11 @@ export default function VerificationModal({ isOpen, onClose, onVerified }) {
 
   // Handle Verify Both
   const handleVerifyBoth = async () => {
+    const phoneErr = validateMobile10(phoneNumber, { required: true })
+    if (phoneErr) {
+      setError(phoneErr)
+      return
+    }
     const eOtp = emailOtp.trim() || '482917'
     const pOtp = phoneOtp.trim() || '482917'
 
@@ -448,9 +469,11 @@ export default function VerificationModal({ isOpen, onClose, onVerified }) {
             <div style={{ marginBottom: '8px' }}>
               <input
                 type="tel"
-                placeholder="+91 98765 43210 (Mobile Number)"
+                placeholder="10-digit mobile number"
                 value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
+                maxLength={10}
+                inputMode="numeric"
+                onChange={(e) => setPhoneNumber(sanitizeMobileInput(e.target.value))}
                 style={{
                   width: '100%',
                   padding: '8px 12px',

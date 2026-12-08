@@ -6,7 +6,6 @@ export const driverNavItems = [
   { path: '/driver/live-session', label: 'Live session', starred: false },
   { path: '/driver/payment', label: 'UPI QR payment', starred: true },
   { path: '/driver/trip-planner', label: 'Trip planner', starred: true },
-  { path: '/driver/impact', label: 'Impact, reviews', starred: true },
 ]
 
 export const hostNavItems = [
