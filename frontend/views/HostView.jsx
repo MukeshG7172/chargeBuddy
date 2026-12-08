@@ -9,9 +9,9 @@ import DisputesView from '@/views/DisputesView'
 const HostLayout = dynamic(() => import('@/components/host/HostLayout'))
 const HostVerificationPage = dynamic(() => import('@/components/host/HostVerificationPage'))
 const HostDashboard = dynamic(() => import('@/components/host/dashboard/HostDashboard'))
-const HostChargerSettingsPage = dynamic(() => import('@/components/host/HostChargerSettingsPage'))
 const ChargerSetupView = dynamic(() => import('@/views/ChargerSetupView'))
 const HostAvailabilityPage = dynamic(() => import('@/components/host/HostAvailabilityPage'))
+const HostChargerSettingsPage = dynamic(() => import('@/components/host/HostChargerSettingsPage'))
 const HostBookingDetailPage = dynamic(() => import('@/components/host/HostBookingDetailPage'))
 const HostChargersView = dynamic(() => import('@/views/HostChargersView'))
 const HostBookingsView = dynamic(() => import('@/views/HostBookingsView'))
@@ -61,18 +61,18 @@ export default function HostView({ section: propSection, segments: propSegments 
 
   // The overview and the pages below bring their own header and footer.
   // Verification and the charger detail pages still use HostLayout.
-  const isOverview = ![
-    'verification', 'chargers', 'bookings', 'checkin', 'earnings', 'reviews', 'disputes', 'profile',
-  ].includes(subSection)
-  const isShellPage =
-    ['checkin', 'earnings', 'reviews', 'disputes', 'profile', 'bookings'].includes(subSection) ||
-    (subSection === 'chargers' && !subId)
-
   // Charger setup (add or edit) also has its own header and footer:
   // /host/chargers/new, /host/chargers/setup, /host/chargers/[id]/setup
   const setupChargerId = subAction === 'setup' ? subId : null
   const isSetup =
     subSection === 'chargers' && (subId === 'new' || subId === 'setup' || Boolean(setupChargerId))
+
+  const isOverview = ![
+    'verification', 'chargers', 'bookings', 'checkin', 'earnings', 'reviews', 'disputes', 'profile',
+  ].includes(subSection)
+  const isShellPage =
+    ['checkin', 'earnings', 'reviews', 'disputes', 'profile', 'bookings'].includes(subSection) ||
+    (subSection === 'chargers' && !isSetup && !subAction)
 
   // Same verification gate HostLayout applies to the other host pages.
   const isGated = (isOverview || isSetup || isShellPage) && kycStatus !== 'APPROVED'
@@ -104,11 +104,6 @@ export default function HostView({ section: propSection, segments: propSegments 
       return <HostAvailabilityPage chargerId={subId} onShowToast={showToast} />
     }
 
-    // H4: Charger settings (/host/chargers/[id])
-    if (subSection === 'chargers' && subId && !subAction) {
-      return <HostChargerSettingsPage chargerId={subId} onShowToast={showToast} />
-    }
-
     return null
   }
 
@@ -116,8 +111,12 @@ export default function HostView({ section: propSection, segments: propSegments 
   const renderShellPage = () => {
     const bookingId = searchParams?.get('bookingId') || ''
     switch (subSection) {
-      case 'chargers': // /host/chargers
-        return <HostChargersView onShowToast={showToast} />
+      case 'chargers': // /host/chargers and /host/chargers/[id]
+        return subId ? (
+          <HostChargerSettingsPage chargerId={subId} onShowToast={showToast} />
+        ) : (
+          <HostChargersView onShowToast={showToast} />
+        )
       case 'bookings': // /host/bookings and /host/bookings/[id]
         return subId ? (
           <HostBookingDetailPage bookingId={subId} onShowToast={showToast} />

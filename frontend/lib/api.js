@@ -116,10 +116,12 @@ export const isEndpointPending = (error) => [404, 500, 501].includes(error?.stat
 
 /* ─── Chargers ─── */
 export const getHostChargers = () => apiGet('/chargers/my-listings').then(asList)
+export const getChargerById = (chargerId) => apiGet(`/chargers/${segment(chargerId)}`).then(unwrap)
 export const createCharger = (payload) => apiPost('/chargers', payload).then(unwrap)
 export const updateCharger = (chargerId, payload) => apiPut(`/chargers/${segment(chargerId)}`, payload).then(unwrap)
 export const updateChargerStatus = (chargerId, status) =>
   apiPatch(`/chargers/${segment(chargerId)}/status`, { status }).then(unwrap)
+export const deleteCharger = (chargerId) => apiDelete(`/chargers/${segment(chargerId)}`).then(unwrap)
 
 /* ─── Bookings ─── */
 export const getHostBookings = ({ chargerId, upcomingOnly } = {}) => {

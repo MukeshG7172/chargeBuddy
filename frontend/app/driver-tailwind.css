@@ -32,6 +32,7 @@
 @source "../components/common/PaymentErrorModal.jsx";
 @source "../components/common/PortalShell.jsx";
 @source "../components/host/ChargerFormModal.jsx";
+@source "../components/host/HostChargerSettingsPage.jsx";
 @source "../components/host/HostCheckinModal.jsx";
 @source "../components/host/HostBookingDetailPage.jsx";
 @source "../views/HostChargersView.jsx";
