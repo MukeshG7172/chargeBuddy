@@ -349,7 +349,7 @@ export default function RouteMap({
     }
   }, [])
 
-  // Swap tile layer smoothly when user switches Map / Satellite / Hybrid / Terrain / Dark / Light.
+  // Swap tile layer smoothly when user switches Map / Satellite / Hybrid / Terrain.
   useEffect(() => {
     if (!ready || !mapRef.current || !window.L) return
     applyTileStyle(window.L, mapRef.current, tileRefs.current, mapStyle)
@@ -651,7 +651,7 @@ export default function RouteMap({
 
   return (
     <div
-      className={`trip-map ${mapStyle === 'light' ? 'trip-map--minimal' : ''} ${pickMode ? 'trip-map--picking' : ''} relative h-[380px] w-full overflow-hidden rounded-[16px] bg-[#E6EFF8] md:h-[520px]`}
+      className={`trip-map ${pickMode ? 'trip-map--picking' : ''} relative h-[380px] w-full overflow-hidden rounded-[16px] bg-[#E6EFF8] md:h-[520px]`}
     >
       <div ref={container} className="h-full w-full" />
 

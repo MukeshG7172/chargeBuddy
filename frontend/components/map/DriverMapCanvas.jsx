@@ -119,7 +119,7 @@ export default function DriverMapCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Switch between Map / Satellite / Hybrid / Terrain / Dark / Light tile layers cleanly.
+  // Switch between Map / Satellite / Hybrid / Terrain tile layers cleanly.
   useEffect(() => {
     if (!ready || !mapRef.current || !window.L) return
     applyTileStyle(window.L, mapRef.current, tileRefs.current, mapStyle)
@@ -279,11 +279,9 @@ export default function DriverMapCanvas({
   return (
     <div className={`driver-map driver-map--${mapStyle} absolute inset-0`}>
       <div ref={containerRef} className="h-full w-full bg-[#E6EFF8]" />
-      {(mapStyle === 'streets' || mapStyle === 'light') && (
-        <div aria-hidden="true" className="driver-map__fade" />
-      )}
+      {mapStyle === 'streets' && <div aria-hidden="true" className="driver-map__fade" />}
 
-      {/* Desktop floating Map Type Bar (Map / Satellite / Hybrid / Terrain / Dark / Light) */}
+      {/* Desktop floating Map Type Bar (Map / Satellite / Hybrid / Terrain) */}
       <div
         role="group"
         aria-label="Map style"

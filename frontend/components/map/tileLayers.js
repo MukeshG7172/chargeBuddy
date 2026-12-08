@@ -25,18 +25,6 @@ export const TILE_LAYERS = {
     attribution: '&copy; OpenTopoMap &amp; OpenStreetMap contributors',
     maxZoom: 17,
   },
-  dark: {
-    label: 'Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 19,
-  },
-  light: {
-    label: 'Light',
-    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
-    attribution: '&copy; OpenStreetMap &copy; CARTO',
-    maxZoom: 19,
-  },
 }
 
 /** Swap base (and optional label overlay) Leaflet tile layers cleanly. */
