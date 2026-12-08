@@ -312,6 +312,12 @@
   }
 }
 
+/* Desaturated monochrome gray map canvas for default Map view (keeps Satellite/Hybrid/Terrain true-color) */
+.driver-map--streets .leaflet-tile-pane {
+  filter: grayscale(100%) contrast(0.9) brightness(1.05);
+  opacity: 0.85;
+}
+
 /* Safeguard Leaflet tiles against global CSS img max-width rules. */
 .leaflet-container img.leaflet-tile,
 .leaflet-container .leaflet-tile {
