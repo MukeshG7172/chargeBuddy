@@ -24,6 +24,7 @@ export default function FilterBar({
   onScopeChange,
   onLocate,
   locating = false,
+  hasUserLocation = false,
 }) {
   const [showPills, setShowPills] = useState(true)
 
@@ -68,6 +69,7 @@ export default function FilterBar({
           {onScopeChange &&
             SCOPES.map(({ key, label, Icon }) => {
               const active = scope === key
+              const displayLabel = key === 'local' && hasUserLocation ? 'Nearby Live (25 km)' : label
               return (
                 <button
                   key={key}
@@ -81,7 +83,7 @@ export default function FilterBar({
                   }`}
                 >
                   <Icon size={14} className={active ? 'text-white' : 'text-[#006E2A]'} aria-hidden="true" />
-                  {label}
+                  {displayLabel}
                 </button>
               )
             })}

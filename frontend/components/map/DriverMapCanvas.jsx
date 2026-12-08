@@ -26,6 +26,28 @@ function pinHtml(charger, selected) {
   return `${decorations}<span class="driver-pin__dot" style="background:${color}">${BOLT}</span>`
 }
 
+const NEIGHBORHOOD_DELTA = 0.018 // ~2 km half-span (~4 km bounding box)
+
+function getViewportPadding(map) {
+  const { x: width, y: height } = map.getSize()
+  const desktop = width >= 768
+  return {
+    paddingTopLeft: [desktop ? Math.min(540, Math.round(width * 0.45)) : 16, desktop ? 88 : 112],
+    paddingBottomRight: [24, desktop ? 24 : Math.round(height * 0.52)],
+  }
+}
+
+function buildBoxAround(points) {
+  const valid = points.filter((p) => p?.lat != null && p?.lng != null)
+  if (valid.length === 0) return null
+  const lats = valid.map((p) => Number(p.lat))
+  const lngs = valid.map((p) => Number(p.lng))
+  return [
+    [Math.min(...lats) - NEIGHBORHOOD_DELTA, Math.min(...lngs) - NEIGHBORHOOD_DELTA],
+    [Math.max(...lats) + NEIGHBORHOOD_DELTA, Math.max(...lngs) + NEIGHBORHOOD_DELTA],
+  ]
+}
+
 export default function DriverMapCanvas({
   origin,
   userLocation = null,
@@ -35,6 +57,7 @@ export default function DriverMapCanvas({
   rangeKm = 0,
   scope = 'local',
   selectionTick = 0,
+  locateTick = 0,
 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)
@@ -43,12 +66,15 @@ export default function DriverMapCanvas({
   const markersRef = useRef(new Map())
   const prevSelectedRef = useRef(null)
   const prevScopeRef = useRef(null)
+  const prevLocateTickRef = useRef(0)
+  const selectedIdRef = useRef(selectedId)
+  selectedIdRef.current = selectedId
   const onSelectRef = useRef(onSelect)
   onSelectRef.current = onSelect
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  // Create the map once.
+  // Create the map once on mount so geolocation updates never tear down Leaflet mid-render.
   useEffect(() => {
     let cancelled = false
     let stopResize = () => {}
@@ -73,31 +99,35 @@ export default function DriverMapCanvas({
         rangeLayerRef.current = L.layerGroup().addTo(map)
         layerRef.current = L.layerGroup().addTo(map)
         stopResize = attachMapResizeObserver(containerRef.current, map)
-        setReady(true)
+        map.whenReady(() => {
+          if (!cancelled && mapRef.current === map) setReady(true)
+        })
       })
       .catch(() => !cancelled && setFailed(true))
 
     return () => {
       cancelled = true
+      setReady(false)
       stopResize()
       markersRef.current.clear()
       mapRef.current?.remove()
       mapRef.current = null
+      rangeLayerRef.current = null
+      layerRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [origin.lat, origin.lng])
+  }, [])
 
   // Reframe map cleanly when switching between Tamil Nadu 40 km grid and local view.
   useEffect(() => {
     if (!ready || !mapRef.current) return
     if (prevScopeRef.current === scope) return
     prevScopeRef.current = scope
-    const map = mapRef.current
     const raf = requestAnimationFrame(() => {
-      if (!mapRef.current) return
+      const map = mapRef.current
+      if (!map) return
       map.invalidateSize({ animate: false, pan: false })
-      const { x: width } = map.getSize()
-      const desktop = width >= 768
+      const padding = getViewportPadding(map)
       if (scope === 'tn') {
         map.fitBounds(
           [
@@ -105,28 +135,32 @@ export default function DriverMapCanvas({
             [13.35, 80.45],
           ],
           {
-            paddingTopLeft: [desktop ? Math.min(540, width * 0.45) : 16, 72],
-            paddingBottomRight: [24, 24],
+            ...padding,
             maxZoom: 8,
             animate: false,
           }
         )
       } else {
-        map.setView([origin.lat, origin.lng], 13, { animate: false })
+        const focus = userLocation?.lat != null && userLocation?.lng != null ? userLocation : origin
+        const bounds = buildBoxAround([focus])
+        if (bounds) {
+          map.fitBounds(bounds, { ...padding, maxZoom: 14, animate: false })
+        }
       }
     })
     return () => cancelAnimationFrame(raf)
-  }, [ready, scope, origin.lat, origin.lng])
+  }, [ready, scope, origin, userLocation])
 
   // Rebuild markers only when the visible chargers list changes (avoid DOM thrash on pin selection).
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !layerRef.current || !window.L) return
     const L = window.L
     layerRef.current.clearLayers()
     markersRef.current.clear()
+    const activeId = selectedIdRef.current
     chargers.forEach((charger) => {
       if (charger.lat == null || charger.lng == null) return
-      const selected = charger.id === selectedId
+      const selected = charger.id === activeId
       const marker = L.marker([charger.lat, charger.lng], {
         icon: L.divIcon({
           className: 'driver-pin',
@@ -141,8 +175,8 @@ export default function DriverMapCanvas({
         .addTo(layerRef.current)
       markersRef.current.set(charger.id, { marker, charger })
     })
-    prevSelectedRef.current = selectedId
-  }, [ready, chargers, selectedId])
+    prevSelectedRef.current = activeId
+  }, [ready, chargers])
 
   // Update only the previous and newly selected pin icons in O(1) when selection changes.
   useEffect(() => {
@@ -168,15 +202,18 @@ export default function DriverMapCanvas({
     }
   }, [ready, selectedId])
 
-  // Draw 40 km coverage ring and pan when the driver picks a charger.
+  // Draw 40 km coverage ring, "Your Location" marker, and center safely when ready.
   useEffect(() => {
-    if (!ready || !rangeLayerRef.current || !window.L) return
+    const map = mapRef.current
+    if (!ready || !map || !rangeLayerRef.current || !window.L) return
     const L = window.L
     rangeLayerRef.current.clearLayers()
-    const target = chargers.find((c) => c.id === selectedId)
-    if (target?.lat == null || target?.lng == null) return
 
-    if (rangeKm > 0) {
+    const target = chargers.find((c) => c.id === selectedId) || null
+    const hasTarget = target?.lat != null && target?.lng != null
+    const hasUser = userLocation?.lat != null && userLocation?.lng != null
+
+    if (hasTarget && rangeKm > 0) {
       L.circle([target.lat, target.lng], {
         radius: rangeKm * 1000,
         color: '#006E2A',
@@ -188,7 +225,7 @@ export default function DriverMapCanvas({
       }).addTo(rangeLayerRef.current)
     }
 
-    if (userLocation?.lat != null && userLocation?.lng != null) {
+    if (hasUser) {
       L.circleMarker([userLocation.lat, userLocation.lng], {
         radius: 8,
         color: '#FFFFFF',
@@ -196,21 +233,41 @@ export default function DriverMapCanvas({
         fillColor: '#2563EB',
         fillOpacity: 1,
       })
-        .bindTooltip('Your current location', { direction: 'top', offset: [0, -8] })
+        .bindTooltip('Your Location', { direction: 'top', offset: [0, -8] })
         .addTo(rangeLayerRef.current)
     }
 
-    if (scope === 'tn' && selectionTick === 0) return
+    const locateTriggered = locateTick !== prevLocateTickRef.current
+    if (locateTriggered) {
+      prevLocateTickRef.current = locateTick
+    }
 
-    const map = mapRef.current
-    const { x: width, y: height } = map.getSize()
-    const desktop = width >= 768
-    map.fitBounds([[target.lat, target.lng], [target.lat, target.lng]], {
-      paddingTopLeft: [desktop ? Math.min(600, width * 0.6) : 0, desktop ? 0 : 120],
-      paddingBottomRight: [0, desktop ? 0 : height * 0.55],
-      maxZoom: Math.max(map.getZoom(), scope === 'tn' ? 9 : 13),
+    const focusPoints = []
+    if (locateTriggered && hasUser) {
+      focusPoints.push(userLocation)
+      if (hasTarget && (target.distance == null || Number(target.distance) <= 15)) {
+        focusPoints.push(target)
+      }
+    } else if ((scope !== 'tn' || selectionTick > 0) && hasTarget) {
+      focusPoints.push(target)
+    } else {
+      return
+    }
+
+    const bounds = buildBoxAround(focusPoints)
+    if (!bounds) return
+
+    map.whenReady(() => {
+      const activeMap = mapRef.current
+      if (!activeMap) return
+      const padding = getViewportPadding(activeMap)
+      activeMap.fitBounds(bounds, {
+        ...padding,
+        maxZoom: 14,
+        animate: true,
+      })
     })
-  }, [ready, selectedId, chargers, rangeKm, scope, selectionTick, userLocation])
+  }, [ready, selectedId, chargers, rangeKm, scope, selectionTick, locateTick, userLocation])
 
   return (
     <div className="driver-map absolute inset-0">

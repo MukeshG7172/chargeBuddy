@@ -65,6 +65,7 @@ export default function DriverView() {
   const [scope, setScope] = useState('tn')
   const [pickedId, setPickedId] = useState(null)
   const [selectionTick, setSelectionTick] = useState(0)
+  const [locateTick, setLocateTick] = useState(0)
   const [showVerifyModal, setShowVerifyModal] = useState(false)
 
   useEffect(() => {
@@ -106,10 +107,11 @@ export default function DriverView() {
       .filter(
         (c) =>
           matchesFilter(c, activeFilter) &&
+          (scope !== 'local' || c.distance == null || Number(c.distance) <= RADIUS_KM) &&
           (!query || `${c.title} ${c.address} ${c.hostName || ''}`.toLowerCase().includes(query))
       )
       .sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity))
-  }, [combinedChargers, searchQuery, activeFilter])
+  }, [combinedChargers, searchQuery, activeFilter, scope])
 
   // Fall back to the nearest visible charger when the picked one is filtered out.
   const selectedId = visibleChargers.some((c) => c.id === pickedId)
@@ -133,7 +135,9 @@ export default function DriverView() {
       const fix = await getDeviceLocation()
       setOrigin({ lat: fix.lat, lng: fix.lng })
       setUserLocation({ lat: fix.lat, lng: fix.lng })
-      setSelectionTick((n) => n + 1)
+      setPickedId(null)
+      setSelectionTick(0)
+      setLocateTick((n) => n + 1)
     } catch (err) {
       setLocateNotice(err?.message || 'Could not access your current location.')
     } finally {
@@ -178,6 +182,7 @@ export default function DriverView() {
           rangeKm={scope === 'tn' ? TAMIL_NADU_RANGE_KM : 0}
           scope={scope}
           selectionTick={selectionTick}
+          locateTick={locateTick}
         />
 
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between md:justify-start md:gap-8 md:px-12 md:py-6">
@@ -191,6 +196,7 @@ export default function DriverView() {
               onScopeChange={handleScopeChange}
               onLocate={handleLocate}
               locating={locating}
+              hasUserLocation={Boolean(userLocation)}
             />
             {locateNotice && (
               <p role="status" className="pointer-events-auto mt-2 rounded-[10px] bg-white/95 px-3 py-2 text-[12px] font-medium text-[#92400E] shadow">
