@@ -312,10 +312,17 @@
   }
 }
 
-/* Desaturated monochrome map canvas */
-.driver-map .leaflet-tile-pane {
-  filter: grayscale(100%) contrast(0.9) brightness(1.05);
-  opacity: 0.85;
+/* Subtle contrast/opacity only on Light monochrome style; keep Satellite/Hybrid/Terrain/Dark true-color */
+.driver-map--light .leaflet-tile-pane {
+  filter: contrast(0.95) brightness(1.02);
+  opacity: 0.92;
+}
+.driver-map--dark .leaflet-control-attribution {
+  background: rgba(15, 15, 17, 0.72) !important;
+  color: rgba(255, 255, 255, 0.75) !important;
+}
+.driver-map--dark .leaflet-control-attribution a {
+  color: #86efac !important;
 }
 /* Safeguard Leaflet tiles against global CSS img max-width rules. */
 .leaflet-container img.leaflet-tile,
