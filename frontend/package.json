@@ -12,15 +12,19 @@
     "seed": "node prisma/seed.js"
   },
   "dependencies": {
+    "@hookform/resolvers": "^7.0.12",
     "@supabase/supabase-js": "^2.119.0",
     "axios": "^1.7.7",
     "clsx": "^2.1.1",
     "lucide-react": "^0.453.0",
     "next": "14.2.15",
+    "next-intl": "^4.16.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-hook-form": "^7.93.0",
     "socket.io-client": "^4.8.0",
-    "tailwind-merge": "^2.5.4"
+    "tailwind-merge": "^2.5.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
@@ -30,6 +34,7 @@
     "autoprefixer": "^10.4.20",
     "postcss": "^8.4.47",
     "tailwindcss": "^4.3.5",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "^4.1.12"
   }
 }

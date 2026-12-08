@@ -70,6 +70,22 @@ export default function DriverView() {
 
   useEffect(() => {
     let cancelled = false
+    getDeviceLocation()
+      .then((fix) => {
+        if (cancelled) return
+        setUserLocation({ lat: fix.lat, lng: fix.lng })
+        setOrigin({ lat: fix.lat, lng: fix.lng })
+      })
+      .catch(() => {
+        // Keep default origin silently if location permission is not granted on load.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
     async function load() {
       setLoading(true)
       setError('')

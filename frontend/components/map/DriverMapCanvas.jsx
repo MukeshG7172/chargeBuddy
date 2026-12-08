@@ -234,13 +234,31 @@ export default function DriverMapCanvas({
 
     if (hasUser) {
       L.circleMarker([userLocation.lat, userLocation.lng], {
-        radius: 8,
-        color: '#FFFFFF',
-        weight: 3,
+        radius: 18,
+        color: '#2563EB',
+        weight: 1,
+        opacity: 0.35,
         fillColor: '#2563EB',
-        fillOpacity: 1,
+        fillOpacity: 0.18,
+        interactive: false,
+      }).addTo(rangeLayerRef.current)
+
+      L.marker([userLocation.lat, userLocation.lng], {
+        zIndexOffset: 2000,
+        interactive: true,
+        title: 'Your Current Location',
+        icon: L.divIcon({
+          className: 'driver-user-location',
+          html:
+            '<div style="position:relative;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);pointer-events:auto;">' +
+            '<span style="margin-bottom:4px;padding:2px 8px;border-radius:9999px;background:#2563EB;color:#FFFFFF;font-size:11px;font-weight:700;line-height:1.3;white-space:nowrap;box-shadow:0 2px 6px rgba(37,99,235,0.45);border:1.5px solid #FFFFFF;">You</span>' +
+            '<span style="width:16px;height:16px;border-radius:9999px;background:#2563EB;border:3px solid #FFFFFF;box-shadow:0 0 0 2px rgba(37,99,235,0.35),0 2px 6px rgba(0,0,0,0.3);"></span>' +
+            '</div>',
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        }),
       })
-        .bindTooltip('Your Location', { direction: 'top', offset: [0, -8] })
+        .bindTooltip('Your Current Location', { direction: 'top', offset: [0, -24] })
         .addTo(rangeLayerRef.current)
     }
 
