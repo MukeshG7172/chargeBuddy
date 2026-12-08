@@ -94,7 +94,7 @@ export default function AdminUsersPage() {
             type="button"
             onClick={handleExportCsv}
             disabled={users.length === 0}
-            className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-[#DBE4ED] bg-white px-4 text-[13px] font-semibold text-[#141D23] hover:bg-[#ECF5FE] disabled:opacity-50"
+            className="inline-flex h-10 items-center gap-2 rounded-full border-0 bg-[#0F0F11] px-5 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(15,15,17,0.14)] transition-colors hover:bg-[#1B1B1D] disabled:opacity-50"
           >
             <Download size={15} /> Export Page CSV
           </button>

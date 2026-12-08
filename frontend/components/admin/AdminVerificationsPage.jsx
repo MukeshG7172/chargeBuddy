@@ -88,9 +88,9 @@ export default function AdminVerificationsPage() {
               key={t.key}
               type="button"
               onClick={() => handleTabChange(t.key)}
-              className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[13px] font-semibold transition-colors ${
+              className={`inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[13px] font-semibold transition-all ${
                 isCurrent
-                  ? 'border-[#1B1B1D] bg-[#1B1B1D] text-white'
+                  ? 'border-[#0F0F11] bg-[#0F0F11] text-white shadow-[0_4px_12px_rgba(15,15,17,0.12)]'
                   : 'border-[#DBE4ED] bg-white text-[#47464A] hover:bg-[#ECF5FE] hover:text-[#141D23]'
               }`}
             >

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
-import { CreditCard, Plus, RotateCcw } from 'lucide-react'
+import { AlertCircle, CheckCircle2, CreditCard, Plus, RotateCcw } from 'lucide-react'
 import { apiGet, apiPost } from '@/lib/api'
 import {
   AdminCard,
@@ -114,7 +114,7 @@ export default function AdminPaymentsPage({ onShowToast }) {
           <button
             type="button"
             onClick={openRefundModal}
-            className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border-0 bg-[#1B1B1D] px-4 text-[13px] font-semibold text-white"
+            className="inline-flex h-10 items-center gap-1.5 rounded-full border-0 bg-[#0F0F11] px-5 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(15,15,17,0.14)] transition-colors hover:bg-[#1B1B1D]"
           >
             <Plus size={15} /> Issue Wallet Refund
           </button>
@@ -122,24 +122,42 @@ export default function AdminPaymentsPage({ onShowToast }) {
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <AdminSkyPanel className="p-4">
-          <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Captured Volume</p>
-          <p className="mt-1.5 mb-0 text-[24px] font-bold text-[#006E2A] tabular-nums">
+        <AdminCard className="p-5" glow>
+          <div className="flex items-center justify-between gap-2">
+            <p className="m-0 text-[12px] font-semibold text-[#47464A]">Captured Volume</p>
+            <span className="flex size-8 items-center justify-center rounded-[10px] bg-[#E8F8EE] text-[#006E2A]">
+              <CheckCircle2 size={16} />
+            </span>
+          </div>
+          <p className="mt-2.5 mb-0 text-[28px] font-bold tracking-tight text-[#006E2A] tabular-nums">
             {formatRupees(summary.totalCaptured)}
           </p>
-        </AdminSkyPanel>
-        <AdminSkyPanel className="p-4">
-          <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Total Records</p>
-          <p className="mt-1.5 mb-0 text-[24px] font-bold text-[#141D23] tabular-nums">
+          <p className="mt-1 mb-0 text-[12px] text-[#47464A]">Verified gateway settlements</p>
+        </AdminCard>
+        <AdminCard className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="m-0 text-[12px] font-semibold text-[#47464A]">Total Records</p>
+            <span className="flex size-8 items-center justify-center rounded-[10px] bg-[#ECF5FE] text-[#141D23]">
+              <CreditCard size={16} />
+            </span>
+          </div>
+          <p className="mt-2.5 mb-0 text-[28px] font-bold tracking-tight text-[#141D23] tabular-nums">
             {summary.totalTransactions ?? 0}
           </p>
-        </AdminSkyPanel>
-        <AdminSkyPanel className="p-4">
-          <p className="m-0 text-[11px] font-semibold text-[#47464A] uppercase">Failed Gateway Attempts</p>
-          <p className="mt-1.5 mb-0 text-[24px] font-bold text-[#BA1A1A] tabular-nums">
+          <p className="mt-1 mb-0 text-[12px] text-[#47464A]">Across UPI, cards & wallets</p>
+        </AdminCard>
+        <AdminCard className="p-5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="m-0 text-[12px] font-semibold text-[#47464A]">Failed Gateway Attempts</p>
+            <span className="flex size-8 items-center justify-center rounded-[10px] bg-[#FFDAD6]/70 text-[#BA1A1A]">
+              <AlertCircle size={16} />
+            </span>
+          </div>
+          <p className="mt-2.5 mb-0 text-[28px] font-bold tracking-tight text-[#BA1A1A] tabular-nums">
             {summary.failedCount ?? 0}
           </p>
-        </AdminSkyPanel>
+          <p className="mt-1 mb-0 text-[12px] text-[#47464A]">Requires gateway review if elevated</p>
+        </AdminCard>
       </div>
 
       {/* Sub-navigation Tabs */}
@@ -153,10 +171,10 @@ export default function AdminPaymentsPage({ onShowToast }) {
             key={t.key}
             type="button"
             onClick={() => handleTabChange(t.key)}
-            className={`h-10 rounded-full border px-4 text-[13px] font-semibold ${
+            className={`h-10 rounded-full border px-4 text-[13px] font-semibold transition-all ${
               activeTab === t.key
-                ? 'border-[#1B1B1D] bg-[#1B1B1D] text-white'
-                : 'border-[#DBE4ED] bg-white text-[#47464A] hover:bg-[#ECF5FE]'
+                ? 'border-[#0F0F11] bg-[#0F0F11] text-white shadow-[0_4px_12px_rgba(15,15,17,0.12)]'
+                : 'border-[#DBE4ED] bg-white text-[#47464A] hover:bg-[#ECF5FE] hover:text-[#141D23]'
             }`}
           >
             {t.label}
