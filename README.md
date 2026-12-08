@@ -3,7 +3,7 @@
 > **“Turn every idle home charger into a neighbourhood charging station.”**
 
 **Team Name:** Bytespace  
-**Trainer:** Akash J  
+**Trainer:** Akash J   
 **Team Members:** Sharan Prashanth S, Kishore D, Mukesh G, Uganthan M  
 
 ---
