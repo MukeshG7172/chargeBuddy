@@ -73,9 +73,10 @@ spring:
             required: ${SMTP_STARTTLS_REQUIRED:false}
           ssl:
             enable: ${SMTP_SSL_ENABLE:false}
-          connectiontimeout: 5000
-          timeout: 5000
-          writetimeout: 5000
+            trust: ${SMTP_SSL_TRUST:*}
+          connectiontimeout: ${SMTP_CONNECTION_TIMEOUT:15000}
+          timeout: ${SMTP_TIMEOUT:15000}
+          writetimeout: ${SMTP_WRITE_TIMEOUT:15000}
 
 # Custom Application Config
 app:

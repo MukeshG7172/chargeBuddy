@@ -11,12 +11,6 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class VerifyOtpRequestDTO {
     private String email;
-    private String phoneNumber;
     private String emailOtp;
-    private String phoneOtp;
-    /**
-     * Channel: "EMAIL", "PHONE", or "BOTH"
-     */
-    private String channel;
 }
 

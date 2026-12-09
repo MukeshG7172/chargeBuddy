@@ -5,7 +5,6 @@ import com.chargeshare.notification.service.EmailService;
 import com.chargeshare.security.TokenBlacklistService;
 import com.chargeshare.user.dto.UserProfileDto;
 import com.chargeshare.user.dto.VerificationStatusResponseDTO;
-import com.chargeshare.user.dto.VerifyOtpRequestDTO;
 import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
@@ -32,118 +34,78 @@ public class VerificationService {
 
     public static final String MASTER_DEV_PIN = "482917";
     private static final String OTP_EMAIL_PREFIX = "verify:otp:email:";
-    private static final String OTP_PHONE_PREFIX = "verify:otp:phone:";
     private static final String STATE_EMAIL_PREFIX = "verify:state:email:";
-    private static final String STATE_PHONE_PREFIX = "verify:state:phone:";
+    private static final String PRE_REG_EMAIL_PREFIX = "verify:prereg:email:";
 
     private static final long OTP_TTL_MINUTES = 10;
+    private static final long PRE_REG_TTL_MINUTES = 30;
     private static final long STATE_TTL_DAYS = 30;
 
+    private record OtpEntry(String otp, Instant expiresAt) {}
+
+    private final Map<String, OtpEntry> fallbackOtpStore = new ConcurrentHashMap<>();
+    private final Map<String, Boolean> fallbackEmailVerifiedStore = new ConcurrentHashMap<>();
+    private final Map<String, Instant> fallbackPreRegVerifiedStore = new ConcurrentHashMap<>();
+
     /**
-     * Dispatch 6-digit OTP to user's Email address.
+     * Dispatch 6-digit SMTP OTP to an email address (pre-registration or existing account).
      */
     public VerificationStatusResponseDTO sendEmailOtp(String email, String userId) {
         User user = resolveUser(email, userId);
-        String targetEmail = (user != null && StringUtils.hasText(user.getEmail()))
+        String rawEmail = (user != null && StringUtils.hasText(user.getEmail()))
                 ? user.getEmail()
-                : (email != null ? email.trim().toLowerCase() : null);
+                : email;
+        String targetEmail = normalizeEmail(rawEmail);
 
         if (!StringUtils.hasText(targetEmail)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Email address is required to dispatch verification OTP.");
         }
 
+        // During sign-up (no authenticated userId), prevent verifying an already-registered email
+        if (!StringUtils.hasText(userId) && user != null) {
+            throw new ApiException(HttpStatus.CONFLICT, "An account with this email already exists. Please sign in instead.");
+        }
+
         String otp = generateOtp();
-        String redisKey = OTP_EMAIL_PREFIX + targetEmail;
+        storeEmailOtp(targetEmail, otp);
 
-        try {
-            stringRedisTemplate.opsForValue().set(redisKey, otp, OTP_TTL_MINUTES, TimeUnit.MINUTES);
-        } catch (Exception e) {
-            log.warn("Redis unavailable while storing email OTP for {}: {}", targetEmail, e.getMessage());
-        }
-
-        // Dispatch real email asynchronously via SMTP executor so request thread is never blocked
+        boolean smtpConfigured = emailService.isSmtpConfigured();
         String recipientName = user != null && StringUtils.hasText(user.getFullName()) ? user.getFullName() : null;
-        try {
-            emailService.sendOtpEmailAsync(targetEmail, otp, recipientName);
-        } catch (Exception e) {
-            log.warn("EmailService async dispatch error for [{}]: {}", targetEmail, e.getMessage());
+        if (smtpConfigured) {
+            boolean delivered = emailService.sendOtpEmail(targetEmail, otp, recipientName);
+            if (!delivered) {
+                fallbackOtpStore.remove(targetEmail);
+                try {
+                    stringRedisTemplate.delete(OTP_EMAIL_PREFIX + targetEmail);
+                } catch (Exception ignored) {
+                    // Redis cleanup best effort
+                }
+                throw new ApiException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Failed to deliver verification email via SMTP. Check your SMTP connection or firewall and try again."
+                );
+            }
         }
 
-        log.info("[OTP DISPATCH] ══════════════════════════════════════════════════");
-        log.info("[OTP DISPATCH] Email OTP generated for [{}]: {}", targetEmail, otp);
-        log.info("[OTP DISPATCH] SMTP Delivery: Dispatched asynchronously");
-        log.info("[OTP DISPATCH] Quick Dev PIN [{}] is also accepted.", MASTER_DEV_PIN);
-        log.info("[OTP DISPATCH] ══════════════════════════════════════════════════");
+        log.info("[OTP DISPATCH] Email OTP generated for [{}] (SMTP configured: {})", targetEmail, smtpConfigured);
 
         String uid = user != null ? user.getId() : userId;
-        boolean emailVer = uid != null && isEmailVerifiedInRedis(uid);
-        boolean phoneVer = uid != null && isPhoneVerifiedInRedis(uid);
         boolean fullyVer = user != null && Boolean.TRUE.equals(user.getIsVerified());
+        boolean emailVer = fullyVer || (uid != null && isEmailVerified(uid));
 
         return VerificationStatusResponseDTO.builder()
                 .userId(uid)
                 .email(targetEmail)
                 .phoneNumber(user != null ? user.getPhoneNumber() : null)
-                .emailVerified(fullyVer || emailVer)
-                .phoneVerified(fullyVer || phoneVer)
+                .emailVerified(emailVer)
                 .isVerified(fullyVer)
                 .message("Verification code sent to email: " + maskEmail(targetEmail))
-                .emailOtpPreview(otp)
+                .emailOtpPreview(smtpConfigured ? null : otp)
                 .build();
     }
 
     /**
-     * Dispatch 6-digit OTP to user's Mobile Phone Number.
-     */
-    public VerificationStatusResponseDTO sendPhoneOtp(String phoneNumber, String userId) {
-        User user = resolveUser(null, userId);
-        String targetPhone = StringUtils.hasText(phoneNumber)
-                ? phoneNumber.trim()
-                : (user != null ? user.getPhoneNumber() : null);
-
-        if (!StringUtils.hasText(targetPhone)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Phone number is required to dispatch SMS verification OTP.");
-        }
-
-        // If user didn't have phone number in DB, record it
-        if (user != null && !StringUtils.hasText(user.getPhoneNumber())) {
-            user.setPhoneNumber(targetPhone);
-            userRepository.save(user);
-        }
-
-        String otp = generateOtp();
-        String redisKey = OTP_PHONE_PREFIX + targetPhone;
-
-        try {
-            stringRedisTemplate.opsForValue().set(redisKey, otp, OTP_TTL_MINUTES, TimeUnit.MINUTES);
-        } catch (Exception e) {
-            log.warn("Redis unavailable while storing phone OTP for {}: {}", targetPhone, e.getMessage());
-        }
-
-        log.info("[OTP DISPATCH] ══════════════════════════════════════════════════");
-        log.info("[OTP DISPATCH] SMS OTP dispatched for [{}]: {}", targetPhone, otp);
-        log.info("[OTP DISPATCH] Quick Dev PIN [{}] is also accepted.", MASTER_DEV_PIN);
-        log.info("[OTP DISPATCH] ══════════════════════════════════════════════════");
-
-        String uid = user != null ? user.getId() : userId;
-        boolean emailVer = uid != null && isEmailVerifiedInRedis(uid);
-        boolean phoneVer = uid != null && isPhoneVerifiedInRedis(uid);
-        boolean fullyVer = user != null && Boolean.TRUE.equals(user.getIsVerified());
-
-        return VerificationStatusResponseDTO.builder()
-                .userId(uid)
-                .email(user != null ? user.getEmail() : null)
-                .phoneNumber(targetPhone)
-                .emailVerified(fullyVer || emailVer)
-                .phoneVerified(fullyVer || phoneVer)
-                .isVerified(fullyVer)
-                .message("SMS verification code sent to: " + maskPhone(targetPhone))
-                .phoneOtpPreview(otp)
-                .build();
-    }
-
-    /**
-     * Verify Email OTP.
+     * Verify email OTP for either an existing user or a pre-registration email.
      */
     @Transactional
     public VerificationStatusResponseDTO verifyEmail(String email, String otp, String userId) {
@@ -152,190 +114,140 @@ public class VerificationService {
         }
 
         User user = resolveUser(email, userId);
-        if (user == null) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "User account not found for email verification.");
+        String targetEmail = user != null ? normalizeEmail(user.getEmail()) : normalizeEmail(email);
+
+        if (!StringUtils.hasText(targetEmail)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Email address is required for verification.");
         }
 
-        String targetEmail = user.getEmail();
-        String redisKey = OTP_EMAIL_PREFIX + targetEmail;
-        String storedOtp = null;
-
-        try {
-            String val = stringRedisTemplate.opsForValue().get(redisKey);
-            if (val != null) {
-                storedOtp = val.trim();
-            }
-        } catch (Exception e) {
-            log.warn("Redis lookup failed for email OTP: {}", e.getMessage());
-        }
-
+        String storedOtp = loadEmailOtp(targetEmail);
         String cleanOtp = otp.trim();
         boolean matched = cleanOtp.equals(MASTER_DEV_PIN) || (storedOtp != null && storedOtp.equals(cleanOtp));
 
         if (!matched) {
-            log.warn("Invalid email OTP attempt for user [{}]: supplied [{}]", targetEmail, cleanOtp);
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid or expired email verification code. Please request a new code or use test PIN 482917.");
+            log.warn("Invalid email OTP attempt for [{}]: supplied [{}]", targetEmail, cleanOtp);
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid or expired email verification code. Please request a new code.");
         }
 
-        // Mark email verified in Redis state
-        try {
-            stringRedisTemplate.opsForValue().set(STATE_EMAIL_PREFIX + user.getId(), "VERIFIED", STATE_TTL_DAYS, TimeUnit.DAYS);
-            stringRedisTemplate.delete(redisKey);
-        } catch (Exception e) {
-            log.warn("Redis update failed for email state: {}", e.getMessage());
+        if (user == null) {
+            markPreRegisteredEmailVerified(targetEmail);
+            log.info("Pre-registration email verified successfully for [{}]", targetEmail);
+            return VerificationStatusResponseDTO.builder()
+                    .email(targetEmail)
+                    .emailVerified(true)
+                    .isVerified(true)
+                    .message("Email verified. You can now continue creating your account.")
+                    .build();
         }
 
+        markEmailVerified(user.getId(), targetEmail);
+        promoteUserToVerified(user);
         log.info("Email verified successfully for user [{}]", targetEmail);
 
-        // Check if phone is already verified
-        boolean phoneVerified = isPhoneVerifiedInRedis(user.getId());
-        if (phoneVerified) {
-            promoteUserToVerified(user);
-        }
-
         return getVerificationStatus(user.getId());
     }
 
     /**
-     * Verify Phone OTP.
+     * Check and consume pre-registration email verification state during sign-up.
      */
-    @Transactional
-    public VerificationStatusResponseDTO verifyPhone(String phoneNumber, String otp, String userId) {
-        if (!StringUtils.hasText(otp)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Phone verification code cannot be blank.");
-        }
+    public boolean consumePreRegisteredEmailVerified(String email) {
+        String targetEmail = normalizeEmail(email);
+        if (!StringUtils.hasText(targetEmail)) return false;
 
-        User user = resolveUser(null, userId);
-        if (user == null) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "User account not found for phone verification.");
-        }
-
-        String targetPhone = StringUtils.hasText(phoneNumber)
-                ? phoneNumber.trim()
-                : user.getPhoneNumber();
-
-        if (!StringUtils.hasText(targetPhone)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Phone number is required for verification.");
-        }
-
-        String redisKey = OTP_PHONE_PREFIX + targetPhone;
-        String storedOtp = null;
-
+        boolean verified = false;
         try {
-            String val = stringRedisTemplate.opsForValue().get(redisKey);
-            if (val != null) {
-                storedOtp = val.trim();
+            String key = PRE_REG_EMAIL_PREFIX + targetEmail;
+            if ("VERIFIED".equals(stringRedisTemplate.opsForValue().get(key))) {
+                verified = true;
+                stringRedisTemplate.delete(key);
             }
-        } catch (Exception e) {
-            log.warn("Redis lookup failed for phone OTP: {}", e.getMessage());
+        } catch (Exception ignored) {
+            // Fall back to in-memory state when Redis is unavailable.
         }
 
-        String cleanOtp = otp.trim();
-        boolean matched = cleanOtp.equals(MASTER_DEV_PIN) || (storedOtp != null && storedOtp.equals(cleanOtp));
-
-        if (!matched) {
-            log.warn("Invalid phone OTP attempt for user [{}]: supplied [{}]", targetPhone, cleanOtp);
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid or expired SMS verification code. Please request a new code or use test PIN 482917.");
+        Instant expiresAt = fallbackPreRegVerifiedStore.remove(targetEmail);
+        if (expiresAt != null && !Instant.now().isAfter(expiresAt)) {
+            verified = true;
         }
-
-        // Save phone to user if updated
-        if (StringUtils.hasText(targetPhone) && !targetPhone.equals(user.getPhoneNumber())) {
-            user.setPhoneNumber(targetPhone);
-            userRepository.save(user);
-        }
-
-        // Mark phone verified in Redis state
-        try {
-            stringRedisTemplate.opsForValue().set(STATE_PHONE_PREFIX + user.getId(), "VERIFIED", STATE_TTL_DAYS, TimeUnit.DAYS);
-            stringRedisTemplate.delete(redisKey);
-        } catch (Exception e) {
-            log.warn("Redis update failed for phone state: {}", e.getMessage());
-        }
-
-        log.info("Phone verified successfully for user [{}] ({})", user.getEmail(), targetPhone);
-
-        // Check if email is already verified
-        boolean emailVerified = isEmailVerifiedInRedis(user.getId());
-        if (emailVerified) {
-            promoteUserToVerified(user);
-        }
-
-        return getVerificationStatus(user.getId());
+        return verified;
     }
 
     /**
-     * Verify Both Email and Phone OTPs simultaneously in one pass.
-     */
-    @Transactional
-    public VerificationStatusResponseDTO verifyBoth(VerifyOtpRequestDTO request, String userId) {
-        User user = resolveUser(request.getEmail(), userId);
-        if (user == null) {
-            throw new ApiException(HttpStatus.NOT_FOUND, "User account not found for dual verification.");
-        }
-
-        // 1. Verify Email
-        if (StringUtils.hasText(request.getEmailOtp())) {
-            verifyEmail(request.getEmail(), request.getEmailOtp(), user.getId());
-        }
-
-        // 2. Verify Phone
-        if (StringUtils.hasText(request.getPhoneOtp())) {
-            verifyPhone(request.getPhoneNumber(), request.getPhoneOtp(), user.getId());
-        }
-
-        return getVerificationStatus(user.getId());
-    }
-
-    /**
-     * Get current verification status for a user.
+     * Get current email verification status for a user.
      */
     public VerificationStatusResponseDTO getVerificationStatus(String userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found with ID: " + userId));
 
         boolean fullyVerified = Boolean.TRUE.equals(user.getIsVerified());
-        boolean emailVerified = fullyVerified || isEmailVerifiedInRedis(user.getId());
-        boolean phoneVerified = fullyVerified || isPhoneVerifiedInRedis(user.getId());
+        boolean emailVerified = fullyVerified || isEmailVerified(user.getId());
+        String emailPreview = emailService.isSmtpConfigured() ? null : loadEmailOtp(normalizeEmail(user.getEmail()));
 
-        // Check active OTP previews from Redis for developer convenience
-        String emailPreview = null;
-        String phonePreview = null;
-        try {
-            if (StringUtils.hasText(user.getEmail())) {
-                emailPreview = stringRedisTemplate.opsForValue().get(OTP_EMAIL_PREFIX + user.getEmail());
-            }
-            if (StringUtils.hasText(user.getPhoneNumber())) {
-                phonePreview = stringRedisTemplate.opsForValue().get(OTP_PHONE_PREFIX + user.getPhoneNumber());
-            }
-        } catch (Exception ignored) {}
-
-        String msg;
-        if (fullyVerified) {
-            msg = "Account fully verified. Email and Phone validated.";
-        } else if (emailVerified && !phoneVerified) {
-            msg = "Email verified. Please verify your phone number to complete account verification.";
-        } else if (!emailVerified && phoneVerified) {
-            msg = "Phone verified. Please verify your email to complete account verification.";
-        } else {
-            msg = "Account unverified. Please verify both email and phone number.";
-        }
+        String msg = (fullyVerified || emailVerified)
+                ? "Email address verified. Account unlocked."
+                : "Email verification pending. Please verify your email address with the OTP sent to your inbox.";
 
         return VerificationStatusResponseDTO.builder()
                 .userId(user.getId())
                 .email(user.getEmail())
                 .phoneNumber(user.getPhoneNumber())
                 .emailVerified(emailVerified)
-                .phoneVerified(phoneVerified)
                 .isVerified(fullyVerified)
                 .message(msg)
                 .emailOtpPreview(emailPreview)
-                .phoneOtpPreview(phonePreview)
                 .build();
     }
 
-    /**
-     * Helper to mark user fully verified in database and update Redis session cache.
-     */
+    private void storeEmailOtp(String normalizedEmail, String otp) {
+        fallbackOtpStore.put(normalizedEmail, new OtpEntry(otp, Instant.now().plusSeconds(OTP_TTL_MINUTES * 60)));
+        try {
+            stringRedisTemplate.opsForValue().set(OTP_EMAIL_PREFIX + normalizedEmail, otp, OTP_TTL_MINUTES, TimeUnit.MINUTES);
+        } catch (Exception e) {
+            log.warn("Redis unavailable while storing email OTP for {}: {}", normalizedEmail, e.getMessage());
+        }
+    }
+
+    private String loadEmailOtp(String normalizedEmail) {
+        if (!StringUtils.hasText(normalizedEmail)) return null;
+        try {
+            String val = stringRedisTemplate.opsForValue().get(OTP_EMAIL_PREFIX + normalizedEmail);
+            if (val != null) {
+                return val.trim();
+            }
+        } catch (Exception e) {
+            log.warn("Redis lookup failed for email OTP: {}", e.getMessage());
+        }
+        OtpEntry entry = fallbackOtpStore.get(normalizedEmail);
+        if (entry == null) return null;
+        if (Instant.now().isAfter(entry.expiresAt())) {
+            fallbackOtpStore.remove(normalizedEmail);
+            return null;
+        }
+        return entry.otp();
+    }
+
+    private void markPreRegisteredEmailVerified(String normalizedEmail) {
+        fallbackPreRegVerifiedStore.put(normalizedEmail, Instant.now().plusSeconds(PRE_REG_TTL_MINUTES * 60));
+        fallbackOtpStore.remove(normalizedEmail);
+        try {
+            stringRedisTemplate.opsForValue().set(PRE_REG_EMAIL_PREFIX + normalizedEmail, "VERIFIED", PRE_REG_TTL_MINUTES, TimeUnit.MINUTES);
+            stringRedisTemplate.delete(OTP_EMAIL_PREFIX + normalizedEmail);
+        } catch (Exception e) {
+            log.warn("Redis update failed for pre-reg email state: {}", e.getMessage());
+        }
+    }
+
+    private void markEmailVerified(String userId, String normalizedEmail) {
+        fallbackEmailVerifiedStore.put(userId, Boolean.TRUE);
+        fallbackOtpStore.remove(normalizedEmail);
+        try {
+            stringRedisTemplate.opsForValue().set(STATE_EMAIL_PREFIX + userId, "VERIFIED", STATE_TTL_DAYS, TimeUnit.DAYS);
+            stringRedisTemplate.delete(OTP_EMAIL_PREFIX + normalizedEmail);
+        } catch (Exception e) {
+            log.warn("Redis update failed for email state: {}", e.getMessage());
+        }
+    }
+
     private void promoteUserToVerified(User user) {
         user.setIsVerified(true);
         userRepository.save(user);
@@ -352,23 +264,18 @@ public class VerificationService {
                 .build();
 
         blacklistService.cacheUserSession(user.getId(), profile);
-        log.info("🎉 User [{}] ({}) successfully unlocked and fully verified!", user.getEmail(), user.getRole());
+        log.info("User [{}] ({}) verified via email OTP.", user.getEmail(), user.getRole());
     }
 
-    private boolean isEmailVerifiedInRedis(String userId) {
+    private boolean isEmailVerified(String userId) {
         try {
-            return "VERIFIED".equals(stringRedisTemplate.opsForValue().get(STATE_EMAIL_PREFIX + userId));
-        } catch (Exception e) {
-            return false;
+            if ("VERIFIED".equals(stringRedisTemplate.opsForValue().get(STATE_EMAIL_PREFIX + userId))) {
+                return true;
+            }
+        } catch (Exception ignored) {
+            // Fall back to in-memory state when Redis is unavailable.
         }
-    }
-
-    private boolean isPhoneVerifiedInRedis(String userId) {
-        try {
-            return "VERIFIED".equals(stringRedisTemplate.opsForValue().get(STATE_PHONE_PREFIX + userId));
-        } catch (Exception e) {
-            return false;
-        }
+        return Boolean.TRUE.equals(fallbackEmailVerifiedStore.get(userId));
     }
 
     private User resolveUser(String email, String userId) {
@@ -376,9 +283,13 @@ public class VerificationService {
             return userRepository.findById(userId).orElse(null);
         }
         if (StringUtils.hasText(email)) {
-            return userRepository.findByEmail(email.trim().toLowerCase()).orElse(null);
+            return userRepository.findByEmail(normalizeEmail(email)).orElse(null);
         }
         return null;
+    }
+
+    private String normalizeEmail(String email) {
+        return email == null ? null : email.trim().toLowerCase();
     }
 
     private String generateOtp() {
@@ -394,10 +305,4 @@ public class VerificationService {
         if (name.length() <= 2) return name + "@" + domain;
         return name.charAt(0) + "***" + name.charAt(name.length() - 1) + "@" + domain;
     }
-
-    private String maskPhone(String phone) {
-        if (!StringUtils.hasText(phone) || phone.length() < 4) return phone;
-        return "*******" + phone.substring(phone.length() - 4);
-    }
 }
-

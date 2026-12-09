@@ -35,6 +35,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
     private final TokenBlacklistService blacklistService;
+    private final VerificationService verificationService;
 
     @Transactional
     public AuthResponse login(LoginRequest request) {
@@ -117,6 +118,7 @@ public class AuthService {
                 : null;
 
         String pin = StringUtils.hasText(request.getLoginPin()) ? request.getLoginPin().trim() : "482917";
+        boolean emailPreVerified = verificationService.consumePreRegisteredEmailVerified(email);
 
         User user = User.builder()
                 .email(email)
@@ -125,7 +127,7 @@ public class AuthService {
                 .phoneNumber(request.getPhoneNumber())
                 .role(request.getRole() != null ? request.getRole() : Role.DRIVER)
                 .loginPin(pin)
-                .isVerified(false)
+                .isVerified(emailPreVerified)
                 .walletBalance(BigDecimal.valueOf(1000.00)) // Complimentary signup credit
                 .build();
 

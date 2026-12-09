@@ -50,7 +50,7 @@ const FAQ_SECTIONS = [
         id: 'driver-book',
         question: 'How do I book a charging slot and what verification is required?',
         answer:
-          'Select an available charger on Explore Map and choose Book a slot / Reserve Charger. Pick your vehicle, date, and charging window outside the host’s quiet hours. Verified email and phone details are required before confirming a reservation.',
+          'Select an available charger on Explore Map and choose Book a slot / Reserve Charger. Pick your vehicle, date, and charging window outside the host’s quiet hours. Verified email is required before confirming a reservation.',
       },
       {
         id: 'driver-otp',

@@ -77,7 +77,7 @@ export default function Topbar({ view, onNavigate, onLogout }) {
             user.isVerified ? (
               <span
                 className="topbar-verify-badge verified"
-                title="Account Verified: Email & Phone Confirmed"
+                title="Account Verified: Email Confirmed"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -99,7 +99,7 @@ export default function Topbar({ view, onNavigate, onLogout }) {
                 type="button"
                 onClick={() => setShowVerifyModal(true)}
                 className="topbar-verify-badge unverified"
-                title="Click to complete Email & Phone Verification"
+                title="Click to complete Email Verification"
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
