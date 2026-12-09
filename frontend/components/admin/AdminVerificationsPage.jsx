@@ -196,7 +196,6 @@ export default function AdminVerificationsPage({ onShowToast }) {
       pillText: 'All Hosts',
       pillClass: 'bg-[#ECF5FE] text-[#141D23]',
       icon: Users,
-      glow: true,
     },
     {
       key: 'PENDING',
@@ -265,9 +264,12 @@ export default function AdminVerificationsPage({ onShowToast }) {
           return (
             <AdminCard
               key={card.key}
-              glow={card.glow}
               onClick={() => handleTabChange(card.key)}
-              className={`p-5 ${active ? 'ring-2 ring-[#00C853]/50' : ''}`}
+              className={`cursor-pointer p-5 transition-all ${
+                active
+                  ? 'border-[#0F0F11]/30 ring-2 ring-[#0F0F11]/15'
+                  : 'hover:border-[#CBD5E1]'
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[12px] font-semibold text-[#47464A]">{card.label}</span>
@@ -461,13 +463,11 @@ export default function AdminVerificationsPage({ onShowToast }) {
               <table className="w-full border-collapse text-left text-[13px]">
                 <thead>
                   <tr className="border-b border-[#E6EFF8] bg-[#ECF5FE]/70 text-[11px] font-semibold tracking-[0.04em] text-[#47464A] uppercase">
-                    <th className="px-4 py-3.5">Host Name</th>
-                    <th className="px-4 py-3.5">Email & Contact</th>
-                    <th className="px-4 py-3.5">Charger Location</th>
-                    <th className="px-4 py-3.5">Charger Type</th>
-                    <th className="px-4 py-3.5">Submission Date</th>
-                    <th className="px-4 py-3.5">Verification Status</th>
-                    <th className="px-4 py-3.5 text-right">Actions</th>
+                    <th className="px-5 py-3.5">Host</th>
+                    <th className="px-4 py-3.5">Location &amp; Charger</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Submitted</th>
+                    <th className="px-4 py-3.5 whitespace-nowrap">Status</th>
+                    <th className="px-5 py-3.5 text-right whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E6EFF8]">
@@ -475,39 +475,41 @@ export default function AdminVerificationsPage({ onShowToast }) {
                     const effStatus = String(v.status || 'PENDING').toUpperCase()
                     const locationText = v.chargerLocation || v.address || 'Residential address on file'
                     return (
-                      <tr key={v.id} className="transition-colors hover:bg-[#F6FAFF]">
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2.5">
-                            <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#ECF5FE] text-[11px] font-bold text-[#141D23]">
-                              <ShieldCheck size={14} className="text-[#006E2A]" />
+                      <tr
+                        key={v.id}
+                        onClick={() => openInspectModal(v, 'details')}
+                        className="cursor-pointer transition-colors hover:bg-[#F6FAFF]"
+                      >
+                        <td className="px-5 py-4 align-middle">
+                          <div className="flex items-center gap-3">
+                            <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#ECF5FE] text-[#006E2A]">
+                              <ShieldCheck size={16} />
                             </div>
                             <div className="min-w-0">
-                              <p className="m-0 font-semibold text-[#141D23]">{v.hostName}</p>
-                              <p className="mt-0.5 mb-0 font-mono text-[11px] text-[#64748B]">{v.id}</p>
+                              <div className="flex items-center gap-2">
+                                <p className="m-0 font-semibold whitespace-nowrap text-[#141D23]">{v.hostName}</p>
+                                <span className="rounded bg-[#ECF5FE] px-1.5 py-0.5 font-mono text-[10px] font-semibold whitespace-nowrap text-[#47464A]">
+                                  {v.id}
+                                </span>
+                              </div>
+                              <p className="mt-0.5 mb-0 text-[12px] whitespace-nowrap text-[#47464A]">
+                                {v.hostEmail} {v.hostPhone ? `· ${v.hostPhone}` : ''}
+                              </p>
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3.5">
-                          <p className="m-0 font-medium text-[#141D23]">{v.hostEmail}</p>
-                          <p className="mt-0.5 mb-0 text-[12px] text-[#47464A]">{v.hostPhone || 'Not provided'}</p>
-                        </td>
-                        <td className="max-w-[230px] px-4 py-3.5">
-                          <p className="m-0 line-clamp-2 font-medium text-[#141D23]" title={locationText}>
+                        <td className="max-w-[280px] px-4 py-4 align-middle">
+                          <p className="m-0 truncate font-medium text-[#141D23]" title={locationText}>
                             {locationText}
+                            {v.pincode ? ` · PIN ${v.pincode}` : ''}
                           </p>
-                          {v.pincode && (
-                            <p className="mt-0.5 mb-0 text-[11px] text-[#64748B]">PIN {v.pincode}</p>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <p className="m-0 font-semibold text-[#141D23]">
-                            {v.chargerType || 'No charger listed'}
-                          </p>
-                          <p className="mt-0.5 mb-0 text-[11px] text-[#47464A]">
+                          <p className="mt-0.5 mb-0 text-[12px] whitespace-nowrap text-[#47464A]">
+                            <span className="font-medium text-[#141D23]">{v.chargerType || 'No charger listed'}</span>
+                            {' · '}
                             {v.chargersListedCount ?? 0} charger{(v.chargersListedCount ?? 0) === 1 ? '' : 's'} · {v.idType}
                           </p>
                         </td>
-                        <td className="px-4 py-3.5 whitespace-nowrap">
+                        <td className="px-4 py-4 align-middle whitespace-nowrap">
                           <p className="m-0 font-medium text-[#141D23]">{formatShortDate(v.submittedAt)}</p>
                           <p
                             className={`mt-0.5 mb-0 text-[11px] tabular-nums ${
@@ -517,22 +519,22 @@ export default function AdminVerificationsPage({ onShowToast }) {
                             {v.waitingHours ?? 0}h ago {v.isOverdue ? '(Overdue)' : ''}
                           </p>
                         </td>
-                        <td className="px-4 py-3.5">
+                        <td className="px-4 py-4 align-middle whitespace-nowrap">
                           <StatusPill status={effStatus} label={formatVerificationStatusLabel(effStatus)} />
                         </td>
-                        <td className="px-4 py-3.5">
+                        <td className="px-5 py-4 align-middle" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => openInspectModal(v, 'details')}
-                              className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#DBE4ED] bg-white px-2.5 text-[11px] font-semibold text-[#141D23] hover:bg-[#ECF5FE]"
+                              className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#DBE4ED] bg-white px-2.5 text-[11px] font-semibold text-[#141D23] transition-colors hover:bg-[#ECF5FE]"
                             >
                               <Eye size={13} /> Details
                             </button>
                             <button
                               type="button"
                               onClick={() => openInspectModal(v, 'documents')}
-                              className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#DBE4ED] bg-[#F6FAFF] px-2.5 text-[11px] font-semibold text-[#141D23] hover:bg-[#ECF5FE]"
+                              className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#DBE4ED] bg-[#F6FAFF] px-2.5 text-[11px] font-semibold text-[#141D23] transition-colors hover:bg-[#ECF5FE]"
                             >
                               <FileText size={13} /> Docs
                             </button>
@@ -541,7 +543,7 @@ export default function AdminVerificationsPage({ onShowToast }) {
                               disabled={effStatus === 'APPROVED'}
                               onClick={() => openDecisionDialog('APPROVE', v)}
                               title={effStatus === 'APPROVED' ? 'Already approved' : 'Approve host verification'}
-                              className="inline-flex h-8 items-center gap-1 rounded-[8px] border-0 bg-[#00C853] px-2.5 text-[11px] font-bold text-[#141D23] hover:bg-[#00b248] disabled:opacity-40"
+                              className="inline-flex h-8 items-center gap-1 rounded-[8px] border-0 bg-[#00C853] px-3 text-[11px] font-bold text-[#141D23] transition-colors hover:bg-[#00b248] disabled:opacity-40"
                             >
                               <CheckCircle2 size={13} /> Approve
                             </button>
@@ -550,7 +552,7 @@ export default function AdminVerificationsPage({ onShowToast }) {
                               disabled={effStatus === 'REJECTED'}
                               onClick={() => openDecisionDialog('REJECT', v)}
                               title={effStatus === 'REJECTED' ? 'Already rejected' : 'Reject host verification'}
-                              className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#BA1A1A]/20 bg-[#FFDAD6]/60 px-2.5 text-[11px] font-semibold text-[#BA1A1A] hover:bg-[#FFDAD6] disabled:opacity-40"
+                              className="inline-flex h-8 items-center gap-1 rounded-[8px] border border-[#BA1A1A]/20 bg-[#FFDAD6]/60 px-2.5 text-[11px] font-semibold text-[#BA1A1A] transition-colors hover:bg-[#FFDAD6] disabled:opacity-40"
                             >
                               <XCircle size={13} /> Reject
                             </button>
