@@ -18,12 +18,10 @@ public class VerificationStatusResponseDTO implements Serializable {
     private String email;
     private String phoneNumber;
     private Boolean emailVerified;
-    private Boolean phoneVerified;
     private Boolean isVerified;
     private String message;
 
-    // Dev preview helpers for sandbox/demo testing
+    // Dev preview helper when SMTP is not configured
     private String emailOtpPreview;
-    private String phoneOtpPreview;
 }
 

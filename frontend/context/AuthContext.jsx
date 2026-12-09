@@ -492,19 +492,11 @@ export function AuthProvider({ children }) {
     })
   }, [])
 
-  // Verification helpers
+  // Verification helpers (email SMTP OTP)
   const sendEmailOtp = useCallback(async (email = null) => {
     const res = await apiRequest('/verification/send-email-otp', {
       method: 'POST',
       body: JSON.stringify(email ? { email } : {}),
-    })
-    return res.data || res
-  }, [])
-
-  const sendPhoneOtp = useCallback(async (phoneNumber = null) => {
-    const res = await apiRequest('/verification/send-phone-otp', {
-      method: 'POST',
-      body: JSON.stringify(phoneNumber ? { phoneNumber } : {}),
     })
     return res.data || res
   }, [])
@@ -515,40 +507,11 @@ export function AuthProvider({ children }) {
       body: JSON.stringify({ emailOtp: otp, ...(email ? { email } : {}) }),
     })
     const data = res.data || res
-    if (data.isVerified) {
+    if (data.isVerified && token) {
       await refreshUser()
     }
     return data
-  }, [refreshUser])
-
-  const verifyPhoneOtp = useCallback(async (otp, phoneNumber = null) => {
-    const res = await apiRequest('/verification/verify-phone', {
-      method: 'POST',
-      body: JSON.stringify({ phoneOtp: otp, ...(phoneNumber ? { phoneNumber } : {}) }),
-    })
-    const data = res.data || res
-    if (data.isVerified) {
-      await refreshUser()
-    }
-    return data
-  }, [refreshUser])
-
-  const verifyBothOtps = useCallback(async (emailOtp, phoneOtp, email = null, phoneNumber = null) => {
-    const res = await apiRequest('/verification/verify-both', {
-      method: 'POST',
-      body: JSON.stringify({
-        emailOtp,
-        phoneOtp,
-        ...(email ? { email } : {}),
-        ...(phoneNumber ? { phoneNumber } : {}),
-      }),
-    })
-    const data = res.data || res
-    if (data.isVerified) {
-      await refreshUser()
-    }
-    return data
-  }, [refreshUser])
+  }, [refreshUser, token])
 
   const getVerificationStatus = useCallback(async () => {
     const res = await apiRequest('/verification/status')
@@ -586,10 +549,7 @@ export function AuthProvider({ children }) {
         refreshUser,
         updateUser,
         sendEmailOtp,
-        sendPhoneOtp,
         verifyEmailOtp,
-        verifyPhoneOtp,
-        verifyBothOtps,
         getVerificationStatus,
         getInitials,
         getRoleRoute,

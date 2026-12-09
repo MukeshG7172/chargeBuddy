@@ -42,7 +42,7 @@ export default function Page() {
   const subSection = segments[1] || ''
   const go = (path) => router.push(path)
 
-  const isLoginPage = pathname === '/login' || pathname === '/' || view === 'login' || view === ''
+  const isLoginPage = pathname === '/login' || pathname === '/register' || pathname === '/' || view === 'login' || view === 'register' || view === ''
   const isHelpPage = view === 'help'
 
   // Unauthenticated route guard: redirect to login if attempting to access protected route
@@ -95,10 +95,10 @@ export default function Page() {
     )
   }
 
-  // If not authenticated or on login route, display the full LoginView
+  // If not authenticated or on login/register route, display the full LoginView
   if (!isAuthenticated || isLoginPage) {
     const initialSection = LOGIN_SECTIONS.has(view) ? view : 'driver'
-    return <LoginView initialSection={initialSection} />
+    return <LoginView initialSection={initialSection} initialMode={view === 'register' ? 'register' : 'login'} />
   }
 
   // Standalone Driver Map View (matches the reference screenshot layout 1:1)

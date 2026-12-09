@@ -4,18 +4,16 @@ import { useState, useEffect, useRef } from 'react'
 import {
   Zap,
   AlertCircle,
-  X,
   Loader2,
   Info,
-  Eye,
-  EyeOff,
-  ChevronDown,
 } from 'lucide-react'
 import { useAuth } from '@/context/AuthContext'
-import RolePillToggle   from '@/components/auth/RolePillToggle'
-import RoleHintBanner   from '@/components/auth/RoleHintBanner'
-import EmailPinForm     from '@/components/auth/EmailPinForm'
-import SocialButtons    from '@/components/auth/SocialButtons'
+import RolePillToggle from '@/components/auth/RolePillToggle'
+import RoleHintBanner from '@/components/auth/RoleHintBanner'
+import EmailPinForm from '@/components/auth/EmailPinForm'
+import RegisterForm from '@/components/auth/RegisterForm'
+import SocialButtons from '@/components/auth/SocialButtons'
+import { validateLoginForm } from '@/components/auth/authValidation'
 
 /* ─── Section data ─────────────────────────────────────────────────────────── */
 export const SECTIONS = {
@@ -49,42 +47,32 @@ export const SECTIONS = {
 }
 
 /* ─── Main component ───────────────────────────────────────────────────────── */
-export default function LoginView({ initialSection = 'driver' }) {
-  const { login, register } = useAuth()
+export default function LoginView({ initialSection = 'driver', initialMode = 'login' }) {
+  const { login, register, sendEmailOtp, verifyEmailOtp } = useAuth()
 
   /* Role state — pill only controls driver/host; admin via link */
   const [section, setSection] = useState(
     SECTIONS[initialSection] ? initialSection : 'driver'
   )
+  const [authMode, setAuthMode] = useState(initialMode === 'register' ? 'register' : 'login')
 
   useEffect(() => {
     if (initialSection && SECTIONS[initialSection]) setSection(initialSection)
   }, [initialSection])
 
+  useEffect(() => {
+    setAuthMode(initialMode === 'register' ? 'register' : 'login')
+  }, [initialMode])
+
   /* Email + password state */
-  const [email, setEmail]       = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [rememberMe, setRememberMe] = useState(true)
 
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const [error, setError]               = useState('')
-  const [infoNotice, setInfoNotice]     = useState('')
-
-  /* Register modal */
-  const [showRegisterModal, setShowRegisterModal] = useState(false)
-  const [regData, setRegData] = useState({
-    fullName: '',
-    email: '',
-    phoneNumber: '',
-    password: '',
-    role: 'DRIVER',
-    vehicleModel: 'Tata Nexon EV',
-    batteryCapacityKwh: 40.5,
-    connectorType: 'CCS_2',
-  })
-  const [regError, setRegError]               = useState('')
-  const [isRegistering, setIsRegistering]     = useState(false)
-  const [showRegPassword, setShowRegPassword] = useState(false)
+  const [error, setError] = useState('')
+  const [loginErrors, setLoginErrors] = useState({})
+  const [infoNotice, setInfoNotice] = useState('')
 
   /* Background video ref (deferred playback so it doesn't compete with initial paint/hydration) */
   const videoRef = useRef(null)
@@ -104,13 +92,30 @@ export default function LoginView({ initialSection = 'driver' }) {
   }, [])
 
   /* ── handlers ── */
-  const clearMessages = () => { setError(''); setInfoNotice('') }
+  const clearMessages = () => {
+    setError('')
+    setInfoNotice('')
+  }
+
+  const switchMode = (nextMode) => {
+    clearMessages()
+    setLoginErrors({})
+    setAuthMode(nextMode)
+  }
 
   const handleRoleChange = (roleKey) => {
     setSection(roleKey)
     clearMessages()
+    setLoginErrors({})
     setEmail('')
     setPassword('')
+  }
+
+  const updateLoginField = (field, value) => {
+    if (field === 'email') setEmail(value)
+    else setPassword(value)
+    setError('')
+    setLoginErrors((prev) => (prev[field] ? { ...prev, [field]: undefined } : prev))
   }
 
   /* Email + password submit → AuthContext.login → POST /api/v1/auth/login */
@@ -118,12 +123,10 @@ export default function LoginView({ initialSection = 'driver' }) {
     e.preventDefault()
     clearMessages()
 
-    if (!email.trim()) {
-      setError('Please enter your email address to continue.')
-      return
-    }
-    if (!password) {
-      setError('Please enter your password or PIN to continue.')
+    const found = validateLoginForm({ email, password })
+    setLoginErrors(found)
+    if (Object.keys(found).length > 0) {
+      setError('Please fix the highlighted fields to sign in.')
       return
     }
 
@@ -131,7 +134,7 @@ export default function LoginView({ initialSection = 'driver' }) {
     const enforceAdmin = initialSection === 'admin'
     try {
       await login(
-        email,
+        email.trim(),
         password,
         enforceAdmin ? '/admin' : null,
         enforceAdmin ? 'ADMIN' : null,
@@ -148,37 +151,18 @@ export default function LoginView({ initialSection = 'driver' }) {
     clearMessages()
     const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '4564526556-90nsg7bt5vf53pmr7g6gm8um5gcpsb7q.apps.googleusercontent.com'
     const redirectUri = process.env.NEXT_PUBLIC_GOOGLE_REDIRECT_URI || 'http://localhost:3000/login/auth/google/callback'
-    if (!clientId) { setError('Google Client ID is not configured.'); return }
+    if (!clientId) {
+      setError('Google Client ID is not configured.')
+      return
+    }
     const scope = encodeURIComponent('openid email profile')
     window.location.href =
       `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=${scope}&access_type=offline&prompt=select_account`
   }
 
-  const handleRegisterSubmit = async (e) => {
-    e.preventDefault()
-    setRegError('')
-    setIsRegistering(true)
-    try {
-      await register({
-        fullName: regData.fullName.trim(),
-        email: regData.email.trim(),
-        phoneNumber: regData.phoneNumber ? regData.phoneNumber.trim() : null,
-        password: regData.password,
-        role: regData.role,
-        vehicleModel: regData.role === 'DRIVER' ? regData.vehicleModel : null,
-        batteryCapacityKwh: regData.role === 'DRIVER' ? parseFloat(regData.batteryCapacityKwh) : null,
-        connectorType: regData.role === 'DRIVER' ? regData.connectorType : null,
-      })
-      setShowRegisterModal(false)
-    } catch (err) {
-      setRegError(err.message || 'Registration failed. Please try again.')
-    } finally {
-      setIsRegistering(false)
-    }
-  }
-
   const activeSection = SECTIONS[section]
   const isPrimaryRole = section === 'driver' || section === 'host'
+  const isRegisterMode = authMode === 'register'
 
   return (
     <div className="cb-login-fullscreen-root">
@@ -197,20 +181,19 @@ export default function LoginView({ initialSection = 'driver' }) {
           <source src="/gemini_generated_video_d74b510f.mp4" type="video/mp4" />
           <source src="/login-bg.mp4" type="video/mp4" />
         </video>
-        {/* Dark + subtle green-tinted overlay */}
         <div className="cb-login-video-overlay" />
-        {/* Green radial glow top-left (matches Figma) */}
         <div className="cb-login-glow-tl" aria-hidden="true" />
       </div>
 
       {/* ── Main centred content ──────────────────────────────────────────── */}
       <main className="cb-login-main">
-        {/* Brand name */}
         <h1 className="cb-login-brand-title">
           ChargeBuddy<span className="cb-green-dot">•</span>
         </h1>
         <p className="cb-login-brand-sub">
-          Community EV Charging&nbsp;•&nbsp;Share &amp; Rent Idle Chargers
+          {isRegisterMode
+            ? 'Create Your Account\u00A0•\u00A0Find or Share EV Chargers'
+            : 'Community EV Charging\u00A0•\u00A0Share & Rent Idle Chargers'}
         </p>
 
         {/* Auth card */}
@@ -232,48 +215,55 @@ export default function LoginView({ initialSection = 'driver' }) {
             </div>
           )}
 
-          {/* Driver / Host pill toggle */}
-          <RolePillToggle role={isPrimaryRole ? section : 'driver'} onChange={handleRoleChange} />
-
-          {/* Hint banner */}
-          <RoleHintBanner role={isPrimaryRole ? section : 'driver'} />
-
-          {/* Email + password form */}
-          <form onSubmit={handleEmailSubmit} className="cb-auth-form-new">
-            <EmailPinForm
-              email={email}
-              password={password}
-              onEmailChange={setEmail}
-              onPasswordChange={setPassword}
-              rememberMe={rememberMe}
-              onRememberChange={setRememberMe}
-              onForgotClick={() =>
-                setInfoNotice('Please contact support@chargebuddy.in to reset your credentials.')
-              }
+          {isRegisterMode ? (
+            <RegisterForm
+              initialRole={section === 'host' ? 'HOST' : 'DRIVER'}
+              onRegister={register}
+              onSendEmailOtp={sendEmailOtp}
+              onVerifyEmailOtp={verifyEmailOtp}
+              onError={setError}
+              onInfo={setInfoNotice}
             />
+          ) : (
+            <>
+              <RolePillToggle role={isPrimaryRole ? section : 'driver'} onChange={handleRoleChange} />
+              <RoleHintBanner role={isPrimaryRole ? section : 'driver'} />
 
-            {/* Primary CTA */}
-            <button
-              type="submit"
-              id="cb-login-cta-btn"
-              className="cb-btn-primary-new"
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? (
-                <span className="flex items-center justify-center gap-2">
-                  <Loader2 size={16} className="cb-spin" />
-                  <span>Signing in…</span>
-                </span>
-              ) : (
-                `Sign in as ${activeSection.roleTitle} →`
-              )}
-            </button>
-          </form>
+              <form noValidate onSubmit={handleEmailSubmit} className="cb-auth-form-new">
+                <EmailPinForm
+                  email={email}
+                  password={password}
+                  onEmailChange={(v) => updateLoginField('email', v)}
+                  onPasswordChange={(v) => updateLoginField('password', v)}
+                  rememberMe={rememberMe}
+                  onRememberChange={setRememberMe}
+                  errors={loginErrors}
+                  onForgotClick={() =>
+                    setInfoNotice('Please contact support@chargebuddy.in to reset your credentials.')
+                  }
+                />
 
-          {/* Google SSO */}
-          <SocialButtons onGoogleClick={handleGoogleSignIn} disabled={isSubmitting} />
+                <button
+                  type="submit"
+                  id="cb-login-cta-btn"
+                  className="cb-btn-primary-new"
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <Loader2 size={16} className="cb-spin" />
+                      <span>Signing in…</span>
+                    </span>
+                  ) : (
+                    `Sign in as ${activeSection.roleTitle} →`
+                  )}
+                </button>
+              </form>
 
-          {/* Terms */}
+              <SocialButtons onGoogleClick={handleGoogleSignIn} disabled={isSubmitting} />
+            </>
+          )}
+
           <p className="cb-terms-text">
             By proceeding, you agree to ChargeBuddy&apos;s{' '}
             <a href="/terms" className="cb-terms-link">Terms of Service</a>
@@ -282,16 +272,33 @@ export default function LoginView({ initialSection = 'driver' }) {
           </p>
         </div>
 
-        {/* Sign up link */}
+        {/* Mode switch link */}
         <p className="cb-signup-row">
-          New to ChargeBuddy?{' '}
-          <a
-            href="#signup"
-            className="cb-signup-link"
-            onClick={(e) => { e.preventDefault(); setShowRegisterModal(true) }}
-          >
-            Create an account
-          </a>
+          {isRegisterMode ? (
+            <>
+              Already have an account?{' '}
+              <button
+                type="button"
+                className="cb-signup-link"
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                onClick={() => switchMode('login')}
+              >
+                Sign in
+              </button>
+            </>
+          ) : (
+            <>
+              New to ChargeBuddy?{' '}
+              <button
+                type="button"
+                className="cb-signup-link"
+                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
+                onClick={() => switchMode('register')}
+              >
+                Create an account
+              </button>
+            </>
+          )}
         </p>
       </main>
 
@@ -312,175 +319,6 @@ export default function LoginView({ initialSection = 'driver' }) {
           © 2024 ChargeBuddy Inc. All rights reserved. Seamless EV Discovery &amp; Booking.
         </p>
       </footer>
-
-      {/* ── Registration modal ───────────────────────────────────────────── */}
-      {showRegisterModal && (
-        <div
-          className="cb-register-backdrop"
-          onClick={() => setShowRegisterModal(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="cb-register-modal-title"
-        >
-          <div className="cb-register-card" onClick={(e) => e.stopPropagation()}>
-            <div className="cb-register-header">
-              <div className="cb-register-title-group">
-                <h3 id="cb-register-modal-title" className="cb-register-title">
-                  Create Account
-                </h3>
-                <p className="cb-register-subtitle">
-                  Join ChargeBuddy to find or share EV chargers
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowRegisterModal(false)}
-                className="cb-register-close"
-                aria-label="Close"
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {regError && (
-              <div className="cb-auth-error-banner" role="alert">
-                <AlertCircle size={14} className="shrink-0" />
-                <span>{regError}</span>
-              </div>
-            )}
-
-            <div className="cb-input-group">
-              <span className="cb-input-label">Account Role</span>
-              <RolePillToggle
-                role={regData.role === 'HOST' ? 'host' : 'driver'}
-                onChange={(r) => setRegData({ ...regData, role: r === 'host' ? 'HOST' : 'DRIVER' })}
-              />
-            </div>
-
-            <form onSubmit={handleRegisterSubmit} className="cb-email-pin-form">
-              {[
-                { label: 'Full Name',    key: 'fullName',    type: 'text',     ph: 'e.g. Arun Kumar' },
-                { label: 'Email',        key: 'email',       type: 'email',    ph: 'arun@example.com' },
-                { label: 'Mobile Phone', key: 'phoneNumber', type: 'tel',      ph: '+91 98765 43210' },
-                { label: 'Password',     key: 'password',    type: 'password', ph: 'At least 6 characters' },
-              ].map(({ label, key, type, ph }) => {
-                const isPassword = key === 'password'
-                return (
-                  <div key={key} className="cb-input-group">
-                    <label htmlFor={`cb-reg-${key}`} className="cb-input-label">{label}</label>
-                    {isPassword ? (
-                      <div className="cb-input-wrapper">
-                        <input
-                          id={`cb-reg-${key}`}
-                          type={showRegPassword ? 'text' : 'password'}
-                          required
-                          value={regData[key]}
-                          onChange={(e) => setRegData({ ...regData, [key]: e.target.value })}
-                          placeholder={ph}
-                          className="cb-text-input has-toggle"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowRegPassword((v) => !v)}
-                          className="cb-password-toggle-btn"
-                          aria-label={showRegPassword ? 'Hide password' : 'Show password'}
-                        >
-                          {showRegPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                        </button>
-                      </div>
-                    ) : (
-                      <input
-                        id={`cb-reg-${key}`}
-                        type={type}
-                        required={key !== 'phoneNumber'}
-                        value={regData[key]}
-                        onChange={(e) => setRegData({ ...regData, [key]: e.target.value })}
-                        placeholder={ph}
-                        className="cb-text-input"
-                      />
-                    )}
-                  </div>
-                )
-              })}
-
-              {regData.role === 'DRIVER' && (
-                <>
-                  <div className="cb-input-group">
-                    <label htmlFor="cb-reg-vehicleModel" className="cb-input-label">EV Model</label>
-                    <input
-                      id="cb-reg-vehicleModel"
-                      type="text"
-                      value={regData.vehicleModel}
-                      onChange={(e) => setRegData({ ...regData, vehicleModel: e.target.value })}
-                      placeholder="e.g. Tata Nexon EV"
-                      className="cb-text-input"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <div className="cb-input-group">
-                      <label htmlFor="cb-reg-batteryCapacityKwh" className="cb-input-label">Battery (kWh)</label>
-                      <input
-                        id="cb-reg-batteryCapacityKwh"
-                        type="number"
-                        step="0.1"
-                        value={regData.batteryCapacityKwh}
-                        onChange={(e) => setRegData({ ...regData, batteryCapacityKwh: e.target.value })}
-                        className="cb-text-input"
-                      />
-                    </div>
-                    <div className="cb-input-group">
-                      <label htmlFor="cb-reg-connectorType" className="cb-input-label">Port Type</label>
-                      <div className="cb-select-wrapper">
-                        <select
-                          id="cb-reg-connectorType"
-                          value={regData.connectorType}
-                          onChange={(e) => setRegData({ ...regData, connectorType: e.target.value })}
-                          className="cb-text-input cb-text-select"
-                        >
-                          <option value="CCS_2">CCS 2 (Fast DC/AC)</option>
-                          <option value="TYPE_2">Type 2 (AC)</option>
-                          <option value="CHADEMO">CHAdeMO</option>
-                        </select>
-                        <ChevronDown size={15} className="cb-select-chevron" />
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <div className="cb-register-actions">
-                <button
-                  type="button"
-                  onClick={() => setShowRegisterModal(false)}
-                  className="cb-register-btn-cancel"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isRegistering}
-                  className="cb-btn-primary-new"
-                >
-                  {isRegistering && <Loader2 size={16} className="cb-spin" />}
-                  {isRegistering ? 'Registering…' : 'Register Account'}
-                </button>
-              </div>
-            </form>
-
-            <div className="cb-signup-row" style={{ marginTop: 0 }}>
-              <span>Already have an account? </span>
-              <button
-                type="button"
-                onClick={() => setShowRegisterModal(false)}
-                className="cb-signup-link"
-                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
-              >
-                Sign in
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

@@ -53,7 +53,6 @@ function AccountCard({ user, status }) {
           <h2 className="text-[19px] font-bold break-words">{user?.fullName || 'Your account'}</h2>
           <div className="mt-2 flex flex-wrap gap-2">
             <VerifyBadge label="Email" verified={verified('emailVerified')} />
-            <VerifyBadge label="Phone" verified={verified('phoneVerified')} />
           </div>
         </div>
       </div>

@@ -4,13 +4,16 @@ import jakarta.mail.internet.MimeMessage;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Properties;
 
 @Slf4j
 @Service
@@ -30,11 +33,21 @@ public class EmailService {
     @Value("${spring.mail.username:}")
     private String smtpUsername;
 
+    @Value("${spring.mail.password:}")
+    private String smtpPassword;
+
     @Value("${spring.mail.host:smtp.gmail.com}")
     private String smtpHost;
 
+    @Value("${spring.mail.port:587}")
+    private int smtpPort;
+
     public EmailService(ObjectProvider<JavaMailSender> mailSenderProvider) {
         this.mailSender = mailSenderProvider.getIfAvailable();
+    }
+
+    public boolean isSmtpConfigured() {
+        return mailEnabled && mailSender != null && StringUtils.hasText(smtpUsername);
     }
 
     @Async("emailExecutor")
@@ -62,32 +75,76 @@ public class EmailService {
         }
 
         try {
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(
-                    message,
-                    MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED,
-                    StandardCharsets.UTF_8.name()
-            );
-
-            String sender = StringUtils.hasText(fromName) ? fromName + " <" + fromEmail + ">" : fromEmail;
-            helper.setFrom(sender);
-            helper.setTo(toEmail);
-            helper.setSubject("⚡ " + otp + " is your ChargeBuddy Verification Code");
-
-            String displayName = StringUtils.hasText(recipientName) ? recipientName : "EV Community Member";
-            String htmlContent = buildOtpHtmlTemplate(otp, displayName);
-            String plainText = buildOtpPlainText(otp, displayName);
-
-            helper.setText(plainText, htmlContent);
-
-            log.info("[EMAIL SERVICE] Dispatching OTP email to [{}] via SMTP host [{}]...", toEmail, smtpHost);
+            MimeMessage message = buildOtpMimeMessage(mailSender, toEmail, otp, recipientName);
+            log.info("[EMAIL SERVICE] Dispatching OTP email to [{}] via SMTP host [{}:{}]...", toEmail, smtpHost, smtpPort);
             mailSender.send(message);
             log.info("[EMAIL SERVICE] Successfully delivered OTP email to [{}]!", toEmail);
             return true;
+        } catch (MailException primaryEx) {
+            log.warn("[EMAIL SERVICE] Primary SMTP [{}:{}] failed for [{}]: {}", smtpHost, smtpPort, toEmail, primaryEx.getMessage());
+
+            if (smtpPort == 587 && StringUtils.hasText(smtpPassword)) {
+                try {
+                    log.info("[EMAIL SERVICE] Retrying OTP email to [{}] over SMTPS [{}:465]...", toEmail, smtpHost);
+                    JavaMailSenderImpl sslSender = createSmtpsFallbackSender();
+                    MimeMessage fallbackMessage = buildOtpMimeMessage(sslSender, toEmail, otp, recipientName);
+                    sslSender.send(fallbackMessage);
+                    log.info("[EMAIL SERVICE] Successfully delivered OTP email to [{}] via SMTPS port 465!", toEmail);
+                    return true;
+                } catch (Exception fallbackEx) {
+                    log.error("[EMAIL SERVICE] SMTPS port 465 fallback also failed for [{}]: {}", toEmail, fallbackEx.getMessage(), fallbackEx);
+                    return false;
+                }
+            }
+
+            log.error("[EMAIL SERVICE] SMTP dispatch failed for recipient [{}]: {}", toEmail, primaryEx.getMessage(), primaryEx);
+            return false;
         } catch (Exception e) {
             log.error("[EMAIL SERVICE] SMTP dispatch failed for recipient [{}]: {}", toEmail, e.getMessage(), e);
             return false;
         }
+    }
+
+    private MimeMessage buildOtpMimeMessage(JavaMailSender sender, String toEmail, String otp, String recipientName) throws Exception {
+        MimeMessage message = sender.createMimeMessage();
+        MimeMessageHelper helper = new MimeMessageHelper(
+                message,
+                MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED,
+                StandardCharsets.UTF_8.name()
+        );
+
+        String effectiveFrom = (smtpHost != null && smtpHost.contains("gmail.com")
+                && "noreply@chargebuddy.in".equalsIgnoreCase(fromEmail))
+                ? smtpUsername
+                : fromEmail;
+        String senderHeader = StringUtils.hasText(fromName) ? fromName + " <" + effectiveFrom + ">" : effectiveFrom;
+        helper.setFrom(senderHeader);
+        helper.setTo(toEmail);
+        helper.setSubject("⚡ " + otp + " is your ChargeBuddy Verification Code");
+
+        String displayName = StringUtils.hasText(recipientName) ? recipientName : "EV Community Member";
+        helper.setText(buildOtpPlainText(otp, displayName), buildOtpHtmlTemplate(otp, displayName));
+        return message;
+    }
+
+    private JavaMailSenderImpl createSmtpsFallbackSender() {
+        JavaMailSenderImpl sender = new JavaMailSenderImpl();
+        sender.setHost(smtpHost);
+        sender.setPort(465);
+        sender.setUsername(smtpUsername);
+        sender.setPassword(smtpPassword);
+        sender.setDefaultEncoding(StandardCharsets.UTF_8.name());
+
+        Properties props = sender.getJavaMailProperties();
+        props.put("mail.transport.protocol", "smtp");
+        props.put("mail.smtp.auth", "true");
+        props.put("mail.smtp.ssl.enable", "true");
+        props.put("mail.smtp.starttls.enable", "false");
+        props.put("mail.smtp.ssl.trust", "*");
+        props.put("mail.smtp.connectiontimeout", "15000");
+        props.put("mail.smtp.timeout", "15000");
+        props.put("mail.smtp.writetimeout", "15000");
+        return sender;
     }
 
     private String buildOtpHtmlTemplate(String otp, String name) {
