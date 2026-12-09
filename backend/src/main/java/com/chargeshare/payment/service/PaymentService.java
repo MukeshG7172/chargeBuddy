@@ -62,10 +62,10 @@ public class PaymentService {
     private final BookingRepository bookingRepository;
     private final UserRepository userRepository;
 
-    @Value("${app.razorpay.key-id:rzp_test_U16DZlrvkHw05A}")
+    @Value("${app.razorpay.key-id:}")
     private String razorpayKeyId;
 
-    @Value("${app.razorpay.key-secret:yjep2AMTlewlkGOwwIaATh9t}")
+    @Value("${app.razorpay.key-secret:}")
     private String razorpayKeySecret;
 
     /**

@@ -6,6 +6,11 @@ server:
     enabled: true
     min-response-size: 1024
     mime-types: application/json,text/plain,text/css,application/javascript
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
 
 spring:
   application:
@@ -17,9 +22,9 @@ spring:
       max-request-size: 10MB
 
   datasource:
-    url: ${DB_URL:jdbc:postgresql://aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require}
-    username: ${DB_USERNAME:postgres.hphhrowrhliywboetksw}
-    password: ${DB_PASSWORD:chargebuddydb@69}
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: ${HIKARI_MAX_POOL:10}
@@ -46,8 +51,8 @@ spring:
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USERNAME:chargebuddy}
-    password: ${RABBITMQ_PASSWORD:chargebuddy_pass}
+    username: ${RABBITMQ_USERNAME:}
+    password: ${RABBITMQ_PASSWORD:}
 
   data:
     redis:
@@ -83,20 +88,20 @@ spring:
           timeout: ${SMTP_TIMEOUT:15000}
           writetimeout: ${SMTP_WRITE_TIMEOUT:15000}
 
-# Custom Application Config
+# Custom Application Config (secrets must be supplied via environment variables or .env)
 app:
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
   jwt:
-    secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
-    expiration-ms: 86400000 # 24 Hours
+    secret: ${JWT_SECRET}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000} # 24 Hours
   mail:
     from: ${SMTP_FROM:noreply@chargebuddy.in}
     from-name: ${SMTP_FROM_NAME:ChargeBuddy}
     enabled: ${MAIL_ENABLED:true}
   razorpay:
-    key-id: ${RAZORPAY_KEY_ID:rzp_test_U16DZlrvkHw05A}
-    key-secret: ${RAZORPAY_KEY_SECRET:yjep2AMTlewlkGOwwIaATh9t}
+    key-id: ${RAZORPAY_KEY_ID:}
+    key-secret: ${RAZORPAY_KEY_SECRET:}
   cloudinary:
     cloud-name: ${CLOUDINARY_CLOUD_NAME:}
     api-key: ${CLOUDINARY_API_KEY:}
@@ -106,7 +111,7 @@ app:
 
 google:
   client:
-    id: ${GOOGLE_CLIENT_ID:4564526556-90nsg7bt5vf53pmr7g6gm8um5gcpsb7q.apps.googleusercontent.com}
-    secret: ${GOOGLE_CLIENT_SECRET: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}
+    id: ${GOOGLE_CLIENT_ID:}
+    secret: ${GOOGLE_CLIENT_SECRET:}
   redirect:
     uri: ${GOOGLE_REDIRECT_URI:http://localhost:3000/login/auth/google/callback}
