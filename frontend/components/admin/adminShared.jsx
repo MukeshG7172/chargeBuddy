@@ -205,11 +205,18 @@ export function EmptyState({ icon: Icon = Inbox, title = 'No records found', sub
   )
 }
 
-export function ModalShell({ open, title, subtitle, onClose, children, footer }) {
+const MODAL_WIDTHS = {
+  md: 'max-w-lg',
+  lg: 'max-w-2xl',
+  xl: 'max-w-4xl',
+}
+
+export function ModalShell({ open, title, subtitle, onClose, children, footer, size = 'md' }) {
   if (!open) return null
+  const widthClass = MODAL_WIDTHS[size] || MODAL_WIDTHS.md
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F11]/55 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-lg overflow-hidden rounded-[20px] border border-[#E6EFF8] bg-white shadow-[0_24px_60px_rgba(15,15,17,0.24)]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0F11]/55 p-3 backdrop-blur-xs sm:p-4">
+      <div className={`w-full ${widthClass} overflow-hidden rounded-[20px] border border-[#E6EFF8] bg-white shadow-[0_24px_60px_rgba(15,15,17,0.24)]`}>
         <div className="flex items-start justify-between gap-3 border-b border-[#E6EFF8] bg-[#F6FAFF]/70 px-5 py-4">
           <div>
             <h3 className="m-0 text-[17px] font-bold tracking-[-0.02em] text-[#141D23]">{title}</h3>

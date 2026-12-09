@@ -80,7 +80,7 @@ export default function AdminLayout({
 
   useEffect(() => {
     fetchQueues()
-  }, [fetchQueues, pathname])
+  }, [fetchQueues, pathname, toast])
 
   useEffect(() => {
     setMobileMenuOpen(false)

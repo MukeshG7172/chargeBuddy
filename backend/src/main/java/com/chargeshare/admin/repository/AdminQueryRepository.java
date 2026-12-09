@@ -68,7 +68,7 @@ public class AdminQueryRepository {
         }
 
         if (like != null) {
-            where.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q) ");
+            where.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q OR LOWER(COALESCE(hv.address, '')) LIKE :q OR EXISTS (SELECT 1 FROM chargers ch WHERE ch.\"hostId\" = u.id AND (LOWER(COALESCE(ch.address, '')) LIKE :q OR LOWER(COALESCE(ch.title, '')) LIKE :q))) ");
             params.addValue("q", like);
         }
 
@@ -76,24 +76,13 @@ public class AdminQueryRepository {
         MapSqlParameterSource countAllParams = new MapSqlParameterSource();
         StringBuilder countAllWhere = new StringBuilder(" WHERE u.role::text = 'HOST' ");
         if (like != null) {
-            countAllWhere.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q) ");
+            countAllWhere.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q OR LOWER(COALESCE(hv.address, '')) LIKE :q OR EXISTS (SELECT 1 FROM chargers ch WHERE ch.\"hostId\" = u.id AND (LOWER(COALESCE(ch.address, '')) LIKE :q OR LOWER(COALESCE(ch.title, '')) LIKE :q))) ");
             countAllParams.addValue("q", like);
         }
-        List<Map<String, Object>> tabRows = jdbc.queryForList(
-                "SELECT " + effectiveExpr + " AS eff_status, COUNT(*) AS cnt " +
-                "FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " +
-                countAllWhere + " GROUP BY " + effectiveExpr,
-                countAllParams
-        );
-        long pendingCount = 0, approvedCount = 0, rejectedCount = 0, allCount = 0;
-        for (Map<String, Object> tr : tabRows) {
-            String s = String.valueOf(tr.get("eff_status"));
-            long c = ((Number) tr.get("cnt")).longValue();
-            allCount += c;
-            if ("PENDING".equals(s) || "INFO_REQUESTED".equals(s)) pendingCount += c;
-            else if ("APPROVED".equals(s)) approvedCount += c;
-            else if ("REJECTED".equals(s)) rejectedCount += c;
-        }
+        Map<String, Long> countsMap = fetchVerificationStatusCounts(effectiveExpr, countAllWhere.toString(), countAllParams);
+        Map<String, Long> summaryCounts = (like == null)
+                ? countsMap
+                : fetchVerificationStatusCounts(effectiveExpr, " WHERE u.role::text = 'HOST' ", new MapSqlParameterSource());
 
         Long totalObj = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " + where,
@@ -104,7 +93,8 @@ public class AdminQueryRepository {
 
         if (total == 0) {
             return new PagedResult(List.of(), pagination, Map.of(
-                    "counts", Map.of("PENDING", pendingCount, "APPROVED", approvedCount, "REJECTED", rejectedCount, "ALL", allCount)
+                    "counts", countsMap,
+                    "summaryCounts", summaryCounts
             ));
         }
 
@@ -123,19 +113,25 @@ public class AdminQueryRepository {
         List<Map<String, Object>> rawRows = jdbc.queryForList(sql, params);
         List<String> hostIds = rawRows.stream().map(r -> String.valueOf(r.get("user_id"))).toList();
 
-        // Batch fetch charger count + primary address for just this page's hosts (<= 20)
-        Map<String, Integer> chargerCounts = new HashMap<>();
-        Map<String, String> primaryAddress = new HashMap<>();
+        // Batch fetch chargers for just this page's hosts (<= 20)
+        Map<String, List<Map<String, Object>>> chargersByHost = new HashMap<>();
         if (!hostIds.isEmpty()) {
-            List<Map<String, Object>> cStats = jdbc.queryForList(
-                    "SELECT \"hostId\" AS host_id, COUNT(*) AS cnt, MIN(address) AS addr " +
-                    "FROM chargers WHERE \"hostId\" IN (:hostIds) GROUP BY \"hostId\"",
+            List<Map<String, Object>> chargerRows = jdbc.queryForList(
+                    "SELECT id, \"hostId\" AS host_id, title, address, \"connectorType\"::text AS connector_type, " +
+                    "\"powerOutputKw\" AS power_kw, status::text AS status " +
+                    "FROM chargers WHERE \"hostId\" IN (:hostIds) ORDER BY \"createdAt\" DESC NULLS LAST, id ASC",
                     new MapSqlParameterSource("hostIds", hostIds)
             );
-            for (Map<String, Object> cs : cStats) {
-                String hid = String.valueOf(cs.get("host_id"));
-                chargerCounts.put(hid, ((Number) cs.get("cnt")).intValue());
-                if (cs.get("addr") != null) primaryAddress.put(hid, String.valueOf(cs.get("addr")));
+            for (Map<String, Object> cr : chargerRows) {
+                String hid = String.valueOf(cr.get("host_id"));
+                Map<String, Object> cm = new LinkedHashMap<>();
+                cm.put("id", cr.get("id"));
+                cm.put("title", cr.get("title"));
+                cm.put("address", cr.get("address"));
+                cm.put("connectorType", cr.get("connector_type") != null ? String.valueOf(cr.get("connector_type")) : "TYPE_2");
+                cm.put("powerOutputKw", cr.get("power_kw"));
+                cm.put("status", cr.get("status") != null ? String.valueOf(cr.get("status")) : "AVAILABLE");
+                chargersByHost.computeIfAbsent(hid, k -> new ArrayList<>()).add(cm);
             }
         }
 
@@ -146,12 +142,32 @@ public class AdminQueryRepository {
             String verifId = r.get("verif_id") != null
                     ? String.valueOf(r.get("verif_id"))
                     : "VER-" + uid.substring(0, Math.min(8, uid.length())).toUpperCase();
-            String chargerAddr = primaryAddress.getOrDefault(uid, "Residential address on file");
+            List<Map<String, Object>> hostChargers = chargersByHost.getOrDefault(uid, List.of());
+            String primaryChargerAddr = hostChargers.isEmpty() || hostChargers.get(0).get("address") == null
+                    ? null
+                    : String.valueOf(hostChargers.get(0).get("address"));
+            String hvAddress = r.get("address") != null ? String.valueOf(r.get("address")) : null;
+            String chargerLocation = StringUtils.hasText(primaryChargerAddr)
+                    ? primaryChargerAddr
+                    : (StringUtils.hasText(hvAddress) ? hvAddress : "Not listed yet");
+            String chargerAddr = StringUtils.hasText(primaryChargerAddr)
+                    ? primaryChargerAddr
+                    : "Residential address on file";
+
             LocalDateTime submittedAt = toLocalDateTime(r.get("submitted_at"));
             if (submittedAt == null) submittedAt = toLocalDateTime(r.get("user_created_at"));
             if (submittedAt == null) submittedAt = now;
             String effStatus = String.valueOf(r.get("effective_status"));
             long waitingHours = Math.max(0, ChronoUnit.HOURS.between(submittedAt, now));
+
+            String idType = r.get("id_type") != null ? String.valueOf(r.get("id_type")) : "Aadhaar / EB KYC";
+            String maskedIdNumber = r.get("masked_id_number") != null
+                    ? String.valueOf(r.get("masked_id_number"))
+                    : "•••• •••• " + Math.abs(uid.hashCode() % 9000 + 1000);
+            String ebConsumerNo = r.get("eb_consumer_no") != null ? String.valueOf(r.get("eb_consumer_no")) : "TNEB-VERIFIED-REF";
+            String resolvedAddress = StringUtils.hasText(hvAddress) ? hvAddress : chargerAddr;
+            String pincode = r.get("pincode") != null ? String.valueOf(r.get("pincode")) : "600001";
+            String chargerType = formatChargerTypeSummary(hostChargers);
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", verifId);
@@ -159,11 +175,11 @@ public class AdminQueryRepository {
             item.put("hostName", r.get("host_name"));
             item.put("hostEmail", r.get("host_email"));
             item.put("hostPhone", r.get("host_phone") != null ? r.get("host_phone") : "Not provided");
-            item.put("idType", r.get("id_type") != null ? r.get("id_type") : "Aadhaar / EB KYC");
-            item.put("maskedIdNumber", r.get("masked_id_number") != null ? r.get("masked_id_number") : "•••• •••• " + Math.abs(uid.hashCode() % 9000 + 1000));
-            item.put("ebConsumerNo", r.get("eb_consumer_no") != null ? r.get("eb_consumer_no") : "TNEB-VERIFIED-REF");
-            item.put("address", r.get("address") != null ? r.get("address") : chargerAddr);
-            item.put("pincode", r.get("pincode") != null ? r.get("pincode") : "600001");
+            item.put("idType", idType);
+            item.put("maskedIdNumber", maskedIdNumber);
+            item.put("ebConsumerNo", ebConsumerNo);
+            item.put("address", resolvedAddress);
+            item.put("pincode", pincode);
             item.put("status", effStatus);
             item.put("reviewNote", r.get("review_note"));
             item.put("submittedAt", submittedAt);
@@ -171,15 +187,123 @@ public class AdminQueryRepository {
             item.put("reviewedBy", r.get("reviewed_by"));
             item.put("waitingHours", waitingHours);
             item.put("isOverdue", "PENDING".equalsIgnoreCase(effStatus) && waitingHours >= 48);
-            item.put("chargersListedCount", chargerCounts.getOrDefault(uid, 0));
+            item.put("chargersListedCount", hostChargers.size());
             item.put("chargerAddress", chargerAddr);
+            item.put("chargerLocation", chargerLocation);
+            item.put("chargerType", chargerType);
+            item.put("primaryChargerTitle", hostChargers.isEmpty() ? null : hostChargers.get(0).get("title"));
+            item.put("primaryConnectorType", hostChargers.isEmpty() ? null : hostChargers.get(0).get("connectorType"));
+            item.put("primaryPowerOutputKw", hostChargers.isEmpty() ? null : hostChargers.get(0).get("powerOutputKw"));
+            item.put("chargers", hostChargers);
+            item.put("documents", buildVerificationDocuments(
+                    idType, maskedIdNumber, ebConsumerNo, resolvedAddress, pincode, effStatus, submittedAt, hostChargers.size(), chargerType
+            ));
             item.put("isVerifiedUser", Boolean.TRUE.equals(r.get("is_verified_user")));
             items.add(item);
         }
 
         return new PagedResult(items, pagination, Map.of(
-                "counts", Map.of("PENDING", pendingCount, "APPROVED", approvedCount, "REJECTED", rejectedCount, "ALL", allCount)
+                "counts", countsMap,
+                "summaryCounts", summaryCounts
         ));
+    }
+
+    private Map<String, Long> fetchVerificationStatusCounts(String effectiveExpr, String whereClause, MapSqlParameterSource params) {
+        List<Map<String, Object>> tabRows = jdbc.queryForList(
+                "SELECT " + effectiveExpr + " AS eff_status, COUNT(*) AS cnt " +
+                "FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " +
+                whereClause + " GROUP BY " + effectiveExpr,
+                params
+        );
+        long pendingCount = 0, approvedCount = 0, rejectedCount = 0, allCount = 0;
+        for (Map<String, Object> tr : tabRows) {
+            String s = String.valueOf(tr.get("eff_status"));
+            long c = ((Number) tr.get("cnt")).longValue();
+            allCount += c;
+            if ("PENDING".equals(s) || "INFO_REQUESTED".equals(s)) pendingCount += c;
+            else if ("APPROVED".equals(s)) approvedCount += c;
+            else if ("REJECTED".equals(s)) rejectedCount += c;
+        }
+        return Map.of("PENDING", pendingCount, "APPROVED", approvedCount, "REJECTED", rejectedCount, "ALL", allCount);
+    }
+
+    public static String formatConnectorLabel(String connectorType) {
+        if (!StringUtils.hasText(connectorType)) return "Charger";
+        return switch (connectorType.trim().toUpperCase()) {
+            case "TYPE_2" -> "Type 2 AC";
+            case "CCS_2" -> "CCS2 DC";
+            case "CHADEMO" -> "CHAdeMO";
+            case "BHARAT_AC001" -> "Bharat AC001";
+            case "THREE_PIN" -> "3-Pin Socket";
+            default -> connectorType.replace('_', ' ');
+        };
+    }
+
+    public static String formatChargerTypeSummary(List<Map<String, Object>> chargers) {
+        if (chargers == null || chargers.isEmpty()) return "No charger listed";
+        List<String> labels = new ArrayList<>();
+        for (Map<String, Object> c : chargers) {
+            String label = formatConnectorLabel(c.get("connectorType") != null ? String.valueOf(c.get("connectorType")) : null);
+            Object kw = c.get("powerOutputKw");
+            String full = kw != null ? label + " (" + kw + " kW)" : label;
+            if (!labels.contains(full)) labels.add(full);
+        }
+        return labels.size() <= 2 ? String.join(" • ", labels) : labels.get(0) + " +" + (labels.size() - 1) + " more";
+    }
+
+    public static List<Map<String, Object>> buildVerificationDocuments(
+            String idType,
+            String maskedIdNumber,
+            String ebConsumerNo,
+            String address,
+            String pincode,
+            String verificationStatus,
+            LocalDateTime submittedAt,
+            int chargersCount,
+            String chargerType
+    ) {
+        String norm = verificationStatus != null ? verificationStatus.toUpperCase() : "PENDING";
+        String docStatus = switch (norm) {
+            case "APPROVED" -> "VERIFIED";
+            case "REJECTED" -> "REJECTED";
+            case "INFO_REQUESTED" -> "INFO_REQUESTED";
+            default -> "PENDING";
+        };
+        String fullAddress = StringUtils.hasText(pincode) && StringUtils.hasText(address) && !address.contains(pincode)
+                ? address + " — " + pincode
+                : address;
+
+        Map<String, Object> govId = new LinkedHashMap<>();
+        govId.put("key", "GOVERNMENT_ID");
+        govId.put("label", "Government Photo ID");
+        govId.put("documentType", idType);
+        govId.put("referenceNumber", maskedIdNumber);
+        govId.put("status", docStatus);
+        govId.put("submittedAt", submittedAt);
+        govId.put("requiresAuditReveal", true);
+        govId.put("summary", "Host KYC identity proof on file");
+
+        Map<String, Object> ebBill = new LinkedHashMap<>();
+        ebBill.put("key", "EB_UTILITY_BILL");
+        ebBill.put("label", "Electricity Board (EB) Utility Bill");
+        ebBill.put("documentType", "EB Consumer Connection");
+        ebBill.put("referenceNumber", ebConsumerNo);
+        ebBill.put("status", docStatus);
+        ebBill.put("submittedAt", submittedAt);
+        ebBill.put("requiresAuditReveal", false);
+        ebBill.put("summary", "Sanctioned load & tariff category check");
+
+        Map<String, Object> premises = new LinkedHashMap<>();
+        premises.put("key", "STATION_PREMISES");
+        premises.put("label", "Charger Installation & Address Proof");
+        premises.put("documentType", chargersCount > 0 ? chargerType : "Residential Service Address");
+        premises.put("referenceNumber", fullAddress);
+        premises.put("status", docStatus);
+        premises.put("submittedAt", submittedAt);
+        premises.put("requiresAuditReveal", false);
+        premises.put("summary", chargersCount > 0 ? chargersCount + " registered station(s) linked" : "Awaiting station listing");
+
+        return List.of(govId, ebBill, premises);
     }
 
     // ──────────────────────────────────────────────────────────────────────────

@@ -244,17 +244,26 @@ public class AdminService {
                 ? existingHv.getId()
                 : "VER-" + host.getId().substring(0, Math.min(8, host.getId().length())).toUpperCase();
 
+        String chargerLocation = hostChargers.isEmpty()
+                ? (existingHv != null && StringUtils.hasText(existingHv.getAddress()) ? existingHv.getAddress() : "Not listed yet")
+                : chargerAddr;
+        String idType = existingHv != null && existingHv.getIdType() != null ? existingHv.getIdType() : "Aadhaar / EB KYC";
+        String maskedIdNumber = existingHv != null && existingHv.getMaskedIdNumber() != null ? existingHv.getMaskedIdNumber() : "•••• •••• " + Math.abs(host.getId().hashCode() % 9000 + 1000);
+        String ebConsumerNo = existingHv != null && existingHv.getEbConsumerNo() != null ? existingHv.getEbConsumerNo() : "TNEB-VERIFIED-REF";
+        String resolvedAddress = existingHv != null && existingHv.getAddress() != null ? existingHv.getAddress() : chargerAddr;
+        String pincode = existingHv != null && existingHv.getPincode() != null ? existingHv.getPincode() : "600001";
+
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("id", verifId);
         resp.put("userId", host.getId());
         resp.put("hostName", host.getFullName());
         resp.put("hostEmail", host.getEmail());
         resp.put("hostPhone", host.getPhoneNumber() != null ? host.getPhoneNumber() : "Not provided");
-        resp.put("idType", existingHv != null && existingHv.getIdType() != null ? existingHv.getIdType() : "Aadhaar / EB KYC");
-        resp.put("maskedIdNumber", existingHv != null && existingHv.getMaskedIdNumber() != null ? existingHv.getMaskedIdNumber() : "•••• •••• " + Math.abs(host.getId().hashCode() % 9000 + 1000));
-        resp.put("ebConsumerNo", existingHv != null && existingHv.getEbConsumerNo() != null ? existingHv.getEbConsumerNo() : "TNEB-VERIFIED-REF");
-        resp.put("address", existingHv != null && existingHv.getAddress() != null ? existingHv.getAddress() : chargerAddr);
-        resp.put("pincode", existingHv != null && existingHv.getPincode() != null ? existingHv.getPincode() : "600001");
+        resp.put("idType", idType);
+        resp.put("maskedIdNumber", maskedIdNumber);
+        resp.put("ebConsumerNo", ebConsumerNo);
+        resp.put("address", resolvedAddress);
+        resp.put("pincode", pincode);
         resp.put("status", effStatus);
         resp.put("reviewNote", existingHv != null ? existingHv.getReviewNote() : null);
         resp.put("submittedAt", submittedAt);
@@ -264,6 +273,7 @@ public class AdminService {
         resp.put("isOverdue", "PENDING".equalsIgnoreCase(effStatus) && waitingHours >= 48);
         resp.put("chargersListedCount", hostChargers.size());
         resp.put("chargerAddress", chargerAddr);
+        resp.put("chargerLocation", chargerLocation);
         resp.put("isVerifiedUser", Boolean.TRUE.equals(host.getIsVerified()));
 
         List<Map<String, Object>> chargers = hostChargers.stream().map(c -> {
@@ -276,6 +286,12 @@ public class AdminService {
             cm.put("status", c.getStatus() != null ? c.getStatus().name() : "AVAILABLE");
             return cm;
         }).toList();
+
+        String chargerType = AdminQueryRepository.formatChargerTypeSummary(chargers);
+        resp.put("chargerType", chargerType);
+        resp.put("documents", AdminQueryRepository.buildVerificationDocuments(
+                idType, maskedIdNumber, ebConsumerNo, resolvedAddress, pincode, effStatus, submittedAt, chargers.size(), chargerType
+        ));
 
         String uid = host.getId();
         String hName = host.getFullName();
