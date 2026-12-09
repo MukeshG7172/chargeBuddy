@@ -129,6 +129,13 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteText, setDeleteText] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+
+  const openDeleteModal = () => {
+    setDeleteText('')
+    setDeleteError('')
+    setDeleteOpen(true)
+  }
 
   useEffect(() => {
     if (!charger) return
@@ -254,12 +261,15 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
   const handleDelete = async () => {
     if (!form || deleteText !== form.title) return
     setDeleting(true)
+    setDeleteError('')
     try {
       await deleteCharger(chargerId)
       onShowToast?.(`Charger "${form.title}" deleted.`, 'success')
       router.push('/host/chargers')
     } catch (err) {
-      onShowToast?.(err?.message || 'Could not delete charger.', 'error')
+      const msg = err?.message || 'Could not delete charger.'
+      setDeleteError(msg)
+      onShowToast?.(msg, 'error')
       setDeleting(false)
     }
   }
@@ -333,6 +343,10 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
         <button type="button" disabled={!isDirty || saving} onClick={handleSave} className={primaryButton}>
           {saving && <Spinner />}
           Save changes
+        </button>
+        <button type="button" disabled={saving || deleting} onClick={openDeleteModal} className={dangerButton}>
+          <Trash2 size={15} aria-hidden="true" />
+          Delete charger
         </button>
       </PageHeader>
 
@@ -759,10 +773,7 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setDeleteText('')
-                    setDeleteOpen(true)
-                  }}
+                  onClick={openDeleteModal}
                   className={dangerButton}
                 >
                   <Trash2 size={15} aria-hidden="true" />
@@ -803,6 +814,11 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
               onChange={(e) => setDeleteText(e.target.value)}
               placeholder={form.title}
             />
+            {deleteError && (
+              <p role="alert" className="rounded-xl border border-solid border-[#E53935]/30 bg-[#E53935]/8 px-3.5 py-2.5 text-[13px] text-[#C62828]">
+                {deleteError}
+              </p>
+            )}
             <div className="flex flex-col gap-2.5">
               <button
                 type="button"

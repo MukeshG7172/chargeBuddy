@@ -1,5 +1,7 @@
 package com.chargeshare.charger.service;
 
+import com.chargeshare.booking.entity.Booking;
+import com.chargeshare.booking.entity.BookingStatus;
 import com.chargeshare.booking.repository.BookingRepository;
 import com.chargeshare.charger.dto.*;
 import com.chargeshare.charger.entity.AvailabilitySlot;
@@ -27,6 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
@@ -389,6 +392,27 @@ public class ChargerService {
 
         if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the host who created this charger can delete it");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        List<Booking> chargerBookings = bookingRepository.findByChargerId(chargerId);
+        boolean hasActiveOrUpcoming = chargerBookings != null && chargerBookings.stream().anyMatch(booking -> {
+            BookingStatus bookingStatus = booking.getStatus();
+            if (bookingStatus == BookingStatus.IN_PROGRESS) {
+                return true;
+            }
+            if (bookingStatus == BookingStatus.PENDING
+                    || bookingStatus == BookingStatus.CONFIRMED
+                    || bookingStatus == BookingStatus.RESCHEDULED) {
+                return booking.getEndTime() == null || booking.getEndTime().isAfter(now);
+            }
+            return false;
+        });
+        if (hasActiveOrUpcoming) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Cannot delete charger while active or upcoming bookings exist. Set status to Offline instead."
+            );
         }
 
         chargerRepository.delete(charger);
