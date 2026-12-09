@@ -29,6 +29,7 @@ class AuthServiceUnitTest {
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private JwtTokenProvider tokenProvider;
     @Mock private TokenBlacklistService blacklistService;
+    @Mock private VerificationService verificationService;
 
     private AuthService authService;
 
@@ -39,7 +40,8 @@ class AuthServiceUnitTest {
                 vehicleRepository,
                 passwordEncoder,
                 tokenProvider,
-                blacklistService
+                blacklistService,
+                verificationService
         );
     }
 

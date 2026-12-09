@@ -166,7 +166,7 @@ public class ChargerService {
                 userRepository.save(host);
             } else {
                 throw new ApiException(HttpStatus.FORBIDDEN,
-                        "Account verification required: Host account must have verified Email and Phone Number before registering a charging station.");
+                        "Account verification required: Host account must verify their email address before registering a charging station.");
             }
         }
 

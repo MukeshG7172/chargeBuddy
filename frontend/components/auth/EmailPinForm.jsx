@@ -22,6 +22,7 @@ export default function EmailPinForm({
   onForgotClick,
   rememberMe = true,
   onRememberChange,
+  errors = {},
 }) {
   const [showPassword, setShowPassword] = useState(false)
 
@@ -37,14 +38,21 @@ export default function EmailPinForm({
           <input
             id="cb-email-input"
             type="email"
-            className="cb-text-input has-icon"
+            className={`cb-text-input has-icon${errors.email ? ' is-invalid' : ''}`}
             value={email}
             onChange={(e) => onEmailChange(e.target.value)}
             placeholder="name@example.com"
             autoComplete="email"
+            aria-invalid={Boolean(errors.email)}
+            aria-describedby={errors.email ? 'cb-email-error' : undefined}
             required
           />
         </div>
+        {errors.email && (
+          <p id="cb-email-error" role="alert" className="cb-field-error">
+            {errors.email}
+          </p>
+        )}
       </div>
 
       {/* Password / PIN field */}
@@ -66,11 +74,14 @@ export default function EmailPinForm({
           <input
             id="cb-password-input"
             type={showPassword ? 'text' : 'password'}
-            className="cb-text-input has-icon has-toggle"
+            className={`cb-text-input has-icon has-toggle${errors.password ? ' is-invalid' : ''}`}
             value={password}
             onChange={(e) => onPasswordChange(e.target.value)}
-            placeholder="Enter your password or PIN"
+            placeholder="Enter your password or 6-digit PIN"
             autoComplete="current-password"
+            maxLength={128}
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={errors.password ? 'cb-password-error' : undefined}
             required
           />
           <button
@@ -83,6 +94,11 @@ export default function EmailPinForm({
             {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
           </button>
         </div>
+        {errors.password && (
+          <p id="cb-password-error" role="alert" className="cb-field-error">
+            {errors.password}
+          </p>
+        )}
       </div>
 
       {/* Keep me signed in */}

@@ -104,18 +104,14 @@ class AccountVerificationIntegrationTest {
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatus(), "Unverified host must receive 403 Forbidden");
         assertTrue(ex.getMessage().contains("verification required"), "Error message must state verification required");
 
-        // 2. Perform Dual Verification (Email + Phone)
-        VerifyOtpRequestDTO verifyReq = VerifyOtpRequestDTO.builder()
-                .email(testEmail)
-                .phoneNumber("+919876543210")
-                .emailOtp("482917")
-                .phoneOtp("482917")
-                .build();
+        // 2. Perform Email OTP Verification
+        VerificationStatusResponseDTO sendRes = verificationService.sendEmailOtp(testEmail, authRes.getUser().getId());
+        assertNotNull(sendRes.getEmailOtpPreview());
 
-        VerificationStatusResponseDTO verRes = verificationService.verifyBoth(verifyReq, authRes.getUser().getId());
+        VerificationStatusResponseDTO verRes = verificationService.verifyEmail(
+                testEmail, sendRes.getEmailOtpPreview(), authRes.getUser().getId());
         assertTrue(verRes.getIsVerified(), "Host must now be fully verified");
         assertTrue(verRes.getEmailVerified(), "Email must be verified");
-        assertTrue(verRes.getPhoneVerified(), "Phone must be verified");
 
         // 3. Register charger now -> MUST SUCCEED
         ChargerResponseDTO created = chargerService.registerCharger(chargerReq, testEmail);
@@ -174,15 +170,10 @@ class AccountVerificationIntegrationTest {
         // B. Verify Email with wrong OTP -> Fail
         assertThrows(ApiException.class, () -> verificationService.verifyEmail(testEmail, "000000", authRes.getUser().getId()));
 
-        // C. Verify Email with correct OTP
+        // C. Verify Email with correct OTP -> immediately unlocks driver account
         VerificationStatusResponseDTO emailVerifiedRes = verificationService.verifyEmail(testEmail, emailOtpRes.getEmailOtpPreview(), authRes.getUser().getId());
         assertTrue(emailVerifiedRes.getEmailVerified());
-        assertFalse(emailVerifiedRes.getIsVerified(), "Still not fully verified because phone is pending");
-
-        // D. Send Phone OTP & Verify Phone with test PIN 482917
-        VerificationStatusResponseDTO phoneVerifiedRes = verificationService.verifyPhone("+919123456789", "482917", authRes.getUser().getId());
-        assertTrue(phoneVerifiedRes.getPhoneVerified());
-        assertTrue(phoneVerifiedRes.getIsVerified(), "Driver must now be fully verified because both email and phone are confirmed!");
+        assertTrue(emailVerifiedRes.getIsVerified(), "Driver must now be verified via email OTP alone!");
 
         // 3. User in database should now be isVerified == true
         User updated = userRepository.findById(authRes.getUser().getId()).orElseThrow();
@@ -222,22 +213,19 @@ class AccountVerificationIntegrationTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.isVerified").value(false));
 
-        // 3. Verify Both via API
-        VerifyOtpRequestDTO verifyBothReq = VerifyOtpRequestDTO.builder()
+        // 3. Verify Email via API
+        VerifyOtpRequestDTO verifyEmailReq = VerifyOtpRequestDTO.builder()
                 .email(testEmail)
-                .phoneNumber("+919988776655")
                 .emailOtp("482917")
-                .phoneOtp("482917")
                 .build();
 
-        mockMvc.perform(post("/api/v1/verification/verify-both")
+        mockMvc.perform(post("/api/v1/verification/verify-email")
                         .header("Authorization", "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(verifyBothReq)))
+                        .content(objectMapper.writeValueAsString(verifyEmailReq)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.isVerified").value(true))
-                .andExpect(jsonPath("$.data.emailVerified").value(true))
-                .andExpect(jsonPath("$.data.phoneVerified").value(true));
+                .andExpect(jsonPath("$.data.emailVerified").value(true));
     }
 }

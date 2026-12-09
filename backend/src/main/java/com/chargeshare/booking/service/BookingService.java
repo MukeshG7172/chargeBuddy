@@ -65,7 +65,7 @@ public class BookingService {
 
         if (Boolean.FALSE.equals(driver.getIsVerified())) {
             throw new ApiException(HttpStatus.FORBIDDEN,
-                    "Account verification required: Driver account must have verified Email and Phone Number before booking a charging session.");
+                    "Account verification required: Driver account must verify their email address before booking a charging session.");
         }
 
         // 2. Time boundary validation

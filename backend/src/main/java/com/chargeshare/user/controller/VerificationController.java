@@ -37,16 +37,6 @@ public class VerificationController {
         return ResponseEntity.ok(ApiResponse.ok(res, "Email OTP dispatched successfully"));
     }
 
-    @PostMapping("/send-phone-otp")
-    public ResponseEntity<ApiResponse<VerificationStatusResponseDTO>> sendPhoneOtp(
-            @RequestBody(required = false) SendOtpRequestDTO request,
-            @AuthenticationPrincipal UserPrincipal principal) {
-        String phone = request != null ? request.getPhoneNumber() : null;
-        String userId = principal != null ? principal.getId() : null;
-        VerificationStatusResponseDTO res = verificationService.sendPhoneOtp(phone, userId);
-        return ResponseEntity.ok(ApiResponse.ok(res, "SMS OTP dispatched successfully"));
-    }
-
     @PostMapping("/verify-email")
     public ResponseEntity<ApiResponse<VerificationStatusResponseDTO>> verifyEmail(
             @RequestBody VerifyOtpRequestDTO request,
@@ -56,26 +46,6 @@ public class VerificationController {
         String userId = principal != null ? principal.getId() : null;
         VerificationStatusResponseDTO res = verificationService.verifyEmail(email, otp, userId);
         return ResponseEntity.ok(ApiResponse.ok(res, "Email verified successfully"));
-    }
-
-    @PostMapping("/verify-phone")
-    public ResponseEntity<ApiResponse<VerificationStatusResponseDTO>> verifyPhone(
-            @RequestBody VerifyOtpRequestDTO request,
-            @AuthenticationPrincipal UserPrincipal principal) {
-        String phone = request != null ? request.getPhoneNumber() : null;
-        String otp = request != null ? request.getPhoneOtp() : null;
-        String userId = principal != null ? principal.getId() : null;
-        VerificationStatusResponseDTO res = verificationService.verifyPhone(phone, otp, userId);
-        return ResponseEntity.ok(ApiResponse.ok(res, "Phone number verified successfully"));
-    }
-
-    @PostMapping("/verify-both")
-    public ResponseEntity<ApiResponse<VerificationStatusResponseDTO>> verifyBoth(
-            @RequestBody VerifyOtpRequestDTO request,
-            @AuthenticationPrincipal UserPrincipal principal) {
-        String userId = principal != null ? principal.getId() : null;
-        VerificationStatusResponseDTO res = verificationService.verifyBoth(request, userId);
-        return ResponseEntity.ok(ApiResponse.ok(res, "Account verification completed"));
     }
 
     @GetMapping("/status")
