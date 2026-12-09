@@ -35,9 +35,9 @@ import {
   CONNECTORS,
   EVERY_DAY,
   POWER_PRESETS,
-  RATE_LIMITS,
   buildPayload,
   formFromCharger,
+  getRateLimits,
   validateHardwareStep,
 } from '@/components/host/charger-setup/setupRules'
 import { getDeviceLocation } from '@/components/driver/trip/geocode'
@@ -129,6 +129,13 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteText, setDeleteText] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+
+  const openDeleteModal = () => {
+    setDeleteText('')
+    setDeleteError('')
+    setDeleteOpen(true)
+  }
 
   useEffect(() => {
     if (!charger) return
@@ -254,12 +261,15 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
   const handleDelete = async () => {
     if (!form || deleteText !== form.title) return
     setDeleting(true)
+    setDeleteError('')
     try {
       await deleteCharger(chargerId)
       onShowToast?.(`Charger "${form.title}" deleted.`, 'success')
       router.push('/host/chargers')
     } catch (err) {
-      onShowToast?.(err?.message || 'Could not delete charger.', 'error')
+      const msg = err?.message || 'Could not delete charger.'
+      setDeleteError(msg)
+      onShowToast?.(msg, 'error')
       setDeleting(false)
     }
   }
@@ -291,7 +301,7 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
   if (!charger || !form) return null
 
   const badge = STATUS_BADGE[charger.status] || { tone: 'slate', label: charger.status || 'Unknown' }
-  const rate = RATE_LIMITS[form.pricingModel] || RATE_LIMITS.PER_KWH
+  const rate = getRateLimits(form.pricingModel, form.connectorType)
 
   return (
     <>
@@ -333,6 +343,10 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
         <button type="button" disabled={!isDirty || saving} onClick={handleSave} className={primaryButton}>
           {saving && <Spinner />}
           Save changes
+        </button>
+        <button type="button" disabled={saving || deleting} onClick={openDeleteModal} className={dangerButton}>
+          <Trash2 size={15} aria-hidden="true" />
+          Delete charger
         </button>
       </PageHeader>
 
@@ -487,17 +501,22 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field label={`Primary base rate (₹ ${rate.unit})`} error={errors.baseRate}>
-                <input
-                  type="number"
-                  step={rate.step}
-                  min={rate.min}
-                  max={rate.max}
-                  className={cx(field, 'cb-num')}
-                  value={form.baseRate}
-                  onChange={(e) => setField('baseRate', e.target.value)}
-                />
-              </Field>
+              <div className="flex flex-col gap-1.5">
+                <Field label={`Primary base rate (₹ ${rate.unit})`} error={errors.baseRate}>
+                  <input
+                    type="number"
+                    step={rate.step}
+                    min={rate.min}
+                    max={rate.max}
+                    className={cx(field, 'cb-num')}
+                    value={form.baseRate}
+                    onChange={(e) => setField('baseRate', e.target.value)}
+                  />
+                </Field>
+                <p className="text-[12px] text-[#6B7280]">
+                  Govt. permitted range (MoP / TNERC): ₹{rate.min} – ₹{rate.max} {rate.unit}
+                </p>
+              </div>
               {form.pricingModel === 'PER_KWH' && (
                 <Field label="Optional idle/hourly parking rate (₹ / hour)">
                   <input
@@ -754,10 +773,7 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setDeleteText('')
-                    setDeleteOpen(true)
-                  }}
+                  onClick={openDeleteModal}
                   className={dangerButton}
                 >
                   <Trash2 size={15} aria-hidden="true" />
@@ -798,6 +814,11 @@ export default function HostChargerSettingsPage({ chargerId, onShowToast }) {
               onChange={(e) => setDeleteText(e.target.value)}
               placeholder={form.title}
             />
+            {deleteError && (
+              <p role="alert" className="rounded-xl border border-solid border-[#E53935]/30 bg-[#E53935]/8 px-3.5 py-2.5 text-[13px] text-[#C62828]">
+                {deleteError}
+              </p>
+            )}
             <div className="flex flex-col gap-2.5">
               <button
                 type="button"

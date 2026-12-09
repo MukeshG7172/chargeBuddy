@@ -52,7 +52,7 @@ export default function AdminView() {
       return <AdminVerificationDetailPage verificationId={subId} onShowToast={handleShowToast} />
     }
     if (subSection === 'verifications') {
-      return <AdminVerificationsPage />
+      return <AdminVerificationsPage onShowToast={handleShowToast} />
     }
 
     // 2. Users

@@ -162,7 +162,8 @@ export default function TripPlannerView() {
   }
 
   const vehicle = VEHICLES.find((v) => v.id === form.vehicleId) || VEHICLES[0]
-  const plan = trip.route ? planStops(trip.route, { ...form, vehicle }) : null
+  const isNoRoute = trip.route?.routeSource === 'NO_ROUTE'
+  const plan = trip.route && !isNoRoute ? planStops(trip.route, { ...form, vehicle }) : null
   const stops = plan?.stops || []
   const { results, retry, reset: resetChargers } = useStopChargers(stops)
 
@@ -288,10 +289,40 @@ export default function TripPlannerView() {
         startSocPercent: form.startSoc,
         minSafetySocPercent: RESERVE_SOC,
       })
+      if (route?.routeSource === 'NO_ROUTE') {
+        if (id === request.current) {
+          setTrip({
+            route: { ...route, itinerary: [], routeGeometry: [], navigationSteps: [], totalDistanceKm: 0 },
+            ends: { origin, destination },
+            loading: false,
+            error: null,
+          })
+        }
+        return
+      }
       if (!route?.itinerary?.length || !(route.totalDistanceKm > 0)) throw new Error('No route was returned.')
       if (route.routeSource !== 'OSRM' || !Array.isArray(route.routeGeometry) || route.routeGeometry.length < 2) {
         const directOsrm = await fetchOsrmRoute(origin, destination)
-        if (directOsrm) {
+        if (directOsrm?.routeSource === 'NO_ROUTE') {
+          if (id === request.current) {
+            setTrip({
+              route: {
+                ...route,
+                routeSource: 'NO_ROUTE',
+                routeNotice: directOsrm.routeNotice,
+                itinerary: [],
+                routeGeometry: [],
+                navigationSteps: [],
+                totalDistanceKm: 0,
+              },
+              ends: { origin, destination },
+              loading: false,
+              error: null,
+            })
+          }
+          return
+        }
+        if (directOsrm?.routeSource === 'OSRM') {
           route = mergeOsrmIntoRoute(route, directOsrm)
         }
       }
@@ -365,18 +396,42 @@ export default function TripPlannerView() {
     setTrip({ route: null, ends: null, loading: false, error: null })
   }
 
-  const path = resolveRoutePath(trip.route)
+  const anyStopLoading = stops.some((stop) => !results[stopKey(stop)] || results[stopKey(stop)].loading)
+  const allStopsChecked = stops.length > 0 && !anyStopLoading
+  const verifiedStops = stops.filter((stop) => Boolean(results[stopKey(stop)]?.charger))
+  const noCheckpointStops = stops.filter((stop) => {
+    const res = results[stopKey(stop)]
+    return res && !res.loading && !res.error && !res.charger
+  })
+  const hasNoCheckpointRecommendation =
+    stops.length > 0 && allStopsChecked && verifiedStops.length === 0 && noCheckpointStops.length === stops.length
+
+  const directArrivalSoc = plan
+    ? form.startSoc - plan.totalKm * (vehicle.consumption / (vehicle.capacity * 10))
+    : null
+  const canReachWithoutCharge = directArrivalSoc != null && directArrivalSoc >= RESERVE_SOC
+  const impossibleWithoutCharge =
+    Boolean(plan) &&
+    (!plan.reachable || (!canReachWithoutCharge && allStopsChecked && verifiedStops.length === 0))
+  const noRouteAvailable = isNoRoute || impossibleWithoutCharge
+
+  const path = noRouteAvailable ? [] : resolveRoutePath(trip.route)
   const mapEnds = trip.ends || {
     origin: coords.origin || null,
     destination: coords.destination || null,
   }
 
-  const mapStops = stops.map((stop, index) => ({
-    lat: stop.waypoint.latitude,
-    lng: stop.waypoint.longitude,
-    label: `⚡ Stop ${index + 1}: ${Math.round(stop.km)} km`,
-    detail: `${placeName(stop.waypoint)} · ${stop.arriveSoc}% → ${stop.departSoc}%`,
-  }))
+  const mapStops = noRouteAvailable
+    ? []
+    : verifiedStops.map((stop, index) => {
+        const charger = results[stopKey(stop)]?.charger
+        return {
+          lat: charger?.latitude ?? stop.waypoint.latitude,
+          lng: charger?.longitude ?? stop.waypoint.longitude,
+          label: `⚡ Stop ${index + 1}: ${charger?.title || Math.round(stop.km) + ' km'}`,
+          detail: `${charger?.city || placeName(stop.waypoint)} · ${stop.arriveSoc}% → ${stop.departSoc}%`,
+        }
+      })
 
   const mockChargers =
     path.length > 1
@@ -390,7 +445,7 @@ export default function TripPlannerView() {
         ? driveMinutes(plan.totalKm)
         : 0
 
-  const chargeTotalMinutes = stops.reduce((sum, stop) => {
+  const chargeTotalMinutes = verifiedStops.reduce((sum, stop) => {
     const power = results[stopKey(stop)]?.charger?.powerOutputKw || stop.waypoint.powerOutputKw
     return sum + chargeMinutes(stop.arriveSoc, stop.departSoc, vehicle.capacity, power)
   }, 0)
@@ -409,12 +464,15 @@ export default function TripPlannerView() {
       destination: `${destPt.lat},${destPt.lng}`,
       travelmode: 'driving',
     })
-    if (stops.length > 0) {
+    if (verifiedStops.length > 0) {
       params.set(
         'waypoints',
-        stops
+        verifiedStops
           .slice(0, 8)
-          .map((s) => `${s.waypoint.latitude},${s.waypoint.longitude}`)
+          .map((s) => {
+            const ch = results[stopKey(s)]?.charger
+            return `${ch?.latitude ?? s.waypoint.latitude},${ch?.longitude ?? s.waypoint.longitude}`
+          })
           .join('|')
       )
     }
@@ -440,17 +498,20 @@ export default function TripPlannerView() {
     return navSteps[0]
   })()
 
-  const navBanner = plan
-    ? {
+  const navBanner =
+    plan && !noRouteAvailable
+      ? {
         instruction:
           activeNavStep?.instruction ||
           `Head toward ${mapEnds.destination?.name || 'destination'}`,
         distanceText: `${Number(plan.totalKm).toFixed(1)} km`,
         etaText: `${formatDuration(baseDriveMinutes)} drive`,
         stopText:
-          stops.length > 0
-            ? `Next stop: ${Math.round(stops[0].km)} km`
-            : 'Direct route',
+          verifiedStops.length > 0
+            ? `Next stop: ${Math.round(verifiedStops[0].km)} km`
+            : hasNoCheckpointRecommendation
+              ? 'No stop recommendation'
+              : 'Direct route',
       }
     : null
 
@@ -467,6 +528,19 @@ export default function TripPlannerView() {
     routePanel = <Skeleton rows={2} className="h-32" />
   } else if (trip.error) {
     routePanel = <ErrorState title="Could not plan this trip" error={trip.error} onRetry={calculate} />
+  } else if (noRouteAvailable) {
+    routePanel = (
+      <EmptyState
+        icon={Route}
+        title="No route found"
+        description={
+          isNoRoute
+            ? trip.route?.routeNotice ||
+              'No drivable road route was found between the selected points, so no stop recommendation can be made.'
+            : `Impossible to route from ${mapEnds.origin?.name || 'source'} to ${mapEnds.destination?.name || 'destination'} without charging${stranded || ' — no charging checkpoints are available within safe range'}. No stop recommendation.`
+        }
+      />
+    )
   } else if (!plan) {
     routePanel = (
       <EmptyState
@@ -476,12 +550,19 @@ export default function TripPlannerView() {
       />
     )
   } else {
+    const recommendedStopsLabel = hasNoCheckpointRecommendation
+      ? 'No Stop Recommendation'
+      : verifiedStops.length > 0
+        ? `${verifiedStops.length} ${verifiedStops.length === 1 ? 'Stop' : 'Stops'} Needed`
+        : stops.length === 0
+          ? 'No Stop Needed'
+          : 'Checking Checkpoints…'
+
     routePanel = (
       <section aria-live="polite" className="flex min-w-0 flex-col gap-4 rounded-[20px] bg-[#ECF5FE] p-4 sm:p-7">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-[19px] font-bold">
-            Recommended Route ({stops.length === 0 ? 'No Stop' : `${stops.length} ${stops.length === 1 ? 'Stop' : 'Stops'}`}{' '}
-            Needed)
+            Recommended Route ({recommendedStopsLabel})
           </h2>
           <p className="text-[13px] text-[#4B5563]">
             Total Distance: <span className="cb-num">{Number(plan.totalKm).toFixed(1)} km</span> • Drive:{' '}
@@ -526,7 +607,11 @@ export default function TripPlannerView() {
         {!plan.reachable ? (
           <p role="alert" className="rounded-[12px] bg-[#E53935]/10 p-3 text-[13px] text-[#C62828]">
             You cannot finish this trip with at least {RESERVE_SOC}% to spare. Charge more before you leave.
-            {stops.length === 0 && stranded}
+            {stops.length === 0 && (
+              <>
+                {stranded} No stop recommendation available.
+              </>
+            )}
           </p>
         ) : (
           <p className={cx('text-[13px]', plan.meetsTarget ? 'text-[#00692C]' : 'text-[#8A5A00]')}>
@@ -535,19 +620,30 @@ export default function TripPlannerView() {
           </p>
         )}
 
-        {stops.length > 0 && (
+        {hasNoCheckpointRecommendation && (
+          <p role="status" className="rounded-[12px] bg-[#FEF3C7] p-3 text-[13px] font-medium text-[#92400E]">
+            No stop recommendation — no real charging checkpoints were found near the planned route points.
+          </p>
+        )}
+
+        {stops.length > 0 && !hasNoCheckpointRecommendation && (
           <ol className="m-0 flex list-none flex-col gap-3 p-0">
-            {stops.map((stop, index) => (
-              <StopCard
-                key={stopKey(stop)}
-                number={index + 1}
-                stop={stop}
-                place={placeName(stop.waypoint)}
-                result={results[stopKey(stop)]}
-                capacity={vehicle.capacity}
-                onRetry={() => retry(stopKey(stop))}
-              />
-            ))}
+            {stops
+              .filter((stop) => {
+                const res = results[stopKey(stop)]
+                return !res || res.loading || res.error || res.charger
+              })
+              .map((stop, index) => (
+                <StopCard
+                  key={stopKey(stop)}
+                  number={index + 1}
+                  stop={stop}
+                  place={placeName(stop.waypoint)}
+                  result={results[stopKey(stop)]}
+                  capacity={vehicle.capacity}
+                  onRetry={() => retry(stopKey(stop))}
+                />
+              ))}
           </ol>
         )}
 

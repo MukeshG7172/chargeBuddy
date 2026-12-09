@@ -13,6 +13,7 @@ import {
   ArrowRight,
 } from 'lucide-react'
 import { mockHostVerification } from '@/src/mocks/host'
+import { validateFullName, validatePincode } from '@/lib/validators'
 
 export default function HostVerificationPage({
   currentStatus = 'APPROVED',
@@ -88,22 +89,28 @@ export default function HostVerificationPage({
 
   const validate = () => {
     const errs = {}
-    if (!form.fullName.trim()) errs.fullName = 'Full legal name is required.'
+    const nameErr = validateFullName(form.fullName)
+    if (nameErr) errs.fullName = nameErr
 
     if (form.idType === 'Aadhaar') {
       const cleanAadhaar = form.idNumber.replace(/\s+/g, '')
       if (!/^\d{12}$/.test(cleanAadhaar)) {
         errs.idNumber = 'Aadhaar must be exactly 12 digits.'
       }
+    } else if (form.idType === 'PAN') {
+      if (!/^[A-Z]{5}\d{4}[A-Z]$/i.test(form.idNumber.trim())) {
+        errs.idNumber = 'PAN must be 10 characters (e.g. ABCDE1234F).'
+      }
     } else if (!form.idNumber.trim()) {
       errs.idNumber = 'ID document number is required.'
     }
 
-    if (!form.address.trim()) errs.address = 'Residential service address is required.'
-
-    if (!/^\d{6}$/.test(form.pincode.trim())) {
-      errs.pincode = 'PIN code must be a 6-digit postal code.'
+    if (form.address.trim().length < 10) {
+      errs.address = 'Enter a complete residential service address (at least 10 characters).'
     }
+
+    const pinErr = validatePincode(form.pincode)
+    if (pinErr) errs.pincode = pinErr
 
     if (!form.confirmed) {
       errs.confirmed = 'You must confirm these details are accurate.'

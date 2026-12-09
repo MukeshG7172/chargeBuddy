@@ -8,7 +8,6 @@ const NAV_LINKS = [
   { href: '/driver', label: 'Explore Map' },
   { href: '/driver/bookings', label: 'My Bookings' },
   { href: '/driver/trip-planner', label: 'Trip Planner' },
-  { href: '/driver/impact', label: 'Impact' },
 ]
 
 export default function DriverHeader({ user, onLogout, active = '/driver' }) {

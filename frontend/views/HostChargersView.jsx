@@ -50,13 +50,21 @@ function ChargerCard({ charger, pending, onStatus, onEdit }) {
   const badge = STATUS_BADGE[charger.status] || { tone: 'slate', label: charger.status }
   const perHour = charger.pricingModel === 'PER_HOUR'
   const connector = CONNECTORS.find((c) => c.value === charger.connectorType)?.label || charger.connectorType
+  const quietText = quietSummary(charger.quietHours)
 
   return (
-    <article className={cx(card, 'flex min-w-0 flex-col gap-4 p-5')}>
+    <article className={cx(card, 'flex h-full min-w-0 flex-col gap-4 p-5')}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-[17px] font-bold break-words">{charger.title}</h2>
-          <p className="mt-1 text-[13px] break-words text-[#6B7280]">{charger.address}</p>
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[17px] font-bold" title={charger.title}>
+            {charger.title}
+          </h2>
+          <p
+            className="mt-1 line-clamp-2 min-h-[38px] text-[13px] leading-[19px] break-words text-[#6B7280]"
+            title={charger.address}
+          >
+            {charger.address}
+          </p>
         </div>
         <Badge tone={badge.tone}>
           {badge.tone === 'green' && <span className="size-1.5 rounded-full bg-[#00C853]" />}
@@ -67,49 +75,63 @@ function ChargerCard({ charger, pending, onStatus, onEdit }) {
       <dl className={cx(inset, 'grid grid-cols-3 gap-2 text-[12px] text-[#6B7280]')}>
         <div className="min-w-0">
           <dt>Connector</dt>
-          <dd className="mt-1 text-[13px] font-semibold text-[#111111]">{connector}</dd>
+          <dd className="mt-1 truncate text-[13px] font-semibold text-[#111111]" title={connector}>
+            {connector}
+          </dd>
         </div>
         <div className="min-w-0">
           <dt>Power</dt>
-          <dd className="cb-num mt-1 text-[14px] font-semibold text-[#111111]">{charger.powerOutputKw} kW</dd>
+          <dd className="cb-num mt-1 truncate text-[14px] font-semibold text-[#111111]">{charger.powerOutputKw} kW</dd>
         </div>
         <div className="min-w-0">
           <dt>Rate</dt>
-          <dd className="cb-num mt-1 text-[14px] font-semibold text-[#111111]">
+          <dd className="cb-num mt-1 truncate text-[14px] font-semibold text-[#111111]">
             {formatInr(perHour ? charger.pricePerHour : charger.pricePerKwh, 2)}
             <span className="text-[11px] text-[#6B7280]">{perHour ? '/hr' : '/kWh'}</span>
           </dd>
         </div>
       </dl>
 
-      <p className="flex items-center gap-2 text-[13px] text-[#6B7280]">
+      <p className="flex items-center gap-2 text-[13px] text-[#6B7280]" title={quietText}>
         <Moon size={14} aria-hidden="true" className="shrink-0" />
-        <span className="min-w-0">{quietSummary(charger.quietHours)}</span>
+        <span className="min-w-0 truncate">{quietText}</span>
       </p>
 
-      <div className="flex flex-col gap-2">
-        <p className="flex items-center gap-2 text-[12px] font-semibold text-[#6B7280]">
-          Live status {pending && <Spinner />}
-        </p>
-        <Pills
-          label={`Status of ${charger.title}`}
-          options={STATUS_OPTIONS}
-          value={charger.status}
-          disabled={pending}
-          onChange={(status) => status !== charger.status && onStatus(charger, status)}
-        />
-      </div>
+      <div className="mt-auto flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <p className="flex items-center gap-2 text-[12px] font-semibold text-[#6B7280]">
+            Live status {pending && <Spinner />}
+          </p>
+          <Pills
+            label={`Status of ${charger.title}`}
+            options={STATUS_OPTIONS}
+            value={charger.status}
+            disabled={pending}
+            onChange={(status) => status !== charger.status && onStatus(charger, status)}
+          />
+        </div>
 
-      <div className="mt-auto flex flex-wrap gap-2">
-        <button type="button" onClick={() => onEdit(charger)} className={primaryButton}>
-          <Pencil size={14} aria-hidden="true" /> Edit
-        </button>
-        <Link href={`/host/chargers/${charger.id}/availability`} className={secondaryButton}>
-          Availability
-        </Link>
-        <Link href={`/host/chargers/${charger.id}`} className={secondaryButton}>
-          Settings
-        </Link>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => onEdit(charger)}
+            className={cx(primaryButton, 'w-full px-2.5 text-[13px] whitespace-nowrap')}
+          >
+            <Pencil size={14} aria-hidden="true" /> Edit
+          </button>
+          <Link
+            href={`/host/chargers/${charger.id}/availability`}
+            className={cx(secondaryButton, 'w-full px-2.5 text-[13px] whitespace-nowrap')}
+          >
+            Availability
+          </Link>
+          <Link
+            href={`/host/chargers/${charger.id}`}
+            className={cx(secondaryButton, 'w-full px-2.5 text-[13px] whitespace-nowrap')}
+          >
+            Settings
+          </Link>
+        </div>
       </div>
     </article>
   )

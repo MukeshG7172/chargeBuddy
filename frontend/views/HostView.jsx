@@ -61,24 +61,26 @@ export default function HostView({ section: propSection, segments: propSegments 
 
   // The overview and the pages below bring their own header and footer.
   // Verification and the charger detail pages still use HostLayout.
-  // Charger setup (add or edit) also has its own header and footer:
-  // /host/chargers/new, /host/chargers/setup, /host/chargers/[id]/setup
+  // Charger setup (add or edit): /host/chargers/new and /host/chargers/[id]/setup
+  const isRemovedSetup = subSection === 'chargers' && subId === 'setup'
   const setupChargerId = subAction === 'setup' ? subId : null
   const isSetup =
-    subSection === 'chargers' && (subId === 'new' || subId === 'setup' || Boolean(setupChargerId))
+    subSection === 'chargers' && (subId === 'new' || Boolean(setupChargerId))
 
   const isOverview = ![
     'verification', 'chargers', 'bookings', 'checkin', 'earnings', 'reviews', 'disputes', 'profile',
   ].includes(subSection)
   const isShellPage =
-    ['checkin', 'earnings', 'reviews', 'disputes', 'profile', 'bookings'].includes(subSection) ||
-    (subSection === 'chargers' && !isSetup && !subAction)
+    !isRemovedSetup &&
+    (['checkin', 'earnings', 'reviews', 'disputes', 'profile', 'bookings'].includes(subSection) ||
+      (subSection === 'chargers' && !isSetup && !subAction))
 
   // Same verification gate HostLayout applies to the other host pages.
   const isGated = (isOverview || isSetup || isShellPage) && kycStatus !== 'APPROVED'
   useEffect(() => {
-    if (isGated) router.replace('/host/verification')
-  }, [isGated, router])
+    if (isRemovedSetup) router.replace('/host/chargers')
+    else if (isGated) router.replace('/host/verification')
+  }, [isRemovedSetup, isGated, router])
 
   // Render the matching sub-page
   const renderSubPage = () => {
@@ -137,6 +139,8 @@ export default function HostView({ section: propSection, segments: propSegments 
         return null
     }
   }
+
+  if (isRemovedSetup) return null
 
   if (isShellPage) {
     if (isGated) return null

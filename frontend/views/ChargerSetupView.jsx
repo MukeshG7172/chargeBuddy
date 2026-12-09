@@ -1,12 +1,11 @@
 'use client'
 
 /**
- * Charger setup: add (`/host/chargers/new`, `/host/chargers/setup`) and
- * edit (`/host/chargers/[id]/setup`).
+ * Charger setup: add (`/host/chargers/new`) and edit (`/host/chargers/[id]/setup`).
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import {
   ArrowLeft,
   ArrowRight,
@@ -41,11 +40,11 @@ import {
   POWER_LIMITS,
   POWER_PRESETS,
   QUIET_FIELDS,
-  RATE_LIMITS,
   SLOT_FIELDS,
   buildPayload,
   deriveGridArea,
   formFromCharger,
+  getRateLimits,
   validateHardwareStep,
   validateLocationStep,
 } from '@/components/host/charger-setup/setupRules'
@@ -55,7 +54,6 @@ const LocationPicker = dynamic(() => import('@/components/map/LocationPickerMap'
   loading: () => <p className="py-24 text-center text-[13px] text-[#47464A]">Loading map…</p>,
 })
 
-const STEP_LABELS = ['Hardware & Rules', 'Location & Access']
 const CONNECTOR_TILES = [
   { value: 'TYPE_2', Icon: Plug },
   { value: 'CCS_2', Icon: Zap },
@@ -173,7 +171,7 @@ function PowerField({ value, onChange, error }) {
 }
 
 function TariffBlock({ form, errors, onChange }) {
-  const limits = RATE_LIMITS[form.pricingModel]
+  const limits = getRateLimits(form.pricingModel, form.connectorType)
   return (
     <div className="mt-5">
       <div className="flex items-center justify-between gap-3">
@@ -208,7 +206,7 @@ function TariffBlock({ form, errors, onChange }) {
           </div>
           <p className="mt-3 flex items-center gap-1.5 text-[12px] text-[#47464A]">
             <Info size={13} aria-hidden="true" />
-            Allowed range: ₹{limits.min} – ₹{limits.max} {limits.unit}
+            Govt. permitted (MoP / TNERC): ₹{limits.min} – ₹{limits.max} {limits.unit}
           </p>
           <ErrorText>{errors.baseRate}</ErrorText>
         </div>
@@ -262,7 +260,17 @@ function TariffBlock({ form, errors, onChange }) {
   )
 }
 
-function HardwareCard({ form, errors, onChange }) {
+function HardwareCard({
+  form,
+  errors,
+  onChange,
+  chargers = [],
+  selectedChargerId = '',
+  onSelectCharger,
+  lockedCharger = false,
+}) {
+  const showCustomInput = !selectedChargerId
+
   return (
     <section className={card}>
       <CardHeader
@@ -275,19 +283,40 @@ function HardwareCard({ form, errors, onChange }) {
           </span>
         }
       />
-      <label htmlFor="charger-title" className={label}>
+      <label htmlFor={showCustomInput ? 'charger-title' : 'charger-select'} className={label}>
         Charger Title / Name
       </label>
-      <input
-        id="charger-title"
-        type="text"
-        value={form.title}
-        placeholder="e.g. Kovilambakkam Home Wallbox Pro"
-        onChange={(e) => onChange('title', e.target.value)}
-        aria-invalid={Boolean(errors.title)}
-        className={`${control} ${borderFor(errors.title)} mt-2 h-9`}
-      />
-      <p className="mt-1.5 text-[12px] text-[#47464A]">Public listing title shown on driver discovery maps.</p>
+      {chargers.length > 0 && !lockedCharger && (
+        <select
+          id="charger-select"
+          value={selectedChargerId || '__new__'}
+          onChange={(e) => onSelectCharger?.(e.target.value === '__new__' ? '' : e.target.value)}
+          className={`${control} border-transparent mt-2 h-10`}
+        >
+          {chargers.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.title} · {c.status}
+            </option>
+          ))}
+          <option value="__new__">+ Add a new charger (enter custom name)</option>
+        </select>
+      )}
+      {(showCustomInput || lockedCharger || chargers.length === 0) && (
+        <input
+          id="charger-title"
+          type="text"
+          value={form.title}
+          placeholder="e.g. Kovilambakkam Home Wallbox Pro"
+          onChange={(e) => onChange('title', e.target.value)}
+          aria-invalid={Boolean(errors.title)}
+          className={`${control} ${borderFor(errors.title)} mt-2 h-9`}
+        />
+      )}
+      <p className="mt-1.5 text-[12px] text-[#47464A]">
+        {chargers.length > 0 && !lockedCharger
+          ? 'Select an existing charger to configure, or choose "+ Add a new charger" to enter a new name.'
+          : 'Public listing title shown on driver discovery maps.'}
+      </p>
       <ErrorText>{errors.title}</ErrorText>
 
       <ConnectorField value={form.connectorType} onChange={(v) => onChange('connectorType', v)} error={errors.connectorType} />
@@ -407,19 +436,42 @@ export default function ChargerSetupView({
   onDismissToast,
 }) {
   const router = useRouter()
+  const pathname = usePathname()
   const { user, logout } = useAuth()
   const { chargers, bookings } = useHostDashboard()
-  const isEdit = Boolean(chargerId)
+  const chargersRef = useRef(chargers)
+  chargersRef.current = chargers
+
+  const isNewRoute = Boolean(pathname?.endsWith('/new'))
+  const [selectedChargerId, setSelectedChargerId] = useState(chargerId || '')
+  const didAutoPickRef = useRef(false)
+  const effectiveChargerId = chargerId || selectedChargerId || null
+  const isEdit = Boolean(effectiveChargerId)
 
   const [step, setStep] = useState(1)
   const [form, setForm] = useState(DEFAULT_FORM)
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState('')
   const [saving, setSaving] = useState(false)
-  const [loadState, setLoadState] = useState(isEdit ? 'loading' : 'ready') // 'loading' | 'ready' | 'failed'
+  const [loadState, setLoadState] = useState(chargerId ? 'loading' : 'ready') // 'loading' | 'ready' | 'failed'
   const [loadAttempt, setLoadAttempt] = useState(0)
   const [changed, setChanged] = useState({ quiet: false, slots: false })
   const submitting = useRef(false)
+
+  useEffect(() => {
+    if (chargerId) {
+      setSelectedChargerId(chargerId)
+      return
+    }
+    if (!isNewRoute && !didAutoPickRef.current && chargers.length > 0) {
+      didAutoPickRef.current = true
+      const initialId =
+        activeChargerId && chargers.some((c) => c.id === activeChargerId)
+          ? activeChargerId
+          : chargers[0].id
+      setSelectedChargerId(initialId)
+    }
+  }, [chargerId, isNewRoute, chargers, activeChargerId])
 
   useEffect(() => {
     if (!toast) return undefined
@@ -434,14 +486,20 @@ export default function ChargerSetupView({
     setErrors({})
     setSubmitError('')
     setChanged({ quiet: false, slots: false })
-    if (!chargerId) {
+    if (!effectiveChargerId) {
       setForm(DEFAULT_FORM)
+      setLoadState('ready')
+      return undefined
+    }
+    const cached = !chargerId ? chargersRef.current.find((c) => c.id === effectiveChargerId) : null
+    if (cached) {
+      setForm(formFromCharger(cached))
       setLoadState('ready')
       return undefined
     }
     let active = true
     setLoadState('loading')
-    apiGet(`/chargers/${encodeURIComponent(chargerId)}`)
+    apiGet(`/chargers/${encodeURIComponent(effectiveChargerId)}`)
       .then((res) => {
         const data = res?.data
         if (!data) throw new Error('Charger not found')
@@ -453,7 +511,7 @@ export default function ChargerSetupView({
     return () => {
       active = false
     }
-  }, [chargerId, loadAttempt])
+  }, [chargerId, effectiveChargerId, loadAttempt])
 
   const setField = useCallback((key, value) => {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -520,8 +578,8 @@ export default function ChargerSetupView({
         includeSlots: !isEdit || changed.slots,
         includeQuiet: !isEdit || changed.quiet,
       })
-      if (isEdit) {
-        await apiPut(`/chargers/${encodeURIComponent(chargerId)}`, payload)
+      if (isEdit && effectiveChargerId) {
+        await apiPut(`/chargers/${encodeURIComponent(effectiveChargerId)}`, payload)
         onShowToast?.('Charger updated successfully.', 'success')
       } else {
         await apiPost('/chargers', payload)
@@ -541,8 +599,6 @@ export default function ChargerSetupView({
   const leave = () => router.push('/host')
   const goBack = () => (step === 2 ? goToStep(1) : router.push('/host/chargers'))
 
-  const headerCharger =
-    chargers.find((c) => c.id === (chargerId || activeChargerId)) || chargers[0] || null
   const now = new Date()
   const alerts = groupBookings(bookings, now)
     .today.filter((b) => isCheckable(b) && new Date(b.endTime) > now)
@@ -551,6 +607,12 @@ export default function ChargerSetupView({
       title: `${b.driverName || 'Driver'} arrives ${formatTime(b.startTime)}`,
       detail: b.chargerTitle,
     }))
+
+  const handleSelectChargerFromForm = (nextId) => {
+    didAutoPickRef.current = true
+    setSelectedChargerId(nextId)
+    if (nextId) onChangeCharger?.(nextId)
+  }
 
   return (
     <div className="driver-ui flex min-h-screen w-full flex-col bg-[#F6FAFF] text-[#141D23]">
@@ -561,9 +623,6 @@ export default function ChargerSetupView({
           router.push('/login')
         }}
         kycStatus={kycStatus}
-        chargers={chargers}
-        charger={headerCharger}
-        onSelectCharger={onChangeCharger}
         alerts={alerts}
         activeHref="/host/chargers"
       />
@@ -578,10 +637,6 @@ export default function ChargerSetupView({
           >
             <ArrowLeft size={18} aria-hidden="true" />
           </button>
-          <span className="flex h-6 items-center gap-2 rounded-full bg-[#5CFD80] px-3.5 text-[12px] font-medium text-[#00732C]">
-            <span className="size-2 rounded-full bg-[#006E2A]" aria-hidden="true" />
-            Step {step} of 2: {STEP_LABELS[step - 1]}
-          </span>
         </div>
 
         <h1 className="mt-8 text-[24px] leading-tight font-bold tracking-[-0.3px]">
@@ -617,7 +672,15 @@ export default function ChargerSetupView({
           <form noValidate onSubmit={handleSubmit} className="mt-8 flex flex-col gap-6">
             {step === 1 ? (
               <>
-                <HardwareCard form={form} errors={errors} onChange={setField} />
+                <HardwareCard
+                  form={form}
+                  errors={errors}
+                  onChange={setField}
+                  chargers={chargers}
+                  selectedChargerId={selectedChargerId}
+                  onSelectCharger={handleSelectChargerFromForm}
+                  lockedCharger={Boolean(chargerId)}
+                />
                 <QuietHoursCard form={form} errors={errors} onChange={setField} showOperatingWindow />
               </>
             ) : (

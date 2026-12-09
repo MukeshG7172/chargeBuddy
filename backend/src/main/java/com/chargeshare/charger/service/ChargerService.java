@@ -1,10 +1,13 @@
 package com.chargeshare.charger.service;
 
+import com.chargeshare.booking.entity.Booking;
+import com.chargeshare.booking.entity.BookingStatus;
 import com.chargeshare.booking.repository.BookingRepository;
 import com.chargeshare.charger.dto.*;
 import com.chargeshare.charger.entity.AvailabilitySlot;
 import com.chargeshare.charger.entity.Charger;
 import com.chargeshare.charger.entity.ChargerStatus;
+import com.chargeshare.charger.entity.PricingModel;
 import com.chargeshare.charger.entity.QuietHours;
 import com.chargeshare.charger.repository.AvailabilitySlotRepository;
 import com.chargeshare.charger.repository.ChargerRepository;
@@ -26,6 +29,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
@@ -166,6 +170,8 @@ public class ChargerService {
             }
         }
 
+        validateGovernmentPermittedRate(req.getConnectorType(), req.getPricingModel(), req.getPricePerKwh(), req.getPricePerHour());
+
         ChargerStatus initialStatus = req.getStatus() != null ? req.getStatus() : ChargerStatus.AVAILABLE;
 
         Charger charger = Charger.builder()
@@ -292,6 +298,12 @@ public class ChargerService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the host who created this charger can update it");
         }
 
+        ConnectorType effectiveConnector = req.getConnectorType() != null ? req.getConnectorType() : charger.getConnectorType();
+        PricingModel effectivePricingModel = req.getPricingModel() != null ? req.getPricingModel() : charger.getPricingModel();
+        BigDecimal effectiveKwh = req.getPricePerKwh() != null ? req.getPricePerKwh() : charger.getPricePerKwh();
+        BigDecimal effectiveHour = req.getPricePerHour() != null ? req.getPricePerHour() : charger.getPricePerHour();
+        validateGovernmentPermittedRate(effectiveConnector, effectivePricingModel, effectiveKwh, effectiveHour);
+
         if (req.getTitle() != null && !req.getTitle().isBlank()) charger.setTitle(req.getTitle().trim());
         if (req.getAddress() != null && !req.getAddress().isBlank()) charger.setAddress(req.getAddress().trim());
         if (req.getLatitude() != null) charger.setLatitude(req.getLatitude());
@@ -380,6 +392,27 @@ public class ChargerService {
 
         if (!charger.getHost().getEmail().equalsIgnoreCase(hostEmail)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Only the host who created this charger can delete it");
+        }
+
+        LocalDateTime now = LocalDateTime.now();
+        List<Booking> chargerBookings = bookingRepository.findByChargerId(chargerId);
+        boolean hasActiveOrUpcoming = chargerBookings != null && chargerBookings.stream().anyMatch(booking -> {
+            BookingStatus bookingStatus = booking.getStatus();
+            if (bookingStatus == BookingStatus.IN_PROGRESS) {
+                return true;
+            }
+            if (bookingStatus == BookingStatus.PENDING
+                    || bookingStatus == BookingStatus.CONFIRMED
+                    || bookingStatus == BookingStatus.RESCHEDULED) {
+                return booking.getEndTime() == null || booking.getEndTime().isAfter(now);
+            }
+            return false;
+        });
+        if (hasActiveOrUpcoming) {
+            throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Cannot delete charger while active or upcoming bookings exist. Set status to Offline instead."
+            );
         }
 
         chargerRepository.delete(charger);
@@ -502,6 +535,39 @@ public class ChargerService {
                 minPowerKw != null ? minPowerKw.toString() : "ALL",
                 maxPrice != null ? maxPrice.toString() : "ALL"
         );
+    }
+
+    private void validateGovernmentPermittedRate(
+            ConnectorType connectorType,
+            PricingModel pricingModel,
+            BigDecimal pricePerKwh,
+            BigDecimal pricePerHour
+    ) {
+        boolean isDc = connectorType == ConnectorType.CCS_2 || connectorType == ConnectorType.CHADEMO;
+        PricingModel effectiveModel = pricingModel != null ? pricingModel : PricingModel.PER_KWH;
+
+        if (effectiveModel == PricingModel.PER_HOUR) {
+            BigDecimal min = isDc ? BigDecimal.valueOf(50.00) : BigDecimal.valueOf(25.00);
+            BigDecimal max = isDc ? BigDecimal.valueOf(300.00) : BigDecimal.valueOf(150.00);
+            if (pricePerHour == null || pricePerHour.compareTo(min) < 0 || pricePerHour.compareTo(max) > 0) {
+                throw new ApiException(
+                        HttpStatus.BAD_REQUEST,
+                        "Base rate must be within the government-permitted range (₹" + min.stripTrailingZeros().toPlainString()
+                                + " – ₹" + max.stripTrailingZeros().toPlainString() + " / hour)."
+                );
+            }
+            return;
+        }
+
+        BigDecimal min = new BigDecimal("6.50");
+        BigDecimal max = isDc ? new BigDecimal("24.00") : new BigDecimal("16.00");
+        if (pricePerKwh == null || pricePerKwh.compareTo(min) < 0 || pricePerKwh.compareTo(max) > 0) {
+            throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Base rate must be within the government-permitted range (₹" + min.toPlainString()
+                            + " – ₹" + max.toPlainString() + " / kWh)."
+            );
+        }
     }
 
     /**

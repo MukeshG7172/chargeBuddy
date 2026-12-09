@@ -139,6 +139,34 @@ public class TripService {
             corridor = enrichPredefinedCorridorWithOsrm(corridor);
         }
 
+        if ("NO_ROUTE".equalsIgnoreCase(corridor.getRouteSource())) {
+            String notice = (corridor.getRouteNotice() != null && !corridor.getRouteNotice().isBlank())
+                    ? corridor.getRouteNotice()
+                    : "No drivable road route found between these points.";
+            return TripPlanResponseDTO.builder()
+                    .corridorId(corridor.getId())
+                    .corridorTitle(corridor.getTitle())
+                    .origin(corridor.getOrigin())
+                    .destination(corridor.getDestination())
+                    .totalDistanceKm(0.0)
+                    .estimatedDriveTimeMinutes(0)
+                    .estimatedTravelTimeMinutes(0)
+                    .totalChargingTimeMinutes(0)
+                    .initialSocPercent(0.0)
+                    .finalArrivalSocPercent(0.0)
+                    .totalEnergyConsumedKwh(0.0)
+                    .estimatedChargingCost(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP))
+                    .isFeasibleWithoutStranding(false)
+                    .advice("No route found between " + corridor.getOrigin() + " and " + corridor.getDestination() + ". No stop recommendation available.")
+                    .routeSource("NO_ROUTE")
+                    .routeNotice(notice)
+                    .encodedPolyline(null)
+                    .routeGeometry(Collections.emptyList())
+                    .navigationSteps(Collections.emptyList())
+                    .itinerary(Collections.emptyList())
+                    .build();
+        }
+
         double batteryCapacity = (request.getBatteryCapacityKwh() != null && request.getBatteryCapacityKwh() > 0)
                 ? request.getBatteryCapacityKwh()
                 : 40.5; // Default Tata Nexon EV 40.5 kWh
@@ -684,6 +712,29 @@ public class TripService {
         OsrmRouteProvider.OsrmRouteResult osrmResult = null;
         if (osrmRouteProvider != null && c1 != null && c2 != null) {
             osrmResult = osrmRouteProvider.getRoute(c1[0], c1[1], c2[0], c2[1]);
+        }
+
+        if (osrmResult != null && "NO_ROUTE".equalsIgnoreCase(osrmResult.getStatus())) {
+            String notice = (osrmResult.getMessage() != null && !osrmResult.getMessage().isBlank())
+                    ? osrmResult.getMessage()
+                    : "No drivable road route found between these points.";
+            return CorridorRouteDTO.builder()
+                    .id("custom-" + originLower.replaceAll("[^a-z0-9]", "") + "-to-" + destLower.replaceAll("[^a-z0-9]", ""))
+                    .title(origin + " to " + destination)
+                    .origin(origin)
+                    .destination(destination)
+                    .highwayCode("NO ROUTE")
+                    .totalDistanceKm(0.0)
+                    .totalDurationMinutes(0)
+                    .recommendedStopsCount(0)
+                    .elevationGainMeters(0)
+                    .waypoints(Collections.emptyList())
+                    .routeSource("NO_ROUTE")
+                    .routeNotice(notice)
+                    .encodedPolyline(null)
+                    .routeGeometry(Collections.emptyList())
+                    .navigationSteps(Collections.emptyList())
+                    .build();
         }
 
         boolean hasCustomDistance = request.getCustomDistanceKm() != null && request.getCustomDistanceKm() > 0;

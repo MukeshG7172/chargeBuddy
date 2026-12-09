@@ -24,10 +24,33 @@ export const POWER_PRESETS = [
 
 export const POWER_LIMITS = { min: 1, max: 350 }
 
-/** Base-rate bounds (₹) depend on the pricing model. */
+const DC_CONNECTORS = new Set(['CCS_2', 'CHADEMO'])
+
+/**
+ * Government-permitted EV charging tariff bounds (TNERC LT-VII + MoP Guidelines 2024).
+ * AC (Type 2, GB/T, 3-Pin) and DC Fast (CCS2, CHAdeMO) carry distinct ceilings.
+ */
+export const GOV_RATE_LIMITS = {
+  AC: {
+    PER_KWH: { min: 6.5, max: 16, unit: '/ kWh', step: 0.5 },
+    PER_HOUR: { min: 25, max: 150, unit: '/ hour', step: 5 },
+  },
+  DC: {
+    PER_KWH: { min: 6.5, max: 24, unit: '/ kWh', step: 0.5 },
+    PER_HOUR: { min: 50, max: 300, unit: '/ hour', step: 10 },
+  },
+}
+
+export function getRateLimits(pricingModel = 'PER_KWH', connectorType = 'TYPE_2') {
+  const tier = DC_CONNECTORS.has(connectorType) ? 'DC' : 'AC'
+  const model = pricingModel === 'PER_HOUR' ? 'PER_HOUR' : 'PER_KWH'
+  return GOV_RATE_LIMITS[tier][model]
+}
+
+/** Default fallback bounds (AC tier). */
 export const RATE_LIMITS = {
-  PER_KWH: { min: 5, max: 50, unit: '/ kWh', step: 0.5 },
-  PER_HOUR: { min: 5, max: 500, unit: '/ hour', step: 1 },
+  PER_KWH: GOV_RATE_LIMITS.AC.PER_KWH,
+  PER_HOUR: GOV_RATE_LIMITS.AC.PER_HOUR,
 }
 
 export const ACCESS_NOTE_PRESETS = [
@@ -132,11 +155,10 @@ export function validateHardwareStep(form, { checkSchedule = true } = {}) {
     errors.powerOutputKw = `Power output must be between ${POWER_LIMITS.min} and ${POWER_LIMITS.max} kW.`
   }
 
-  const perHour = form.pricingModel === 'PER_HOUR'
-  const limits = perHour ? RATE_LIMITS.PER_HOUR : RATE_LIMITS.PER_KWH
+  const limits = getRateLimits(form.pricingModel, form.connectorType)
   const rate = Number(form.baseRate)
   if (!Number.isFinite(rate) || rate < limits.min || rate > limits.max) {
-    errors.baseRate = `Base rate must be between ₹${limits.min} and ₹${limits.max} per ${perHour ? 'hour' : 'kWh'}.`
+    errors.baseRate = `Base rate must be within the government-permitted range (₹${limits.min} – ₹${limits.max} ${limits.unit}).`
   } else if (Math.abs(rate * 100 - Math.round(rate * 100)) > 1e-6) {
     errors.baseRate = 'Base rate can have at most 2 decimal places.'
   }
