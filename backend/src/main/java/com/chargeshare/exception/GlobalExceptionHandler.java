@@ -69,6 +69,13 @@ public class GlobalExceptionHandler {
                 .body(ApiResponse.error("This record cannot be deleted because it has linked bookings or transaction history. Set status to Offline instead."));
     }
 
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ApiResponse<Void>> handleMaxUploadSize(org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        log.warn("Upload exceeded max file size: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(ApiResponse.error("File exceeds 5 MB maximum upload limit. Please upload a smaller file."));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleGeneralException(Exception ex) {
         log.error("Unhandled server exception", ex);

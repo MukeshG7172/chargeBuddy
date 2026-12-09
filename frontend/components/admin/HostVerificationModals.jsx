@@ -121,6 +121,15 @@ function openDataUrlInNewTab(dataUrl, mimeType) {
   }
 }
 
+function openAttachmentInNewTab(attachmentUrl, mimeType) {
+  if (!attachmentUrl || typeof window === 'undefined') return
+  if (/^https?:\/\//i.test(attachmentUrl)) {
+    window.open(attachmentUrl, '_blank', 'noopener,noreferrer')
+    return
+  }
+  openDataUrlInNewTab(attachmentUrl, mimeType)
+}
+
 export function VerificationDocumentsSection({
   verification,
   isRevealed = false,
@@ -152,8 +161,21 @@ export function VerificationDocumentsSection({
           doc.key === 'GOVERNMENT_ID' && isRevealed
             ? `${displayId} (Access Audited)`
             : doc.referenceNumber || 'Not provided'
-        const isImage = Boolean(doc.dataUrl && String(doc.mimeType || '').startsWith('image/'))
-        const hasAttachment = Boolean(doc.dataUrl)
+        const attachmentUrl = doc.fileUrl || doc.documentUrl || doc.dataUrl
+        const isPdf = Boolean(
+          attachmentUrl &&
+            (/\.pdf(\?|$)/i.test(attachmentUrl) ||
+              attachmentUrl.includes('/raw/upload/') ||
+              String(doc.mimeType || '').toLowerCase() === 'application/pdf')
+        )
+        const isImage = Boolean(
+          attachmentUrl &&
+            !isPdf &&
+            (String(doc.mimeType || '').startsWith('image/') ||
+              /\.(jpe?g|png|webp)(\?|$)/i.test(attachmentUrl) ||
+              attachmentUrl.includes('/image/upload/'))
+        )
+        const hasAttachment = Boolean(attachmentUrl)
 
         return (
           <div
@@ -216,12 +238,12 @@ export function VerificationDocumentsSection({
                   {isImage ? (
                     <button
                       type="button"
-                      onClick={() => openDataUrlInNewTab(doc.dataUrl, doc.mimeType)}
+                      onClick={() => openAttachmentInNewTab(attachmentUrl, doc.mimeType)}
                       className="shrink-0 overflow-hidden rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] p-0"
                       title="Open full image"
                     >
                       <img
-                        src={doc.dataUrl}
+                        src={attachmentUrl}
                         alt={doc.fileName || doc.label}
                         className="block size-16 object-cover"
                       />
@@ -236,7 +258,7 @@ export function VerificationDocumentsSection({
                       {doc.fileName || `${doc.label}`}
                     </p>
                     <p className="mt-0.5 mb-0 text-[11px] text-[#64748B]">
-                      {doc.mimeType || 'Uploaded file'}
+                      {doc.fileUrl ? 'Cloudinary document' : doc.mimeType || 'Uploaded file'}
                       {doc.fileSize ? ` • ${(doc.fileSize / 1024).toFixed(1)} KB` : ''}
                     </p>
                   </div>
@@ -244,13 +266,15 @@ export function VerificationDocumentsSection({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => openDataUrlInNewTab(doc.dataUrl, doc.mimeType)}
+                    onClick={() => openAttachmentInNewTab(attachmentUrl, doc.mimeType)}
                     className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[11px] font-semibold text-[#141D23] hover:bg-[#ECF5FE]"
                   >
                     <ExternalLink size={12} /> Preview
                   </button>
                   <a
-                    href={doc.dataUrl}
+                    href={attachmentUrl}
+                    target={/^https?:\/\//i.test(attachmentUrl) ? '_blank' : undefined}
+                    rel={/^https?:\/\//i.test(attachmentUrl) ? 'noopener noreferrer' : undefined}
                     download={doc.fileName || `${doc.key.toLowerCase()}`}
                     className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[#DBE4ED] bg-white px-3 text-[11px] font-semibold text-[#141D23] no-underline hover:bg-[#ECF5FE]"
                   >

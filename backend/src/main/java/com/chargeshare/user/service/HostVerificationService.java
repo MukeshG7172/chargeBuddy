@@ -7,6 +7,8 @@ import com.chargeshare.charger.entity.Charger;
 import com.chargeshare.charger.repository.ChargerRepository;
 import com.chargeshare.exception.ApiException;
 import com.chargeshare.security.UserPrincipal;
+import com.chargeshare.storage.dto.CloudinaryUploadResult;
+import com.chargeshare.storage.service.CloudinaryStorageService;
 import com.chargeshare.user.entity.User;
 import com.chargeshare.user.repository.UserRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -17,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -35,6 +38,16 @@ public class HostVerificationService {
     private final UserRepository userRepository;
     private final ChargerRepository chargerRepository;
     private final ObjectMapper objectMapper;
+    private final CloudinaryStorageService cloudinaryStorageService;
+
+    public CloudinaryUploadResult uploadDocument(UserPrincipal principal, MultipartFile file, String documentKey) {
+        User host = resolveHostUser(principal);
+        String safeKey = normalizeDocumentKey(documentKey);
+        CloudinaryUploadResult result = cloudinaryStorageService.uploadKycDocument(file, host.getId(), safeKey.toLowerCase(Locale.ROOT));
+        log.info("Uploaded KYC document {} for host {} to Cloudinary (publicId={})",
+                safeKey, host.getId(), result.getPublicId());
+        return result;
+    }
 
     @Transactional(readOnly = true)
     public Map<String, Object> getMyVerification(UserPrincipal principal) {
@@ -68,13 +81,22 @@ public class HostVerificationService {
         if (!StringUtils.hasText(idType)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Please select a government ID type.");
         }
+        String maskedId;
         if (!StringUtils.hasText(idNumber)) {
-            if (existing == null || !StringUtils.hasText(existing.getRawIdNumber())) {
+            if (existing == null || (!StringUtils.hasText(existing.getRawIdNumber()) && !StringUtils.hasText(existing.getMaskedIdNumber()))) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Government ID number is required.");
             }
-            idNumber = existing.getRawIdNumber();
+            if (StringUtils.hasText(existing.getRawIdNumber())) {
+                idNumber = existing.getRawIdNumber();
+                validateIdFormat(idType, idNumber);
+                maskedId = maskIdNumber(idNumber);
+            } else {
+                maskedId = existing.getMaskedIdNumber();
+            }
+        } else {
+            validateIdFormat(idType, idNumber);
+            maskedId = maskIdNumber(idNumber);
         }
-        validateIdFormat(idType, idNumber);
 
         if (!StringUtils.hasText(ebConsumerNo) || ebConsumerNo.length() < 4) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "EB consumer / service connection number is required.");
@@ -98,7 +120,6 @@ public class HostVerificationService {
                     : "Type 2 AC";
         }
 
-        String maskedId = maskIdNumber(idNumber);
         List<Map<String, Object>> existingDocs = existing != null ? parseDocumentsJson(existing.getDocumentsJson()) : List.of();
         List<Map<String, Object>> parsedDocs = sanitizeIncomingDocuments(
                 body.get("documents"),
@@ -111,8 +132,10 @@ public class HostVerificationService {
                 pincode
         );
 
-        boolean hasAtLeastOneUploadedFile = parsedDocs.stream()
-                .anyMatch(d -> d.get("dataUrl") != null && StringUtils.hasText(String.valueOf(d.get("dataUrl"))));
+        boolean hasAtLeastOneUploadedFile = parsedDocs.stream().anyMatch(d ->
+                (d.get("fileUrl") != null && StringUtils.hasText(String.valueOf(d.get("fileUrl"))))
+                        || (d.get("dataUrl") != null && StringUtils.hasText(String.valueOf(d.get("dataUrl"))))
+        );
         if (!hasAtLeastOneUploadedFile) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Please upload at least one verification document (Government ID or EB bill proof).");
         }
@@ -136,7 +159,9 @@ public class HostVerificationService {
         hv.setContactNumber(phoneNumber);
         hv.setIdType(idType);
         hv.setMaskedIdNumber(maskedId);
-        hv.setRawIdNumber(idNumber.trim());
+        if (StringUtils.hasText(idNumber)) {
+            hv.setRawIdNumber(idNumber.trim());
+        }
         hv.setEbConsumerNo(ebConsumerNo);
         hv.setAddress(address);
         hv.setPincode(pincode);
@@ -181,6 +206,7 @@ public class HostVerificationService {
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("hasSubmission", hasSubmission);
+        out.put("cloudinaryConfigured", cloudinaryStorageService.isConfigured());
         out.put("id", hasSubmission ? hv.getId() : null);
         out.put("userId", host.getId());
         out.put("status", status);
@@ -231,21 +257,38 @@ public class HostVerificationService {
                 String documentType = trimOrNull(rawMap.get("documentType"));
                 String fileName = trimOrNull(rawMap.get("fileName"));
                 String mimeType = trimOrNull(rawMap.get("mimeType"));
+                String fileUrl = firstNonBlank(
+                        trimOrNull(rawMap.get("fileUrl")),
+                        trimOrNull(rawMap.get("documentUrl")),
+                        trimOrNull(rawMap.get("secureUrl"))
+                );
+                String publicId = trimOrNull(rawMap.get("publicId"));
                 String dataUrl = trimOrNull(rawMap.get("dataUrl"));
                 Long fileSize = rawMap.get("fileSize") instanceof Number num ? num.longValue() : null;
 
-                if (StringUtils.hasText(dataUrl)) {
+                if (StringUtils.hasText(fileUrl)) {
+                    if (!fileUrl.startsWith("https://") && !fileUrl.startsWith("http://")) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid uploaded document URL for '" + (fileName != null ? fileName : key) + "'.");
+                    }
+                    if (StringUtils.hasText(mimeType) && !ALLOWED_MIME_TYPES.contains(mimeType.toLowerCase(Locale.ROOT))) {
+                        throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported file format for '" + (fileName != null ? fileName : key) + "'. Use JPG, PNG, WebP, or PDF.");
+                    }
+                    // Prefer Cloudinary URL over embedding base64 dataUrl in PostgreSQL
+                    dataUrl = null;
+                } else if (StringUtils.hasText(dataUrl)) {
                     if (dataUrl.length() > MAX_DOC_DATA_URL_LENGTH) {
                         throw new ApiException(HttpStatus.BAD_REQUEST, "Uploaded file '" + (fileName != null ? fileName : key) + "' exceeds the 3 MB limit.");
                     }
-                    if (StringUtils.hasText(mimeType) && !ALLOWED_MIME_TYPES.contains(mimeType.toLowerCase())) {
+                    if (StringUtils.hasText(mimeType) && !ALLOWED_MIME_TYPES.contains(mimeType.toLowerCase(Locale.ROOT))) {
                         throw new ApiException(HttpStatus.BAD_REQUEST, "Unsupported file format for '" + (fileName != null ? fileName : key) + "'. Use JPG, PNG, or PDF.");
                     }
                 } else if (existingByKey.containsKey(key) && Boolean.TRUE.equals(rawMap.get("keepExisting"))) {
                     Map<String, Object> prev = existingByKey.get(key);
                     fileName = trimOrNull(prev.get("fileName"));
                     mimeType = trimOrNull(prev.get("mimeType"));
-                    dataUrl = trimOrNull(prev.get("dataUrl"));
+                    fileUrl = firstNonBlank(trimOrNull(prev.get("fileUrl")), trimOrNull(prev.get("documentUrl")));
+                    publicId = trimOrNull(prev.get("publicId"));
+                    dataUrl = StringUtils.hasText(fileUrl) ? null : trimOrNull(prev.get("dataUrl"));
                     fileSize = prev.get("fileSize") instanceof Number num ? num.longValue() : fileSize;
                 }
 
@@ -261,6 +304,8 @@ public class HostVerificationService {
                 if (StringUtils.hasText(fileName)) doc.put("fileName", fileName);
                 if (StringUtils.hasText(mimeType)) doc.put("mimeType", mimeType);
                 if (fileSize != null) doc.put("fileSize", fileSize);
+                if (StringUtils.hasText(fileUrl)) doc.put("fileUrl", fileUrl);
+                if (StringUtils.hasText(publicId)) doc.put("publicId", publicId);
                 if (StringUtils.hasText(dataUrl)) doc.put("dataUrl", dataUrl);
 
                 incomingByKey.put(key, doc);
@@ -362,5 +407,21 @@ public class HostVerificationService {
         if (val == null) return null;
         String s = String.valueOf(val).trim();
         return s.isEmpty() ? null : s;
+    }
+
+    private static String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (StringUtils.hasText(v)) return v;
+        }
+        return null;
+    }
+
+    private static String normalizeDocumentKey(String key) {
+        if (!StringUtils.hasText(key)) return "GOVERNMENT_ID";
+        String upper = key.trim().toUpperCase(Locale.ROOT);
+        if ("EB_UTILITY_BILL".equals(upper) || "STATION_PREMISES".equals(upper) || "GOVERNMENT_ID".equals(upper)) {
+            return upper;
+        }
+        return "GOVERNMENT_ID";
     }
 }

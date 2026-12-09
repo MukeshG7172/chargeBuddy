@@ -11,6 +11,11 @@ spring:
   application:
     name: chargebuddy-backend
 
+  servlet:
+    multipart:
+      max-file-size: 6MB
+      max-request-size: 10MB
+
   datasource:
     url: ${DB_URL:jdbc:postgresql://aws-0-ap-southeast-2.pooler.supabase.com:5432/postgres?sslmode=require}
     username: ${DB_USERNAME:postgres.hphhrowrhliywboetksw}
@@ -92,6 +97,12 @@ app:
   razorpay:
     key-id: ${RAZORPAY_KEY_ID:rzp_test_U16DZlrvkHw05A}
     key-secret: ${RAZORPAY_KEY_SECRET:yjep2AMTlewlkGOwwIaATh9t}
+  cloudinary:
+    cloud-name: ${CLOUDINARY_CLOUD_NAME:}
+    api-key: ${CLOUDINARY_API_KEY:}
+    api-secret: ${CLOUDINARY_API_SECRET:}
+    url: ${CLOUDINARY_URL:}
+    folder: ${CLOUDINARY_UPLOAD_FOLDER:chargebuddy/kyc}
 
 google:
   client:

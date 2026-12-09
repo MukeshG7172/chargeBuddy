@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowRight,
   Building2,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileBadge2,
   FileCheck2,
   FileText,
@@ -17,7 +19,7 @@ import {
   Upload,
   Zap,
 } from 'lucide-react'
-import { getHostVerification, submitHostVerification } from '@/lib/api'
+import { getHostVerification, submitHostVerification, uploadHostVerificationDocument } from '@/lib/api'
 import { validateFullName, validatePincode } from '@/lib/validators'
 import { useAuth } from '@/context/AuthContext'
 import ErrorState from '@/components/common/ErrorState'
@@ -35,8 +37,8 @@ import {
   secondaryButton,
 } from '@/components/common/ui'
 
-const MAX_FILE_BYTES = 2.5 * 1024 * 1024 // 2.5 MB per file
-const ALLOWED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+const MAX_FILE_BYTES = 5 * 1024 * 1024 // 5 MB per file
+const ALLOWED_MIME = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf']
 
 const ID_TYPES = [
   { value: 'Aadhaar', label: 'Aadhaar (12 digits)' },
@@ -99,20 +101,24 @@ function formatDisplayDate(iso) {
   return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result || ''))
-    reader.onerror = () => reject(new Error(`Unable to read ${file.name}`))
-    reader.readAsDataURL(file)
-  })
-}
-
-function DocumentUploadBox({ slot, fileState, existingDoc, error, onSelectFile, onClear }) {
+function DocumentUploadBox({ slot, fileState, existingDoc, uploading = false, error, onSelectFile, onClear }) {
   const inputRef = useRef(null)
   const Icon = slot.icon
   const activeFile = fileState || existingDoc
-  const isImage = activeFile?.mimeType?.startsWith('image/') && activeFile?.dataUrl
+  const assetUrl = activeFile?.fileUrl || activeFile?.documentUrl || activeFile?.dataUrl
+  const isPdf = Boolean(
+    assetUrl &&
+      (/\.pdf(\?|$)/i.test(assetUrl) ||
+        assetUrl.includes('/raw/upload/') ||
+        String(activeFile?.mimeType || '').toLowerCase() === 'application/pdf')
+  )
+  const isImage = Boolean(
+    assetUrl &&
+      !isPdf &&
+      (activeFile?.mimeType?.startsWith('image/') ||
+        /\.(jpe?g|png|webp)(\?|$)/i.test(assetUrl) ||
+        assetUrl.includes('/image/upload/'))
+  )
 
   return (
     <div className="flex flex-col gap-2 rounded-2xl border border-solid border-[#E5E7EB] bg-[#F8F9FA] p-4">
@@ -157,12 +163,18 @@ function DocumentUploadBox({ slot, fileState, existingDoc, error, onSelectFile, 
         className="hidden"
       />
 
-      {activeFile ? (
+      {uploading ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[#D1D5DB] bg-white px-4 py-5 text-center">
+          <Spinner />
+          <span className="text-[13px] font-semibold text-[#111111]">Uploading to Cloudinary…</span>
+          <span className="text-[11px] text-[#6B7280]">Securing your verification document</span>
+        </div>
+      ) : activeFile ? (
         <div className="flex flex-col gap-3 rounded-xl border border-solid border-[#E5E7EB] bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
             {isImage ? (
               <img
-                src={activeFile.dataUrl}
+                src={assetUrl}
                 alt={activeFile.fileName || slot.label}
                 className="size-14 shrink-0 rounded-lg border border-solid border-[#E5E7EB] object-cover"
               />
@@ -176,19 +188,36 @@ function DocumentUploadBox({ slot, fileState, existingDoc, error, onSelectFile, 
                 {activeFile.fileName || 'Uploaded document'}
               </p>
               <p className="mt-0.5 text-[12px] text-[#6B7280]">
-                {activeFile.mimeType || 'Document'}
+                {activeFile.fileUrl ? (
+                  <span className="font-semibold text-[#00692C]">Uploaded to Cloudinary</span>
+                ) : (
+                  activeFile.mimeType || 'Document'
+                )}
                 {activeFile.fileSize ? ` · ${formatFileSize(activeFile.fileSize)}` : ''}
               </p>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className={cx(secondaryButton, 'min-h-9 shrink-0 rounded-xl px-3.5 text-[12px]')}
-          >
-            Replace file
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {assetUrl && /^https?:\/\//i.test(assetUrl) && (
+              <a
+                href={assetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cx(secondaryButton, 'min-h-9 rounded-xl px-3 text-[12px] no-underline')}
+              >
+                <ExternalLink size={13} aria-hidden="true" />
+                View
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              className={cx(secondaryButton, 'min-h-9 rounded-xl px-3.5 text-[12px]')}
+            >
+              Replace file
+            </button>
+          </div>
         </div>
       ) : (
         <button
@@ -197,8 +226,8 @@ function DocumentUploadBox({ slot, fileState, existingDoc, error, onSelectFile, 
           className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#D1D5DB] bg-white px-4 py-5 text-center transition-colors hover:border-[#0F0F11] hover:bg-[#F8F9FA]"
         >
           <Upload size={18} className="text-[#6B7280]" aria-hidden="true" />
-          <span className="text-[13px] font-semibold text-[#111111]">Click to upload JPG, PNG, or PDF</span>
-          <span className="text-[11px] text-[#6B7280]">Maximum file size 2.5 MB</span>
+          <span className="text-[13px] font-semibold text-[#111111]">Click to upload JPG, PNG, WebP, or PDF</span>
+          <span className="text-[11px] text-[#6B7280]">Maximum file size 5 MB · Uploaded via Cloudinary</span>
         </button>
       )}
 
@@ -238,58 +267,65 @@ export default function HostVerificationPage({
     confirmed: false,
   })
   const [files, setFiles] = useState({})
+  const [uploadingSlots, setUploadingSlots] = useState({})
   const [existingDocs, setExistingDocs] = useState({})
   const [fieldErrors, setFieldErrors] = useState({})
 
-  const applyRecordToState = useCallback(
-    (data) => {
-      setRecord(data)
-      const statusNorm = String(data?.status || currentStatus || 'NOT_SUBMITTED').toUpperCase()
-      onStatusChange?.(statusNorm)
+  const onStatusChangeRef = useRef(onStatusChange)
+  onStatusChangeRef.current = onStatusChange
+  const currentStatusRef = useRef(currentStatus)
+  currentStatusRef.current = currentStatus
+  const userRef = useRef(user)
+  userRef.current = user
 
-      const matchedType =
-        CHARGER_TYPE_OPTIONS.find((opt) =>
-          String(data?.chargerType || '').toLowerCase().includes(opt.value.toLowerCase())
-        )?.value ||
-        data?.chargerType ||
-        'Type 2 AC'
+  const applyRecordToState = useCallback((data, { updateEditing = true } = {}) => {
+    setRecord(data)
+    const statusNorm = String(data?.status || currentStatusRef.current || 'NOT_SUBMITTED').toUpperCase()
+    onStatusChangeRef.current?.(statusNorm)
 
-      setForm((prev) => ({
-        ...prev,
-        fullName: data?.fullName || user?.fullName || prev.fullName || '',
-        phoneNumber: data?.phoneNumber || user?.phoneNumber || prev.phoneNumber || '',
-        idType: ID_TYPES.some((t) => t.value === data?.idType) ? data.idType : 'Aadhaar',
-        idNumber: '',
-        ebConsumerNo: data?.ebConsumerNo || '',
-        chargerType: matchedType,
-        address: data?.address || data?.chargerLocation || '',
-        pincode: data?.pincode || '',
-        confirmed: Boolean(data?.hasSubmission),
-      }))
+    const matchedType =
+      CHARGER_TYPE_OPTIONS.find((opt) =>
+        String(data?.chargerType || '').toLowerCase().includes(opt.value.toLowerCase())
+      )?.value ||
+      data?.chargerType ||
+      'Type 2 AC'
 
-      const docsMap = {}
-      for (const doc of Array.isArray(data?.documents) ? data.documents : []) {
-        if (doc?.key && (doc.dataUrl || doc.fileName)) {
-          docsMap[doc.key] = doc
-        }
+    setForm((prev) => ({
+      ...prev,
+      fullName: data?.fullName || userRef.current?.fullName || prev.fullName || '',
+      phoneNumber: data?.phoneNumber || userRef.current?.phoneNumber || prev.phoneNumber || '',
+      idType: ID_TYPES.some((t) => t.value === data?.idType) ? data.idType : 'Aadhaar',
+      idNumber: '',
+      ebConsumerNo: data?.ebConsumerNo || '',
+      chargerType: matchedType,
+      address: data?.address || data?.chargerLocation || '',
+      pincode: data?.pincode || '',
+      confirmed: Boolean(data?.hasSubmission),
+    }))
+
+    const docsMap = {}
+    for (const doc of Array.isArray(data?.documents) ? data.documents : []) {
+      if (doc?.key && (doc.fileUrl || doc.documentUrl || doc.dataUrl || doc.fileName)) {
+        docsMap[doc.key] = doc
       }
-      setExistingDocs(docsMap)
-      setFiles({})
+    }
+    setExistingDocs(docsMap)
+    setFiles({})
 
+    if (updateEditing) {
       const needsForm =
         !data?.hasSubmission ||
         ['NOT_SUBMITTED', 'REJECTED', 'INFO_REQUESTED'].includes(statusNorm)
       setEditing(needsForm)
-    },
-    [currentStatus, onStatusChange, user?.fullName, user?.phoneNumber]
-  )
+    }
+  }, [])
 
   const loadVerification = useCallback(async () => {
     setLoading(true)
     setLoadError('')
     try {
       const data = await getHostVerification()
-      applyRecordToState(data)
+      applyRecordToState(data, { updateEditing: true })
     } catch (err) {
       setLoadError(err?.message || 'Unable to load host verification status.')
     } finally {
@@ -303,7 +339,8 @@ export default function HostVerificationPage({
 
   const handleSelectFile = async (slotKey, pickedFile) => {
     setFieldErrors((prev) => ({ ...prev, [slotKey]: '' }))
-    if (!ALLOWED_MIME.includes(pickedFile.type)) {
+    const extAllowed = /\.(jpe?g|png|webp|pdf)$/i.test(pickedFile.name || '')
+    if (!ALLOWED_MIME.includes((pickedFile.type || '').toLowerCase()) && !extAllowed) {
       setFieldErrors((prev) => ({
         ...prev,
         [slotKey]: 'Invalid file type. Upload a JPG, PNG, WebP, or PDF file.',
@@ -313,23 +350,36 @@ export default function HostVerificationPage({
     if (pickedFile.size > MAX_FILE_BYTES) {
       setFieldErrors((prev) => ({
         ...prev,
-        [slotKey]: 'File exceeds 2.5 MB limit. Please choose a smaller file.',
+        [slotKey]: 'File exceeds 5 MB limit. Please choose a smaller file.',
       }))
       return
     }
+
+    setUploadingSlots((prev) => ({ ...prev, [slotKey]: true }))
     try {
-      const dataUrl = await readFileAsDataUrl(pickedFile)
+      const uploaded = await uploadHostVerificationDocument(pickedFile, slotKey)
+      const fileUrl = uploaded?.secureUrl || uploaded?.url
+      if (!fileUrl) {
+        throw new Error('Upload succeeded but no Cloudinary URL was returned.')
+      }
       setFiles((prev) => ({
         ...prev,
         [slotKey]: {
-          fileName: pickedFile.name,
-          mimeType: pickedFile.type,
-          fileSize: pickedFile.size,
-          dataUrl,
+          fileName: uploaded.originalFilename || pickedFile.name,
+          mimeType: pickedFile.type || (uploaded.format === 'pdf' ? 'application/pdf' : `image/${uploaded.format || 'jpeg'}`),
+          fileSize: uploaded.bytes || pickedFile.size,
+          fileUrl,
+          publicId: uploaded.publicId || '',
         },
       }))
+      const slotMeta = DOC_SLOTS.find((s) => s.key === slotKey)
+      onShowToast?.(`${slotMeta?.label || 'Document'} uploaded to Cloudinary.`, 'success')
     } catch (err) {
-      setFieldErrors((prev) => ({ ...prev, [slotKey]: err.message }))
+      const msg = err?.message || 'Unable to upload document to Cloudinary.'
+      setFieldErrors((prev) => ({ ...prev, [slotKey]: msg }))
+      onShowToast?.(msg, 'error')
+    } finally {
+      setUploadingSlots((prev) => ({ ...prev, [slotKey]: false }))
     }
   }
 
@@ -395,9 +445,15 @@ export default function HostVerificationPage({
     return Object.keys(errs).length === 0
   }
 
+  const isUploadingAny = Object.values(uploadingSlots).some(Boolean)
+
   const handleSubmit = async (e) => {
     e.preventDefault()
     setSubmitError('')
+    if (isUploadingAny) {
+      setSubmitError('Please wait for your KYC documents to finish uploading to Cloudinary.')
+      return
+    }
     if (!validate()) return
 
     setSubmitting(true)
@@ -418,8 +474,9 @@ export default function HostVerificationPage({
           fileName: uploaded?.fileName || prev?.fileName || '',
           mimeType: uploaded?.mimeType || prev?.mimeType || '',
           fileSize: uploaded?.fileSize || prev?.fileSize || null,
-          dataUrl: uploaded?.dataUrl || undefined,
-          keepExisting: !uploaded && Boolean(prev?.dataUrl),
+          fileUrl: uploaded?.fileUrl || undefined,
+          publicId: uploaded?.publicId || undefined,
+          keepExisting: !uploaded && Boolean(prev?.fileUrl || prev?.documentUrl || prev?.dataUrl),
         }
       }).filter(Boolean)
 
@@ -505,6 +562,23 @@ export default function HostVerificationPage({
           </button>
         )}
       </PageHeader>
+
+      {/* Cloudinary Configuration Notice */}
+      {record?.cloudinaryConfigured === false && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-2xl border border-solid border-[#FFAB00]/40 bg-[#FFAB00]/10 px-4 py-3 text-[13px] text-[#7A4F00]"
+        >
+          <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <div>
+            <strong className="font-semibold">Cloudinary credentials required:</strong> Replace{' '}
+            <code className="font-mono text-[12px]">CLOUDINARY_CLOUD_NAME</code>,{' '}
+            <code className="font-mono text-[12px]">CLOUDINARY_API_KEY</code>, and{' '}
+            <code className="font-mono text-[12px]">CLOUDINARY_API_SECRET</code> in{' '}
+            <code className="font-mono text-[12px]">backend/.env</code> and restart the backend server to enable KYC image uploads.
+          </div>
+        </div>
+      )}
 
       {/* Current Verification Status Card */}
       <section className={cx(card, 'flex flex-col gap-4 p-5 sm:p-6')}>
@@ -613,7 +687,20 @@ export default function HostVerificationPage({
                 </h3>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   {submittedDocs.map((doc) => {
-                    const isImg = doc.mimeType?.startsWith('image/') && doc.dataUrl
+                    const assetUrl = doc.fileUrl || doc.documentUrl || doc.dataUrl
+                    const isPdf = Boolean(
+                      assetUrl &&
+                        (/\.pdf(\?|$)/i.test(assetUrl) ||
+                          assetUrl.includes('/raw/upload/') ||
+                          String(doc.mimeType || '').toLowerCase() === 'application/pdf')
+                    )
+                    const isImg = Boolean(
+                      assetUrl &&
+                        !isPdf &&
+                        (doc.mimeType?.startsWith('image/') ||
+                          /\.(jpe?g|png|webp)(\?|$)/i.test(assetUrl) ||
+                          assetUrl.includes('/image/upload/'))
+                    )
                     return (
                       <div
                         key={doc.key}
@@ -621,7 +708,7 @@ export default function HostVerificationPage({
                       >
                         {isImg ? (
                           <img
-                            src={doc.dataUrl}
+                            src={assetUrl}
                             alt={doc.fileName || doc.label}
                             className="size-12 shrink-0 rounded-lg border border-solid border-[#E5E7EB] object-cover"
                           />
@@ -636,6 +723,17 @@ export default function HostVerificationPage({
                             {doc.fileName || doc.referenceNumber || doc.documentType}
                           </p>
                         </div>
+                        {assetUrl && /^https?:\/\//i.test(assetUrl) && (
+                          <a
+                            href={assetUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`View ${doc.label}`}
+                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg border border-solid border-[#E5E7EB] bg-white text-[#111111] hover:bg-[#F1F2F4]"
+                          >
+                            <ExternalLink size={14} aria-hidden="true" />
+                          </a>
+                        )}
                       </div>
                     )
                   })}
@@ -760,6 +858,7 @@ export default function HostVerificationPage({
               slot={DOC_SLOTS[0]}
               fileState={files.GOVERNMENT_ID}
               existingDoc={existingDocs.GOVERNMENT_ID}
+              uploading={Boolean(uploadingSlots.GOVERNMENT_ID)}
               error={fieldErrors.GOVERNMENT_ID}
               onSelectFile={handleSelectFile}
               onClear={handleClearFile}
@@ -849,6 +948,7 @@ export default function HostVerificationPage({
               slot={DOC_SLOTS[1]}
               fileState={files.EB_UTILITY_BILL}
               existingDoc={existingDocs.EB_UTILITY_BILL}
+              uploading={Boolean(uploadingSlots.EB_UTILITY_BILL)}
               error={fieldErrors.EB_UTILITY_BILL}
               onSelectFile={handleSelectFile}
               onClear={handleClearFile}
@@ -858,6 +958,7 @@ export default function HostVerificationPage({
               slot={DOC_SLOTS[2]}
               fileState={files.STATION_PREMISES}
               existingDoc={existingDocs.STATION_PREMISES}
+              uploading={Boolean(uploadingSlots.STATION_PREMISES)}
               error={fieldErrors.STATION_PREMISES}
               onSelectFile={handleSelectFile}
               onClear={handleClearFile}
@@ -901,9 +1002,11 @@ export default function HostVerificationPage({
                   Cancel
                 </button>
               )}
-              <button type="submit" disabled={submitting} className={primaryButton}>
+              <button type="submit" disabled={submitting || isUploadingAny} className={primaryButton}>
                 {submitting && <Spinner />}
-                {statusNorm === 'REJECTED' || record?.hasSubmission
+                {isUploadingAny
+                  ? 'Uploading documents…'
+                  : statusNorm === 'REJECTED' || record?.hasSubmission
                   ? 'Resubmit for verification'
                   : 'Submit for verification'}
               </button>

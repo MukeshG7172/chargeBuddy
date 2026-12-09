@@ -37,9 +37,10 @@ function clearToken() {
 
 export async function apiRequest(endpoint, options = {}) {
   const token = readToken()
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
 
   const headers = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...options.headers,
   }
@@ -95,6 +96,7 @@ export const apiPost = (endpoint, body) => apiRequest(endpoint, { method: 'POST'
 export const apiPut = (endpoint, body) => apiRequest(endpoint, { method: 'PUT', body: JSON.stringify(body) })
 export const apiDelete = (endpoint) => apiRequest(endpoint, { method: 'DELETE' })
 export const apiPatch = (endpoint, body) => apiRequest(endpoint, { method: 'PATCH', body: JSON.stringify(body) })
+export const apiUpload = (endpoint, formData) => apiRequest(endpoint, { method: 'POST', body: formData })
 
 /** Backend wraps payloads as { success, message, data }. */
 const unwrap = (res) => res?.data ?? res
@@ -149,6 +151,12 @@ export const getHostWallet = () => apiGet('/payments/wallet').then(unwrap)
 
 /* ─── Host Verification (KYC) ─── */
 export const getHostVerification = () => apiGet('/verification/host').then(unwrap)
+export const uploadHostVerificationDocument = (file, documentKey = 'GOVERNMENT_ID') => {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('documentKey', documentKey)
+  return apiUpload('/verification/host/upload', formData).then(unwrap)
+}
 export const submitHostVerification = (payload) =>
   apiPost('/verification/host', payload).then(unwrap)
 

@@ -114,9 +114,7 @@ export default function HostView({ section: propSection, segments: propSegments 
         return (
           <HostVerificationPage
             currentStatus={kycStatus}
-            onStatusChange={(newStatus) => {
-              setKycStatus(newStatus)
-            }}
+            onStatusChange={setKycStatus}
             onShowToast={showToast}
           />
         )
