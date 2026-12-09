@@ -127,7 +127,7 @@ export default function AdminVerificationsPage({ onShowToast }) {
     setRevealingId(true)
     try {
       const res = await apiPost(`/admin/verifications/${target.id}/reveal`, {})
-      setRevealedIds((prev) => ({ ...prev, [target.id]: true }))
+      setRevealedIds((prev) => ({ ...prev, [target.id]: res?.data?.revealedId || true }))
       onShowToast?.({
         type: 'success',
         message: 'Sensitive KYC identifier inspection logged',
@@ -581,6 +581,7 @@ export default function AdminVerificationsPage({ onShowToast }) {
         detail={inspectDetail}
         loadingDetail={loadingDetail}
         isRevealed={Boolean(revealedIds[(inspectDetail || inspectModal.record)?.id])}
+        revealedId={typeof revealedIds[(inspectDetail || inspectModal.record)?.id] === 'string' ? revealedIds[(inspectDetail || inspectModal.record)?.id] : ''}
         revealing={revealingId}
         onRevealId={handleRevealId}
         onClose={() => setInspectModal({ open: false, mode: 'details', record: null })}

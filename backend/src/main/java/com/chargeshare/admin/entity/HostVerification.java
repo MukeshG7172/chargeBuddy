@@ -21,11 +21,20 @@ public class HostVerification {
     @Column(name = "user_id", nullable = false, unique = true)
     private String userId;
 
+    @Column(name = "full_name")
+    private String fullName;
+
+    @Column(name = "contact_number", length = 64)
+    private String contactNumber;
+
     @Column(name = "id_type")
     private String idType;
 
     @Column(name = "masked_id_number")
     private String maskedIdNumber;
+
+    @Column(name = "raw_id_number", length = 128)
+    private String rawIdNumber;
 
     @Column(name = "eb_consumer_no")
     private String ebConsumerNo;
@@ -35,6 +44,15 @@ public class HostVerification {
 
     @Column(length = 20)
     private String pincode;
+
+    @Column(name = "charger_location", columnDefinition = "TEXT")
+    private String chargerLocation;
+
+    @Column(name = "charger_type", length = 128)
+    private String chargerType;
+
+    @Column(name = "documents_json", columnDefinition = "TEXT")
+    private String documentsJson;
 
     @Column(nullable = false)
     private String status; // PENDING, APPROVED, REJECTED, INFO_REQUESTED

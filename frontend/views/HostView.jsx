@@ -5,6 +5,8 @@ import dynamic from 'next/dynamic'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import PortalShell from '@/components/common/PortalShell'
 import DisputesView from '@/views/DisputesView'
+import { getHostVerification } from '@/lib/api'
+import { useAuth } from '@/context/AuthContext'
 
 const HostLayout = dynamic(() => import('@/components/host/HostLayout'))
 const HostVerificationPage = dynamic(() => import('@/components/host/HostVerificationPage'))
@@ -24,11 +26,26 @@ export default function HostView({ section: propSection, segments: propSegments 
   const pathname = usePathname()
   const router = useRouter()
   const searchParams = useSearchParams()
+  const { user } = useAuth()
 
-  // Track host-level KYC state across the portal
-  const [kycStatus, setKycStatus] = useState('APPROVED') // 'NOT_SUBMITTED' | 'PENDING' | 'APPROVED' | 'REJECTED'
+  // Track host-level KYC state across the portal (synced from backend)
+  const [kycStatus, setKycStatus] = useState('APPROVED') // 'NOT_SUBMITTED' | 'PENDING' | 'INFO_REQUESTED' | 'APPROVED' | 'REJECTED'
   const [activeChargerId, setActiveChargerId] = useState(null)
   const [toastNotification, setToastNotification] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    if (!user?.email) return undefined
+    getHostVerification()
+      .then((res) => {
+        if (!active || !res?.status) return
+        setKycStatus(String(res.status).toUpperCase())
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [user?.email])
 
   // Parse path segments: ['host', subSection, subId, subAction]
   const segments = (pathname || '').split('/').filter(Boolean)
@@ -72,35 +89,15 @@ export default function HostView({ section: propSection, segments: propSegments 
   ].includes(subSection)
   const isShellPage =
     !isRemovedSetup &&
-    (['checkin', 'earnings', 'reviews', 'disputes', 'profile', 'bookings'].includes(subSection) ||
+    (['verification', 'checkin', 'earnings', 'reviews', 'disputes', 'profile', 'bookings'].includes(subSection) ||
       (subSection === 'chargers' && !isSetup && !subAction))
 
-  // Same verification gate HostLayout applies to the other host pages.
-  const isGated = (isOverview || isSetup || isShellPage) && kycStatus !== 'APPROVED'
   useEffect(() => {
     if (isRemovedSetup) router.replace('/host/chargers')
-    else if (isGated) router.replace('/host/verification')
-  }, [isRemovedSetup, isGated, router])
+  }, [isRemovedSetup, router])
 
   // Render the matching sub-page
   const renderSubPage = () => {
-    // H0: Verification (/host/verification)
-    if (subSection === 'verification') {
-      return (
-        <HostVerificationPage
-          kycStatus={kycStatus}
-          onKycStatusChange={(newStatus) => {
-            setKycStatus(newStatus)
-            showToast({
-              type: 'success',
-              message: `KYC verification status changed to ${newStatus}.`,
-            })
-          }}
-          onShowToast={showToast}
-        />
-      )
-    }
-
     // H5: Availability & quiet hours (/host/chargers/[id]/availability)
     if (subSection === 'chargers' && subId && subAction === 'availability') {
       return <HostAvailabilityPage chargerId={subId} onShowToast={showToast} />
@@ -113,6 +110,16 @@ export default function HostView({ section: propSection, segments: propSegments 
   const renderShellPage = () => {
     const bookingId = searchParams?.get('bookingId') || ''
     switch (subSection) {
+      case 'verification': // /host/verification
+        return (
+          <HostVerificationPage
+            currentStatus={kycStatus}
+            onStatusChange={(newStatus) => {
+              setKycStatus(newStatus)
+            }}
+            onShowToast={showToast}
+          />
+        )
       case 'chargers': // /host/chargers and /host/chargers/[id]
         return subId ? (
           <HostChargerSettingsPage chargerId={subId} onShowToast={showToast} />
@@ -143,14 +150,13 @@ export default function HostView({ section: propSection, segments: propSegments 
   if (isRemovedSetup) return null
 
   if (isShellPage) {
-    if (isGated) return null
     return (
       <PortalShell
         activeHref={`/host/${subSection}`}
         kycStatus={kycStatus}
         toast={toastNotification}
         onDismissToast={dismissToast}
-        narrow={subSection === 'profile'}
+        narrow={subSection === 'profile' || subSection === 'verification'}
       >
         {renderShellPage()}
       </PortalShell>
@@ -158,7 +164,6 @@ export default function HostView({ section: propSection, segments: propSegments 
   }
 
   if (isOverview) {
-    if (isGated) return null
     return (
       <HostDashboard
         activeChargerId={activeChargerId}
@@ -172,7 +177,6 @@ export default function HostView({ section: propSection, segments: propSegments 
   }
 
   if (isSetup) {
-    if (isGated) return null
     return (
       <ChargerSetupView
         chargerId={setupChargerId}

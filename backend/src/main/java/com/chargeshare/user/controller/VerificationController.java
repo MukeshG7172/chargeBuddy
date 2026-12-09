@@ -6,13 +6,17 @@ import com.chargeshare.user.dto.ApiResponse;
 import com.chargeshare.user.dto.SendOtpRequestDTO;
 import com.chargeshare.user.dto.VerificationStatusResponseDTO;
 import com.chargeshare.user.dto.VerifyOtpRequestDTO;
+import com.chargeshare.user.service.HostVerificationService;
 import com.chargeshare.user.service.VerificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
 
 @Slf4j
 @RestController
@@ -21,6 +25,7 @@ import org.springframework.web.bind.annotation.*;
 public class VerificationController {
 
     private final VerificationService verificationService;
+    private final HostVerificationService hostVerificationService;
 
     @PostMapping("/send-email-otp")
     public ResponseEntity<ApiResponse<VerificationStatusResponseDTO>> sendEmailOtp(
@@ -81,6 +86,27 @@ public class VerificationController {
         }
         VerificationStatusResponseDTO res = verificationService.getVerificationStatus(principal.getId());
         return ResponseEntity.ok(ApiResponse.ok(res, "Verification status retrieved"));
+    }
+
+    @GetMapping("/host")
+    @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getHostVerification(
+            @AuthenticationPrincipal UserPrincipal principal) {
+        if (principal == null) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Authentication required.");
+        }
+        return ResponseEntity.ok(ApiResponse.ok(hostVerificationService.getMyVerification(principal), "Host KYC record retrieved"));
+    }
+
+    @PostMapping("/host")
+    @PreAuthorize("hasAnyRole('HOST', 'ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> submitHostVerification(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestBody Map<String, Object> body) {
+        if (principal == null) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Authentication required.");
+        }
+        return ResponseEntity.ok(ApiResponse.ok(hostVerificationService.submitVerification(principal, body), "Verification submitted for review"));
     }
 }
 

@@ -24,6 +24,7 @@ const MENU_LINKS = [
 const KYC_LABEL = {
   APPROVED: 'Verified Host',
   PENDING: 'KYC In Review',
+  INFO_REQUESTED: 'Info Requested',
   REJECTED: 'KYC Rejected',
   NOT_SUBMITTED: 'KYC Required',
 }

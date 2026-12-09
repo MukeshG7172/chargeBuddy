@@ -1,6 +1,8 @@
 package com.chargeshare.admin.repository;
 
 import com.chargeshare.user.dto.PaginationMeta;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -22,6 +24,7 @@ import java.util.*;
 public class AdminQueryRepository {
 
     private static final int MAX_PAGE_SIZE = 100;
+    private static final ObjectMapper DOC_MAPPER = new ObjectMapper();
     private final NamedParameterJdbcTemplate jdbc;
 
     public record PagedResult(List<Map<String, Object>> rows, PaginationMeta pagination, Map<String, Object> meta) {}
@@ -55,7 +58,7 @@ public class AdminQueryRepository {
         String normStatus = StringUtils.hasText(status) ? status.trim().toUpperCase() : "ALL";
         String like = toLikePattern(search);
 
-        String effectiveExpr = "COALESCE(NULLIF(UPPER(hv.status), ''), CASE WHEN u.\"isVerified\" = true THEN 'APPROVED' ELSE 'PENDING' END)";
+        String effectiveExpr = "UPPER(COALESCE(NULLIF(hv.status, ''), 'PENDING'))";
 
         StringBuilder where = new StringBuilder(" WHERE u.role::text = 'HOST' ");
         MapSqlParameterSource params = new MapSqlParameterSource();
@@ -68,7 +71,7 @@ public class AdminQueryRepository {
         }
 
         if (like != null) {
-            where.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q OR LOWER(COALESCE(hv.address, '')) LIKE :q OR EXISTS (SELECT 1 FROM chargers ch WHERE ch.\"hostId\" = u.id AND (LOWER(COALESCE(ch.address, '')) LIKE :q OR LOWER(COALESCE(ch.title, '')) LIKE :q))) ");
+            where.append(" AND (LOWER(COALESCE(hv.full_name, u.\"fullName\")) LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(hv.contact_number, u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q OR LOWER(COALESCE(hv.charger_location, hv.address, '')) LIKE :q OR EXISTS (SELECT 1 FROM chargers ch WHERE ch.\"hostId\" = u.id AND (LOWER(COALESCE(ch.address, '')) LIKE :q OR LOWER(COALESCE(ch.title, '')) LIKE :q))) ");
             params.addValue("q", like);
         }
 
@@ -76,7 +79,7 @@ public class AdminQueryRepository {
         MapSqlParameterSource countAllParams = new MapSqlParameterSource();
         StringBuilder countAllWhere = new StringBuilder(" WHERE u.role::text = 'HOST' ");
         if (like != null) {
-            countAllWhere.append(" AND (LOWER(u.\"fullName\") LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q OR LOWER(COALESCE(hv.address, '')) LIKE :q OR EXISTS (SELECT 1 FROM chargers ch WHERE ch.\"hostId\" = u.id AND (LOWER(COALESCE(ch.address, '')) LIKE :q OR LOWER(COALESCE(ch.title, '')) LIKE :q))) ");
+            countAllWhere.append(" AND (LOWER(COALESCE(hv.full_name, u.\"fullName\")) LIKE :q OR LOWER(u.email) LIKE :q OR LOWER(COALESCE(hv.contact_number, u.\"phoneNumber\", '')) LIKE :q OR LOWER(COALESCE(hv.id, u.id)) LIKE :q OR LOWER(COALESCE(hv.charger_location, hv.address, '')) LIKE :q OR EXISTS (SELECT 1 FROM chargers ch WHERE ch.\"hostId\" = u.id AND (LOWER(COALESCE(ch.address, '')) LIKE :q OR LOWER(COALESCE(ch.title, '')) LIKE :q))) ");
             countAllParams.addValue("q", like);
         }
         Map<String, Long> countsMap = fetchVerificationStatusCounts(effectiveExpr, countAllWhere.toString(), countAllParams);
@@ -85,7 +88,7 @@ public class AdminQueryRepository {
                 : fetchVerificationStatusCounts(effectiveExpr, " WHERE u.role::text = 'HOST' ", new MapSqlParameterSource());
 
         Long totalObj = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " + where,
+                "SELECT COUNT(*) FROM users u JOIN host_verifications hv ON hv.user_id = u.id " + where,
                 params, Long.class
         );
         long total = totalObj != null ? totalObj : 0L;
@@ -103,9 +106,11 @@ public class AdminQueryRepository {
 
         String sql = "SELECT u.id AS user_id, u.\"fullName\" AS host_name, u.email AS host_email, u.\"phoneNumber\" AS host_phone, " +
                 "u.\"isVerified\" AS is_verified_user, u.\"createdAt\" AS user_created_at, " +
-                "hv.id AS verif_id, hv.id_type, hv.masked_id_number, hv.eb_consumer_no, hv.address, hv.pincode, " +
+                "hv.id AS verif_id, hv.full_name AS kyc_full_name, hv.contact_number AS kyc_phone, " +
+                "hv.id_type, hv.masked_id_number, hv.eb_consumer_no, hv.address, hv.pincode, " +
+                "hv.charger_location, hv.charger_type, hv.documents_json, " +
                 effectiveExpr + " AS effective_status, hv.review_note, hv.submitted_at, hv.reviewed_at, hv.reviewed_by " +
-                "FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " +
+                "FROM users u JOIN host_verifications hv ON hv.user_id = u.id " +
                 where +
                 " ORDER BY COALESCE(hv.submitted_at, u.\"createdAt\") DESC NULLS LAST, u.id ASC " +
                 " LIMIT :limit OFFSET :offset";
@@ -139,20 +144,19 @@ public class AdminQueryRepository {
         List<Map<String, Object>> items = new ArrayList<>();
         for (Map<String, Object> r : rawRows) {
             String uid = String.valueOf(r.get("user_id"));
-            String verifId = r.get("verif_id") != null
-                    ? String.valueOf(r.get("verif_id"))
-                    : "VER-" + uid.substring(0, Math.min(8, uid.length())).toUpperCase();
+            String verifId = String.valueOf(r.get("verif_id"));
             List<Map<String, Object>> hostChargers = chargersByHost.getOrDefault(uid, List.of());
             String primaryChargerAddr = hostChargers.isEmpty() || hostChargers.get(0).get("address") == null
                     ? null
                     : String.valueOf(hostChargers.get(0).get("address"));
+            String hvChargerLocation = r.get("charger_location") != null ? String.valueOf(r.get("charger_location")) : null;
             String hvAddress = r.get("address") != null ? String.valueOf(r.get("address")) : null;
-            String chargerLocation = StringUtils.hasText(primaryChargerAddr)
-                    ? primaryChargerAddr
-                    : (StringUtils.hasText(hvAddress) ? hvAddress : "Not listed yet");
+            String chargerLocation = StringUtils.hasText(hvChargerLocation)
+                    ? hvChargerLocation
+                    : (StringUtils.hasText(primaryChargerAddr) ? primaryChargerAddr : (StringUtils.hasText(hvAddress) ? hvAddress : "Not provided"));
             String chargerAddr = StringUtils.hasText(primaryChargerAddr)
                     ? primaryChargerAddr
-                    : "Residential address on file";
+                    : (StringUtils.hasText(hvAddress) ? hvAddress : "Not provided");
 
             LocalDateTime submittedAt = toLocalDateTime(r.get("submitted_at"));
             if (submittedAt == null) submittedAt = toLocalDateTime(r.get("user_created_at"));
@@ -160,21 +164,38 @@ public class AdminQueryRepository {
             String effStatus = String.valueOf(r.get("effective_status"));
             long waitingHours = Math.max(0, ChronoUnit.HOURS.between(submittedAt, now));
 
-            String idType = r.get("id_type") != null ? String.valueOf(r.get("id_type")) : "Aadhaar / EB KYC";
-            String maskedIdNumber = r.get("masked_id_number") != null
-                    ? String.valueOf(r.get("masked_id_number"))
-                    : "•••• •••• " + Math.abs(uid.hashCode() % 9000 + 1000);
-            String ebConsumerNo = r.get("eb_consumer_no") != null ? String.valueOf(r.get("eb_consumer_no")) : "TNEB-VERIFIED-REF";
+            String kycHostName = r.get("kyc_full_name") != null && StringUtils.hasText(String.valueOf(r.get("kyc_full_name")))
+                    ? String.valueOf(r.get("kyc_full_name"))
+                    : String.valueOf(r.get("host_name"));
+            String kycPhone = r.get("kyc_phone") != null && StringUtils.hasText(String.valueOf(r.get("kyc_phone")))
+                    ? String.valueOf(r.get("kyc_phone"))
+                    : (r.get("host_phone") != null ? String.valueOf(r.get("host_phone")) : "Not provided");
+
+            String idType = r.get("id_type") != null ? String.valueOf(r.get("id_type")) : "Not submitted";
+            String maskedIdNumber = r.get("masked_id_number") != null ? String.valueOf(r.get("masked_id_number")) : "Not submitted";
+            String ebConsumerNo = r.get("eb_consumer_no") != null ? String.valueOf(r.get("eb_consumer_no")) : "Not submitted";
             String resolvedAddress = StringUtils.hasText(hvAddress) ? hvAddress : chargerAddr;
-            String pincode = r.get("pincode") != null ? String.valueOf(r.get("pincode")) : "600001";
-            String chargerType = formatChargerTypeSummary(hostChargers);
+            String pincode = r.get("pincode") != null ? String.valueOf(r.get("pincode")) : "";
+            String hvChargerType = r.get("charger_type") != null ? String.valueOf(r.get("charger_type")) : null;
+            String chargerType = StringUtils.hasText(hvChargerType)
+                    ? hvChargerType
+                    : formatChargerTypeSummary(hostChargers);
+
+            String docsJson = r.get("documents_json") != null ? String.valueOf(r.get("documents_json")) : null;
+            List<Map<String, Object>> parsedDocs = parseStoredDocuments(docsJson, effStatus);
+            if (parsedDocs.isEmpty() && r.get("id_type") != null) {
+                parsedDocs = buildVerificationDocuments(
+                        idType, maskedIdNumber, ebConsumerNo, resolvedAddress, pincode, effStatus, submittedAt, hostChargers.size(), chargerType
+                );
+            }
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("id", verifId);
             item.put("userId", uid);
-            item.put("hostName", r.get("host_name"));
+            item.put("hasSubmittedKyc", true);
+            item.put("hostName", kycHostName);
             item.put("hostEmail", r.get("host_email"));
-            item.put("hostPhone", r.get("host_phone") != null ? r.get("host_phone") : "Not provided");
+            item.put("hostPhone", kycPhone);
             item.put("idType", idType);
             item.put("maskedIdNumber", maskedIdNumber);
             item.put("ebConsumerNo", ebConsumerNo);
@@ -195,9 +216,7 @@ public class AdminQueryRepository {
             item.put("primaryConnectorType", hostChargers.isEmpty() ? null : hostChargers.get(0).get("connectorType"));
             item.put("primaryPowerOutputKw", hostChargers.isEmpty() ? null : hostChargers.get(0).get("powerOutputKw"));
             item.put("chargers", hostChargers);
-            item.put("documents", buildVerificationDocuments(
-                    idType, maskedIdNumber, ebConsumerNo, resolvedAddress, pincode, effStatus, submittedAt, hostChargers.size(), chargerType
-            ));
+            item.put("documents", parsedDocs);
             item.put("isVerifiedUser", Boolean.TRUE.equals(r.get("is_verified_user")));
             items.add(item);
         }
@@ -211,7 +230,7 @@ public class AdminQueryRepository {
     private Map<String, Long> fetchVerificationStatusCounts(String effectiveExpr, String whereClause, MapSqlParameterSource params) {
         List<Map<String, Object>> tabRows = jdbc.queryForList(
                 "SELECT " + effectiveExpr + " AS eff_status, COUNT(*) AS cnt " +
-                "FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id " +
+                "FROM users u JOIN host_verifications hv ON hv.user_id = u.id " +
                 whereClause + " GROUP BY " + effectiveExpr,
                 params
         );
@@ -304,6 +323,29 @@ public class AdminQueryRepository {
         premises.put("summary", chargersCount > 0 ? chargersCount + " registered station(s) linked" : "Awaiting station listing");
 
         return List.of(govId, ebBill, premises);
+    }
+
+    public static List<Map<String, Object>> parseStoredDocuments(String documentsJson, String verificationStatus) {
+        if (!StringUtils.hasText(documentsJson)) return List.of();
+        try {
+            List<Map<String, Object>> parsed = DOC_MAPPER.readValue(documentsJson, new TypeReference<>() {});
+            String norm = verificationStatus != null ? verificationStatus.toUpperCase() : "PENDING";
+            String syncedStatus = switch (norm) {
+                case "APPROVED" -> "VERIFIED";
+                case "REJECTED" -> "REJECTED";
+                case "INFO_REQUESTED" -> "INFO_REQUESTED";
+                default -> "PENDING";
+            };
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (Map<String, Object> doc : parsed) {
+                Map<String, Object> copy = new LinkedHashMap<>(doc);
+                copy.put("status", syncedStatus);
+                out.add(copy);
+            }
+            return out;
+        } catch (Exception ex) {
+            return List.of();
+        }
     }
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -1003,12 +1045,12 @@ public class AdminQueryRepository {
             co2SavedKg = Math.round(totalKwh * 0.71 * 10.0) / 10.0;
         }
 
-        String effStatus = "COALESCE(NULLIF(UPPER(hv.status), ''), CASE WHEN u.\"isVerified\" = true THEN 'APPROVED' ELSE 'PENDING' END)";
+        String effStatus = "UPPER(COALESCE(NULLIF(hv.status, ''), 'PENDING'))";
         Map<String, Object> verifStats = jdbc.queryForMap(
-                "SELECT COUNT(*) FILTER (WHERE " + effStatus + " = 'PENDING') AS pending_verifs, " +
-                "COUNT(*) FILTER (WHERE " + effStatus + " = 'PENDING' " +
+                "SELECT COUNT(*) FILTER (WHERE " + effStatus + " IN ('PENDING', 'INFO_REQUESTED')) AS pending_verifs, " +
+                "COUNT(*) FILTER (WHERE " + effStatus + " IN ('PENDING', 'INFO_REQUESTED') " +
                 "AND COALESCE(hv.submitted_at, u.\"createdAt\", CURRENT_TIMESTAMP) <= CURRENT_TIMESTAMP - INTERVAL '48 hours') AS overdue_verifs " +
-                "FROM users u LEFT JOIN host_verifications hv ON hv.user_id = u.id WHERE u.role::text = 'HOST'",
+                "FROM users u JOIN host_verifications hv ON hv.user_id = u.id WHERE u.role::text = 'HOST'",
                 new MapSqlParameterSource()
         );
 

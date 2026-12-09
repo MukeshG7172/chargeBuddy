@@ -90,11 +90,17 @@ public class AdminSchemaInitializer {
                 CREATE TABLE IF NOT EXISTS host_verifications (
                     id VARCHAR(64) PRIMARY KEY,
                     user_id VARCHAR(255) NOT NULL UNIQUE,
+                    full_name VARCHAR(255),
+                    contact_number VARCHAR(64),
                     id_type VARCHAR(64),
                     masked_id_number VARCHAR(64),
+                    raw_id_number VARCHAR(128),
                     eb_consumer_no VARCHAR(64),
                     address TEXT,
                     pincode VARCHAR(20),
+                    charger_location TEXT,
+                    charger_type VARCHAR(128),
+                    documents_json TEXT,
                     status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
                     review_note TEXT,
                     submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -102,6 +108,13 @@ public class AdminSchemaInitializer {
                     reviewed_by VARCHAR(255)
                 )
             """);
+
+            jdbcTemplate.execute("ALTER TABLE host_verifications ADD COLUMN IF NOT EXISTS full_name VARCHAR(255)");
+            jdbcTemplate.execute("ALTER TABLE host_verifications ADD COLUMN IF NOT EXISTS contact_number VARCHAR(64)");
+            jdbcTemplate.execute("ALTER TABLE host_verifications ADD COLUMN IF NOT EXISTS raw_id_number VARCHAR(128)");
+            jdbcTemplate.execute("ALTER TABLE host_verifications ADD COLUMN IF NOT EXISTS charger_location TEXT");
+            jdbcTemplate.execute("ALTER TABLE host_verifications ADD COLUMN IF NOT EXISTS charger_type VARCHAR(128)");
+            jdbcTemplate.execute("ALTER TABLE host_verifications ADD COLUMN IF NOT EXISTS documents_json TEXT");
 
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_audit_created_at ON admin_audit_logs (created_at DESC, id ASC)");
             jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_audit_action ON admin_audit_logs (action)");

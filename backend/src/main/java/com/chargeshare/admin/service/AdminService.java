@@ -232,43 +232,51 @@ public class AdminService {
         }
 
         List<Charger> hostChargers = chargerRepository.findByHostId(host.getId());
-        String chargerAddr = hostChargers.isEmpty() ? "Residential address on file" : hostChargers.get(0).getAddress();
-        String effStatus = (existingHv != null && StringUtils.hasText(existingHv.getStatus()))
+        boolean hasSubmitted = existingHv != null;
+        String chargerAddr = hostChargers.isEmpty()
+                ? (hasSubmitted && StringUtils.hasText(existingHv.getAddress()) ? existingHv.getAddress() : "Not provided")
+                : hostChargers.get(0).getAddress();
+        String effStatus = (hasSubmitted && StringUtils.hasText(existingHv.getStatus()))
                 ? existingHv.getStatus()
-                : (Boolean.TRUE.equals(host.getIsVerified()) ? "APPROVED" : "PENDING");
-        LocalDateTime submittedAt = (existingHv != null && existingHv.getSubmittedAt() != null)
+                : (Boolean.TRUE.equals(host.getIsVerified()) ? "APPROVED" : "NOT_SUBMITTED");
+        LocalDateTime submittedAt = (hasSubmitted && existingHv.getSubmittedAt() != null)
                 ? existingHv.getSubmittedAt()
-                : (host.getCreatedAt() != null ? host.getCreatedAt() : LocalDateTime.now());
-        long waitingHours = Math.max(0, ChronoUnit.HOURS.between(submittedAt, LocalDateTime.now()));
-        String verifId = existingHv != null
+                : host.getCreatedAt();
+        long waitingHours = submittedAt != null ? Math.max(0, ChronoUnit.HOURS.between(submittedAt, LocalDateTime.now())) : 0L;
+        String verifId = hasSubmitted
                 ? existingHv.getId()
                 : "VER-" + host.getId().substring(0, Math.min(8, host.getId().length())).toUpperCase();
 
-        String chargerLocation = hostChargers.isEmpty()
-                ? (existingHv != null && StringUtils.hasText(existingHv.getAddress()) ? existingHv.getAddress() : "Not listed yet")
-                : chargerAddr;
-        String idType = existingHv != null && existingHv.getIdType() != null ? existingHv.getIdType() : "Aadhaar / EB KYC";
-        String maskedIdNumber = existingHv != null && existingHv.getMaskedIdNumber() != null ? existingHv.getMaskedIdNumber() : "•••• •••• " + Math.abs(host.getId().hashCode() % 9000 + 1000);
-        String ebConsumerNo = existingHv != null && existingHv.getEbConsumerNo() != null ? existingHv.getEbConsumerNo() : "TNEB-VERIFIED-REF";
-        String resolvedAddress = existingHv != null && existingHv.getAddress() != null ? existingHv.getAddress() : chargerAddr;
-        String pincode = existingHv != null && existingHv.getPincode() != null ? existingHv.getPincode() : "600001";
+        String hostName = hasSubmitted && StringUtils.hasText(existingHv.getFullName()) ? existingHv.getFullName() : host.getFullName();
+        String hostPhone = hasSubmitted && StringUtils.hasText(existingHv.getContactNumber())
+                ? existingHv.getContactNumber()
+                : (host.getPhoneNumber() != null ? host.getPhoneNumber() : "Not provided");
+        String chargerLocation = hasSubmitted && StringUtils.hasText(existingHv.getChargerLocation())
+                ? existingHv.getChargerLocation()
+                : (!hostChargers.isEmpty() ? chargerAddr : (hasSubmitted && StringUtils.hasText(existingHv.getAddress()) ? existingHv.getAddress() : "Not listed yet"));
+        String idType = hasSubmitted && existingHv.getIdType() != null ? existingHv.getIdType() : "Not submitted";
+        String maskedIdNumber = hasSubmitted && existingHv.getMaskedIdNumber() != null ? existingHv.getMaskedIdNumber() : "Not submitted";
+        String ebConsumerNo = hasSubmitted && existingHv.getEbConsumerNo() != null ? existingHv.getEbConsumerNo() : "Not submitted";
+        String resolvedAddress = hasSubmitted && existingHv.getAddress() != null ? existingHv.getAddress() : chargerAddr;
+        String pincode = hasSubmitted && existingHv.getPincode() != null ? existingHv.getPincode() : "";
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("id", verifId);
         resp.put("userId", host.getId());
-        resp.put("hostName", host.getFullName());
+        resp.put("hasSubmittedKyc", hasSubmitted);
+        resp.put("hostName", hostName);
         resp.put("hostEmail", host.getEmail());
-        resp.put("hostPhone", host.getPhoneNumber() != null ? host.getPhoneNumber() : "Not provided");
+        resp.put("hostPhone", hostPhone);
         resp.put("idType", idType);
         resp.put("maskedIdNumber", maskedIdNumber);
         resp.put("ebConsumerNo", ebConsumerNo);
         resp.put("address", resolvedAddress);
         resp.put("pincode", pincode);
         resp.put("status", effStatus);
-        resp.put("reviewNote", existingHv != null ? existingHv.getReviewNote() : null);
+        resp.put("reviewNote", hasSubmitted ? existingHv.getReviewNote() : null);
         resp.put("submittedAt", submittedAt);
-        resp.put("reviewedAt", existingHv != null ? existingHv.getReviewedAt() : null);
-        resp.put("reviewedBy", existingHv != null ? existingHv.getReviewedBy() : null);
+        resp.put("reviewedAt", hasSubmitted ? existingHv.getReviewedAt() : null);
+        resp.put("reviewedBy", hasSubmitted ? existingHv.getReviewedBy() : null);
         resp.put("waitingHours", waitingHours);
         resp.put("isOverdue", "PENDING".equalsIgnoreCase(effStatus) && waitingHours >= 48);
         resp.put("chargersListedCount", hostChargers.size());
@@ -287,11 +295,20 @@ public class AdminService {
             return cm;
         }).toList();
 
-        String chargerType = AdminQueryRepository.formatChargerTypeSummary(chargers);
+        String chargerType = (hasSubmitted && StringUtils.hasText(existingHv.getChargerType()))
+                ? existingHv.getChargerType()
+                : AdminQueryRepository.formatChargerTypeSummary(chargers);
         resp.put("chargerType", chargerType);
-        resp.put("documents", AdminQueryRepository.buildVerificationDocuments(
-                idType, maskedIdNumber, ebConsumerNo, resolvedAddress, pincode, effStatus, submittedAt, chargers.size(), chargerType
-        ));
+
+        List<Map<String, Object>> docs = hasSubmitted
+                ? AdminQueryRepository.parseStoredDocuments(existingHv.getDocumentsJson(), effStatus)
+                : List.of();
+        if (docs.isEmpty() && hasSubmitted) {
+            docs = AdminQueryRepository.buildVerificationDocuments(
+                    idType, maskedIdNumber, ebConsumerNo, resolvedAddress, pincode, effStatus, submittedAt, chargers.size(), chargerType
+            );
+        }
+        resp.put("documents", docs);
 
         String uid = host.getId();
         String hName = host.getFullName();
@@ -373,6 +390,11 @@ public class AdminService {
     @Transactional
     public Map<String, Object> logSensitiveReveal(UserPrincipal principal, String idOrUserId) {
         Map<String, Object> detail = getVerificationDetail(idOrUserId);
+        String userId = String.valueOf(detail.get("userId"));
+        HostVerification hv = verificationRepository.findByUserId(userId).orElse(null);
+        String revealed = (hv != null && StringUtils.hasText(hv.getRawIdNumber()))
+                ? hv.getRawIdNumber()
+                : String.valueOf(detail.get("maskedIdNumber"));
         AdminAuditLog audit = recordAudit(
                 principal,
                 "SENSITIVE_DATA_REVEALED",
@@ -382,7 +404,7 @@ public class AdminService {
                 "Masked: " + detail.get("maskedIdNumber"),
                 "Unmasked inspection logged"
         );
-        return Map.of("auditId", audit.getId(), "revealedId", detail.get("maskedIdNumber"));
+        return Map.of("auditId", audit.getId(), "revealedId", revealed);
     }
 
     // ──────────────────────────────────────────────────────────────────────────

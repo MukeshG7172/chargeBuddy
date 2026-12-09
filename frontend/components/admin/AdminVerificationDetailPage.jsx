@@ -38,6 +38,7 @@ export default function AdminVerificationDetailPage({ verificationId, onShowToas
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [isRevealed, setIsRevealed] = useState(false)
+  const [revealedId, setRevealedId] = useState('')
   const [revealing, setRevealing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [modalMode, setModalMode] = useState(null) // 'APPROVE' | 'REJECT' | 'REQUEST_INFO'
@@ -64,6 +65,7 @@ export default function AdminVerificationDetailPage({ verificationId, onShowToas
     try {
       const res = await apiPost(`/admin/verifications/${verificationId}/reveal`, {})
       setIsRevealed(true)
+      setRevealedId(res?.data?.revealedId || '')
       onShowToast?.({
         type: 'success',
         message: 'Sensitive KYC identifier access logged',
@@ -253,6 +255,7 @@ export default function AdminVerificationDetailPage({ verificationId, onShowToas
             <VerificationDocumentsSection
               verification={verification}
               isRevealed={isRevealed}
+              revealedId={revealedId}
               revealing={revealing}
               onRevealId={handleRevealId}
             />

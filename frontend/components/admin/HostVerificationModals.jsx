@@ -6,6 +6,7 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   Eye,
   FileBadge2,
@@ -55,6 +56,7 @@ export function formatVerificationStatusLabel(status) {
 export function buildFallbackDocuments(record) {
   if (!record) return []
   if (Array.isArray(record.documents) && record.documents.length > 0) return record.documents
+  if (record.hasSubmittedKyc === false) return []
   const statusNorm = String(record.status || 'PENDING').toUpperCase()
   const docStatus =
     statusNorm === 'APPROVED'
@@ -98,22 +100,60 @@ export function buildFallbackDocuments(record) {
   ]
 }
 
+function openDataUrlInNewTab(dataUrl, mimeType) {
+  if (!dataUrl || typeof window === 'undefined') return
+  try {
+    const [header, base64] = dataUrl.split(',')
+    if (!base64) {
+      window.open(dataUrl, '_blank', 'noopener,noreferrer')
+      return
+    }
+    const byteString = atob(base64)
+    const bytes = new Uint8Array(byteString.length)
+    for (let i = 0; i < byteString.length; i += 1) bytes[i] = byteString.charCodeAt(i)
+    const detectedType = mimeType || header?.match(/data:([^;]+)/)?.[1] || 'application/octet-stream'
+    const blob = new Blob([bytes], { type: detectedType })
+    const blobUrl = URL.createObjectURL(blob)
+    window.open(blobUrl, '_blank', 'noopener,noreferrer')
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000)
+  } catch {
+    window.open(dataUrl, '_blank', 'noopener,noreferrer')
+  }
+}
+
 export function VerificationDocumentsSection({
   verification,
   isRevealed = false,
+  revealedId = '',
   revealing = false,
   onRevealId,
 }) {
   const docs = buildFallbackDocuments(verification)
 
+  if (docs.length === 0) {
+    return (
+      <div className="rounded-[14px] border border-dashed border-[#CBD5E1] bg-[#F6FAFF] p-5 text-center">
+        <p className="m-0 text-[13px] font-semibold text-[#141D23]">
+          No verification documents uploaded yet
+        </p>
+        <p className="mt-1 mb-0 text-[12px] text-[#64748B]">
+          Documents will appear here once the host submits them from their Verification page.
+        </p>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3">
       {docs.map((doc) => {
         const Icon = DOC_ICONS[doc.key] || FileCheck2
+        const displayId = isRevealed && revealedId ? revealedId : doc.referenceNumber
         const refValue =
           doc.key === 'GOVERNMENT_ID' && isRevealed
-            ? `${doc.referenceNumber} (Access Audited)`
+            ? `${displayId} (Access Audited)`
             : doc.referenceNumber || 'Not provided'
+        const isImage = Boolean(doc.dataUrl && String(doc.mimeType || '').startsWith('image/'))
+        const hasAttachment = Boolean(doc.dataUrl)
 
         return (
           <div
@@ -168,6 +208,57 @@ export function VerificationDocumentsSection({
                 </p>
               </div>
             </div>
+
+            {/* Real uploaded file preview / download */}
+            {hasAttachment && (
+              <div className="mt-3 flex flex-col gap-3 rounded-[12px] border border-[#E6EFF8] bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 items-center gap-3">
+                  {isImage ? (
+                    <button
+                      type="button"
+                      onClick={() => openDataUrlInNewTab(doc.dataUrl, doc.mimeType)}
+                      className="shrink-0 overflow-hidden rounded-[10px] border border-[#DBE4ED] bg-[#F6FAFF] p-0"
+                      title="Open full image"
+                    >
+                      <img
+                        src={doc.dataUrl}
+                        alt={doc.fileName || doc.label}
+                        className="block size-16 object-cover"
+                      />
+                    </button>
+                  ) : (
+                    <div className="flex size-12 shrink-0 items-center justify-center rounded-[10px] bg-[#E8F8EE] text-[#006E2A]">
+                      <FileText size={20} />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <p className="m-0 truncate text-[13px] font-semibold text-[#141D23]">
+                      {doc.fileName || `${doc.label}`}
+                    </p>
+                    <p className="mt-0.5 mb-0 text-[11px] text-[#64748B]">
+                      {doc.mimeType || 'Uploaded file'}
+                      {doc.fileSize ? ` • ${(doc.fileSize / 1024).toFixed(1)} KB` : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openDataUrlInNewTab(doc.dataUrl, doc.mimeType)}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[#DBE4ED] bg-[#F6FAFF] px-3 text-[11px] font-semibold text-[#141D23] hover:bg-[#ECF5FE]"
+                  >
+                    <ExternalLink size={12} /> Preview
+                  </button>
+                  <a
+                    href={doc.dataUrl}
+                    download={doc.fileName || `${doc.key.toLowerCase()}`}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-[#DBE4ED] bg-white px-3 text-[11px] font-semibold text-[#141D23] no-underline hover:bg-[#ECF5FE]"
+                  >
+                    <Download size={12} /> Download
+                  </a>
+                </div>
+              </div>
+            )}
           </div>
         )
       })}
@@ -353,6 +444,7 @@ export function HostVerificationModal({
   detail,
   loadingDetail = false,
   isRevealed = false,
+  revealedId = '',
   revealing = false,
   onRevealId,
   onClose,
@@ -572,6 +664,7 @@ export function HostVerificationModal({
           <VerificationDocumentsSection
             verification={data}
             isRevealed={isRevealed}
+            revealedId={revealedId}
             revealing={revealing}
             onRevealId={onRevealId}
           />

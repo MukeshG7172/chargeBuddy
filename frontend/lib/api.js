@@ -147,6 +147,11 @@ export const getNearbyChargers = ({ lat, lng, radiusKm }) =>
 /* ─── Payments ─── */
 export const getHostWallet = () => apiGet('/payments/wallet').then(unwrap)
 
+/* ─── Host Verification (KYC) ─── */
+export const getHostVerification = () => apiGet('/verification/host').then(unwrap)
+export const submitHostVerification = (payload) =>
+  apiPost('/verification/host', payload).then(unwrap)
+
 /* ─── Reviews and disputes (backend pending) ─── */
 export const getReviews = () => apiGet('/reviews').then(asList)
 export const createReview = (payload) => apiPost('/reviews', payload).then(unwrap)
